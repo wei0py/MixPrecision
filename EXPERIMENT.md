@@ -21,6 +21,7 @@ ASCEND_RT_VISIBLE_DEVICES 需为平台分配的逗号分隔数字列表。请保
 查看 OUTPUT_DIR/experiment.*/report.json 和 report.md。逐条输出位于阶段子目录。日志位于 LOG_DIR 对应子目录的 kv16.log、kv4.log、kv8.log。无 LOG_DIR 时与结果同目录。
 
 - vLLM 启动失败时，任务日志和 report.json 的 startup_diagnostics 会保留退出码及服务日志末尾。若三档都启动失败，先看 BF16 的 kv16.log，定位第一条运行时错误。
+- vLLM 子进程默认启用 Python 崩溃堆栈。若 BF16 在模型架构检查阶段出现原生崩溃，实验会跳过同模型的量化阶段。此时先用可验证的 Ascend 镜像跑 BF16 基线，再恢复双池实验。
 - stages 表示执行情况。accepted 才表示全流程严格验收。probe_only 允许证据不足或设备分组跳过，退出 0 也保持 accepted=false。
 - 量化回退、启动失败、请求异常、任意空答、finish_reason 非 stop、混合组仅覆盖一个池都会返回非零，保留已有数据。默认不设置正确率门槛，可用 --min-exact-match 0.8 等按业务要求设置每阶段下限。
 - verification 记录日志文件、证据行号、目标类型、实际类型及后端。只有日志显式出现 actual / active / effective KV cache dtype 和明确 Attention 后端时才判 verified。示例为 effective_kv_cache_dtype=int4_per_token_head 与 Using ASCEND attention backend。示例来自测试替身。仅有参数回显、帮助列表、端口号或普通配置字段均不足。检测到回退或类型冲突会判 mismatch。BF16 请求是 auto，也要求实际 bfloat16 或 bf16。

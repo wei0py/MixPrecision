@@ -98,6 +98,26 @@ def read_startup_tail(log):
     return "\n".join(lines[-60:])
 
 
+def registry_aborted(log):
+    registry_error = native_abort = False
+    try:
+        with log.open(encoding="utf-8", errors="replace") as stream:
+            for raw in stream:
+                line = raw.lower()
+                registry_error |= (
+                    "error in inspecting model architecture" in line or
+                    "failed to be inspected" in line or
+                    ("vllm.model_executor.models.registry" in line and "died with" in line)
+                )
+                native_abort |= ("sigabrt" in line or "fatal python error: aborted" in line or
+                                 "corrupted size vs. prev_size" in line)
+                if registry_error and native_abort:
+                    return True
+    except OSError:
+        return False
+    return False
+
+
 def launch(stage, group, log, env, children):
     bits = POLICY_BITS[stage]
     port = 8000 + bits
@@ -106,6 +126,7 @@ def launch(stage, group, log, env, children):
         sock.bind(("127.0.0.1", port))
     child = dict(env, HF_HUB_OFFLINE="1")
     ascend = env["MIXKV_BACKEND"] == "ascend"
+    child.setdefault("PYTHONFAULTHANDLER", "1")
     if group:
         child["ASCEND_RT_VISIBLE_DEVICES" if ascend else "CUDA_VISIBLE_DEVICES"] = group
     cmd = ["vllm", "serve", env["MODEL"], "--served-model-name", "qwen",
@@ -230,6 +251,7 @@ def run(env):
                 errors[stage] = str(exc)
                 tail = read_startup_tail(path)
                 report["startup_diagnostics"][stage] = {
+                    "failure_kind": "model_registry_abort" if registry_aborted(path) else None,
                     "log": str(path),
                     "returncode": children[stage].returncode if stage in children else None,
                     "tail": tail,
@@ -289,7 +311,11 @@ def run(env):
         else:
             if mode == "experiment":
                 batch([("baseline", first)])
-            if len(layout) == 2:
+            baseline_failure = report["startup_diagnostics"].get("baseline", {})
+            if baseline_failure.get("failure_kind") == "model_registry_abort":
+                stages.update({stage: "skipped_model_registry_abort" for stage in ("4", "8", "route")})
+                print("BF16 基线在模型架构检查时崩溃，跳过使用同一模型的 KV4、KV8 和混合路由。", flush=True)
+            elif len(layout) == 2:
                 batch([("4", first), ("8", layout[1])], dual=True)
             else:
                 for stage in ("4", "8"):

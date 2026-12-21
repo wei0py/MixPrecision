@@ -39,9 +39,14 @@ if [[ $CASE != unknown ]]; then
 fi
 if [[ $CASE == fallback && $dtype == int4* ]]; then echo 'KV cache falling back to BF16'; fi
 if [[ $CASE == crash && $dtype == int8* ]]; then exit 3; fi
-if [[ $CASE == abort ]]; then
+if [[ $CASE == abort || $CASE == registry_abort ]]; then
   ulimit -c 0
   echo 'mock NPU runtime initialization error' >&2
+  if [[ $CASE == registry_abort ]]; then
+    [[ $PYTHONFAULTHANDLER == 1 ]] || exit 3
+    echo 'Error in inspecting model architecture Qwen3_5MoeForConditionalGeneration' >&2
+    echo 'corrupted size vs. prev_size' >&2
+  fi
   kill -ABRT $$
 fi
 : > "ready_$requested"
@@ -125,6 +130,16 @@ urllib.request.urlopen=fake
         baseline = report["startup_diagnostics"]["baseline"]
         self.assertEqual(baseline["returncode"], -signal.SIGABRT)
         self.assertIn("mock NPU runtime initialization error", baseline["tail"])
+
+    def test_experiment_stops_after_baseline_registry_abort(self):
+        rc, report = self.job("registry_abort", "--probe-only")
+        self.assertEqual(rc, 1)
+        self.assertEqual(report["startup_diagnostics"]["baseline"]["failure_kind"], "model_registry_abort")
+        self.assertEqual(report["stages"], {
+            "baseline": "startup_failed", "4": "skipped_model_registry_abort",
+            "8": "skipped_model_registry_abort", "route": "skipped_model_registry_abort",
+        })
+        self.assertEqual((self.work / "devices").read_text().splitlines(), ["0,1,2,3"])
 
     def test_no_runtime_evidence(self):
         rc,r=self.job("unknown")
