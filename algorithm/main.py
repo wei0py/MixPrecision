@@ -9,8 +9,10 @@ import shutil
 import sys
 from pathlib import Path
 
+from evaluate import load_items
 
 TARGET_DTYPES = {"int4_per_token_head", "int8_per_token_head"}
+QWEN_MODEL = "Qwen3.5-35B-A3B"
 PLATFORM_ARGUMENT = re.compile(
     r"(?:--)?(ASCEND_PROCESS_LOG|OUTPUT_DIR|LOG_DIR|sys[-_][a-zA-Z0-9_-]+)(?:=(.*))?",
     re.DOTALL,
@@ -19,32 +21,82 @@ PLATFORM_ARGUMENT = re.compile(
 
 def parse_task_args(parser):
     args, extra = parser.parse_known_args()
+    asset_names = {args.model_asset_arg, args.dataset_asset_arg}
+    assets = {}
     unknown = []
     platform_env = {}
     index = 0
     while index < len(extra):
         token = extra[index]
         index += 1
+        asset_name, equals, asset_value = token.removeprefix("--").partition("=")
         match = PLATFORM_ARGUMENT.fullmatch(token)
-        if match is None:
+        if match is None and asset_name not in asset_names:
             unknown.append(token)
             continue
 
-        name, value = match.groups()
+        name, value = match.groups() if match else (asset_name, asset_value if equals else None)
         if value is None and index < len(extra):
             candidate = extra[index]
-            if not PLATFORM_ARGUMENT.fullmatch(candidate) and (
+            next_name = candidate.removeprefix("--").split("=", 1)[0]
+            if next_name not in asset_names and not PLATFORM_ARGUMENT.fullmatch(candidate) and (
                 not candidate.startswith("-") or re.fullmatch(r"-\d+", candidate)
             ):
                 value = candidate
                 index += 1
         if name in {"ASCEND_PROCESS_LOG", "OUTPUT_DIR", "LOG_DIR"} and value is not None:
             platform_env[name] = value
+        elif name in asset_names:
+            assets[name] = value or os.environ.get(name)
 
     if unknown:
         parser.error(f"unrecognized arguments: {' '.join(unknown)}")
     os.environ.update(platform_env)
-    return args
+    return args, assets
+
+
+def model_path(args, assets):
+    if args.model_dir:
+        return args.model_dir
+    mount = assets.get(args.model_asset_arg) or os.environ.get(args.model_asset_arg)
+    if mount:
+        root = Path(mount)
+        for candidate in (root, root / "model" / QWEN_MODEL, root / QWEN_MODEL):
+            if (candidate / "config.json").is_file():
+                return candidate
+        raise ValueError(f"在模型资产 {root} 下找不到 {QWEN_MODEL} 的 config.json")
+    return Path(os.environ.get("MODEL", "/models/qwen"))
+
+
+def dataset_path(args, assets):
+    source = args.dataset or assets.get(args.dataset_asset_arg)
+    if not source and args.dataset_asset_arg:
+        source = os.environ.get(args.dataset_asset_arg)
+        if not source:
+            raise ValueError(f"数据资产参数没有挂载路径：{args.dataset_asset_arg}")
+    if not source:
+        source = os.environ.get("DATA")
+    if source:
+        path = Path(source)
+        if path.is_dir():
+            for name in ("smoke.jsonl", "dataset.zip"):
+                if (path / name).is_file():
+                    return path / name
+            raise ValueError(f"数据目录 {path} 中找不到 smoke.jsonl 或 dataset.zip")
+        return path
+    script_dir = Path(__file__).resolve().parent
+    for path in (Path("/data/smoke.jsonl"), script_dir / "smoke.jsonl",
+                 script_dir.parent / "dataset" / "smoke.jsonl"):
+        if path.is_file():
+            return path
+    raise ValueError("找不到评测集，请通过 --dataset 指定 JSONL 或 ZIP 文件")
+
+
+def positive_int(value):
+    number = int(value)
+    if number < 1:
+        raise argparse.ArgumentTypeError("必须为正整数")
+    return number
 
 
 def check_environment(output_dir):
@@ -121,26 +173,51 @@ def main():
     )
     parser.add_argument("--mode", choices=("check", "baseline", "4", "8", "dual"),
                         default=os.environ.get("MODE", "dual"))
-    parser.add_argument("--model-dir", type=Path, default=os.environ.get("MODEL", "/models/qwen"))
-    parser.add_argument("--dataset", type=Path, default=os.environ.get("DATA", "/data/smoke.jsonl"))
+    parser.add_argument("--model-dir", type=Path)
+    parser.add_argument("--dataset", type=Path)
+    parser.add_argument("--model-asset-arg", default="omni_rl_data_zck",
+                        help="WiseMLOps 注入的模型资产参数名")
+    parser.add_argument("--dataset-asset-arg", help="WiseMLOps 注入的评测资产参数名")
+    parser.add_argument("--backend", choices=("auto", "cuda", "ascend"), default="auto")
+    parser.add_argument("--tensor-parallel-size", type=positive_int, default=1)
+    parser.add_argument("--max-model-len", type=positive_int, default=4096)
+    parser.add_argument("--gpu-memory-utilization", type=float, default=0.85)
     parser.add_argument("--output-dir", type=Path)
     parser.add_argument("--log-dir", type=Path)
-    args = parse_task_args(parser)
+    args, assets = parse_task_args(parser)
     output_dir = args.output_dir or os.environ.get("OUTPUT_DIR") or os.environ.get("OUT")
     if args.mode == "check":
         return check_environment(Path(output_dir) if output_dir else None)
 
-    if not (args.model_dir / "config.json").is_file():
-        parser.error(f"模型目录中没有 config.json：{args.model_dir}")
-    if not args.dataset.is_file():
-        parser.error(f"找不到 JSONL 数据文件：{args.dataset}")
+    if not 0 < args.gpu_memory_utilization <= 1:
+        parser.error("--gpu-memory-utilization 必须在 (0, 1] 内")
+    try:
+        model = model_path(args, assets)
+        config = json.loads((model / "config.json").read_text(encoding="utf-8"))
+        data = dataset_path(args, assets)
+        samples = len(load_items(data))
+    except (OSError, ValueError) as error:
+        parser.error(str(error))
+
+    backend = args.backend
+    if backend == "auto":
+        backend = "ascend" if importlib.util.find_spec("vllm_ascend") else "cuda"
 
     run_script = str(Path(__file__).resolve().with_name("run.sh"))
     output_path = str(Path(output_dir or "/output").resolve())
     log_path = str(Path(args.log_dir or os.environ.get("LOG_DIR") or output_path).resolve())
-    env = dict(os.environ, MODE=args.mode, MODEL=str(args.model_dir.resolve()),
-               DATA=str(args.dataset.resolve()), OUT=output_path, OUTPUT_DIR=output_path,
-               LOG_DIR=log_path)
+    print(
+        f"mode={args.mode} backend={backend} TP={args.tensor_parallel_size}\n"
+        f"model={model.resolve()}\ndataset={data.resolve()} ({samples} 条)\n"
+        f"output={output_path}\nlogs={log_path}",
+        flush=True,
+    )
+    env = dict(os.environ, MODE=args.mode, MODEL=str(model.resolve()),
+               DATA=str(data.resolve()), OUT=output_path, OUTPUT_DIR=output_path,
+               LOG_DIR=log_path, MIXKV_BACKEND=backend,
+               MIXKV_TP=str(args.tensor_parallel_size), MIXKV_MAX_LEN=str(args.max_model_len),
+               MIXKV_MEMORY=str(args.gpu_memory_utilization),
+               MIXKV_DISABLE_THINKING=str(int(config.get("model_type", "").startswith("qwen3_5"))))
     os.execve("/bin/bash", ["bash", run_script], env)
 
 

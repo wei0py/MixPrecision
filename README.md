@@ -1,5 +1,7 @@
 # 方案一在 WiseMLOps 上联调
 
+使用 WiseMLOps 模型数据资产 `omni_rl_data_zck` 和 Qwen3.5-35B-A3B 时，按 [平台任务与实验计划](EXPERIMENT.md) 提交。算法 ZIP 自带 12 条联调样本。以下保留小模型和通用平台用法。
+
 先提交镜像检查任务，识别 WiseMLOps 实际分配的设备。具备 NVIDIA CUDA 和目标 Triton KV 类型时，可以提交原方案的双实例任务。昇腾资源可先提交单实例 BF16 基线，验证模型、数据和输出的完整链路。
 
 华为公开资料介绍了 WiseMLOps 的训练流程。算法包格式、Argument 传递规则、挂载目录和结果收集位置以当前项目页面为准。下文的路径均为示例。[华为终端云 DataOps 白皮书](https://res-static.hc-cdn.cn/cloudbu-site/china/zh-cn/CBG/DataOps-WhitePaper.pdf#page=38)
@@ -31,7 +33,7 @@
 | 算力 | BF16 基线用单卡，CUDA 双池用同一容器内 2 张 GPU |
 | 结果 | 平台会收集的可写目录 |
 
-从平台查看模型、数据和结果的实际容器内路径。下面的路径用于演示。Argument 字段只填写参数。若平台分别接收参数名和值，按界面要求逐项填写。
+从平台查看模型、数据和结果的实际容器内路径。下面的路径用于演示。Argument 字段只填写参数。若平台分别接收参数名和值，按界面要求逐项填写。评测文件也可直接传入包含 `smoke.jsonl` 的 ZIP。
 
 昇腾单卡联调使用以下参数。任务让 vLLM 自动选择 Attention 后端，使用 BF16 模型计算和默认 KV 类型，继承 WiseMLOps 分配的设备。输出 `baseline.jsonl` 和 `kv16.log`。
 
@@ -60,7 +62,7 @@ tar -czf qwen.tar.gz qwen
 
 ## 验收
 
-双实例任务写出 `4.jsonl`、`8.jsonl`、`route.jsonl`、`kv4.log` 和 `kv8.log`。每组应生成 12 条结果，路由组的 `bits` 应各有 6 条。服务日志可核对所启用的后端和 KV 类型，也可用于定位启动失败。两个服务只监听容器内的回环地址。
+双实例任务写出 `4.jsonl`、`8.jsonl`、`route.jsonl`、`kv4.log` 和 `kv8.log`。每组应生成 12 条结果，路由组的 `bits` 应各有 6 条。服务日志可核对所启用的后端和 KV 类型，也可用于定位启动失败。推理完成后，`report.md` 和 `report.json` 汇总结果。两个服务只监听容器内的回环地址。
 
 样本覆盖合成中文运维分类和工单检索。每条结果记录实际请求的精度、答案、完全匹配结果和客户端请求耗时。样本用于联调，精度和性能结论需要单独设计正式实验。
 
