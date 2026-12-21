@@ -30,6 +30,7 @@ class TestJob(unittest.TestCase):
 echo "$ASCEND_RT_VISIBLE_DEVICES" >> devices
 while [[ $1 != --kv-cache-dtype ]]; do shift; done
 dtype=$2
+requested=$dtype
 echo "--kv-cache-dtype $dtype"
 [[ $dtype == auto ]] && dtype=bfloat16
 if [[ $CASE != unknown ]]; then
@@ -38,17 +39,25 @@ if [[ $CASE != unknown ]]; then
 fi
 if [[ $CASE == fallback && $dtype == int4* ]]; then echo 'KV cache falling back to BF16'; fi
 if [[ $CASE == crash && $dtype == int8* ]]; then exit 3; fi
+if [[ $CASE == abort ]]; then
+  ulimit -c 0
+  echo 'mock NPU runtime initialization error' >&2
+  kill -ABRT $$
+fi
+: > "ready_$requested"
 exec sleep 60
 """)
         exe.chmod(0o755)
         (self.work / "sitecustomize.py").write_text("""
-import urllib.request,io,os,json,time
+import urllib.request,io,os,json
 import socket
 socket.socket.bind=lambda self,address:None
 answers={i['prompt']:i['expected'] for i in map(json.loads,open('smoke.jsonl'))}
 def fake(req,timeout):
  if isinstance(req,str):
-  time.sleep(.08)
+  port=req.rsplit(':',1)[1].split('/')[0]
+  dtype={'8004':'int4_per_token_head','8008':'int8_per_token_head','8016':'auto'}[port]
+  if not os.path.exists('ready_'+dtype): raise ConnectionError('server not ready')
   return io.BytesIO()
  case=os.environ['CASE']
  if case=='fail' and ':8016/' not in req.full_url: raise ValueError('simulated failure')
@@ -70,6 +79,8 @@ urllib.request.urlopen=fake
         ], ids)
 
     def run_job(self, case, args, ids="0,1,2,3,4,5,6,7"):
+        for marker in self.work.glob("ready_*"):
+            marker.unlink()
         env=dict(os.environ, PATH=str(self.work)+":"+os.environ["PATH"],
                  PYTHONPATH=str(self.work), ASCEND_RT_VISIBLE_DEVICES=ids, CASE=case)
         proc=subprocess.run([sys.executable, "main.py", *args],
@@ -106,6 +117,14 @@ urllib.request.urlopen=fake
                 self.assertEqual(r["stages"]["route"],"skipped_kv_probe")
                 if case=="fallback":
                     self.assertEqual(r["verification"]["4"]["verification_status"],"mismatch")
+
+    def test_startup_abort_diagnostics(self):
+        rc, report = self.job("abort", "--probe-only")
+        self.assertEqual(rc, 1)
+        self.assertIn("SIGABRT", report["errors"]["baseline"])
+        baseline = report["startup_diagnostics"]["baseline"]
+        self.assertEqual(baseline["returncode"], -signal.SIGABRT)
+        self.assertIn("mock NPU runtime initialization error", baseline["tail"])
 
     def test_no_runtime_evidence(self):
         rc,r=self.job("unknown")

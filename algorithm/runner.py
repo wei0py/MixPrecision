@@ -84,6 +84,20 @@ def stop(proc, grace=25):
     raise RuntimeError("进程组仍存在，停止加载后续模型")
 
 
+def read_startup_tail(log):
+    try:
+        with log.open("rb") as stream:
+            size = stream.seek(0, os.SEEK_END)
+            offset = max(0, size - 8192)
+            stream.seek(offset)
+            lines = stream.read(8192).decode("utf-8", errors="replace").splitlines()
+    except OSError:
+        return ""
+    if offset:
+        lines = lines[1:]
+    return "\n".join(lines[-60:])
+
+
 def launch(stage, group, log, env, children):
     bits = POLICY_BITS[stage]
     port = 8000 + bits
@@ -111,8 +125,15 @@ def launch(stage, group, log, env, children):
         children[stage] = proc
     deadline = time.monotonic() + 900
     while time.monotonic() < deadline:
-        if proc.poll() is not None:
-            raise RuntimeError(f"服务退出 {proc.returncode}，请检查 {log}")
+        returncode = proc.poll()
+        if returncode is not None:
+            reason = str(returncode)
+            if returncode < 0:
+                try:
+                    reason += f" ({signal.Signals(-returncode).name})"
+                except ValueError:
+                    pass
+            raise RuntimeError(f"服务退出 {reason}，请检查 {log}")
         try:
             with urllib.request.urlopen(f"http://127.0.0.1:{port}/health", timeout=2):
                 if proc.poll() is None:
@@ -184,7 +205,7 @@ def run(env):
                   model=Path(env["MODEL"]).name, dataset=Path(env["DATA"]).name,
                   max_model_len=int(env.get("MIXKV_MAX_LEN", "4096")), log_dir=str(logs),
                   min_exact_match=minimum, policies={}, verification=checks, errors=errors,
-                  stages=stages, status="running", accepted=False)
+                  stages=stages, startup_diagnostics={}, status="running", accepted=False)
     children = {}
 
     def cleanup():
@@ -207,6 +228,16 @@ def run(env):
             except Exception as exc:
                 stages[stage] = "startup_failed"
                 errors[stage] = str(exc)
+                tail = read_startup_tail(path)
+                report["startup_diagnostics"][stage] = {
+                    "log": str(path),
+                    "returncode": children[stage].returncode if stage in children else None,
+                    "tail": tail,
+                }
+                print(f"{stage} 启动失败，{exc}", flush=True)
+                if tail:
+                    print(f"{stage} 服务日志末尾\n{tail}", flush=True)
+                save(out, report)
                 if stage in children:
                     stop(children[stage])
                     del children[stage]
