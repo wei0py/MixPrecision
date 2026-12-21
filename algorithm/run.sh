@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
-cd "$(dirname "$0")"
+algorithm_dir=$(cd "$(dirname "$0")" && pwd)
 export HF_HUB_OFFLINE=1
 MODEL=${MODEL:-/models/qwen}
 DATA=${DATA:-/data/smoke.jsonl}
@@ -34,8 +34,12 @@ start_pool() {
 }
 IFS=, read -ra devices <<< "${CUDA_VISIBLE_DEVICES:-0,1}"
 case "$MODE" in
-  dual) start_pool 4 "${devices[0]}"; start_pool 8 "${devices[1]:?需要两张可见 GPU}";;
+  dual)
+    : "${devices[1]:?MODE=dual 需要两张可见 GPU}"
+    start_pool 4 "${devices[0]}"
+    start_pool 8 "${devices[1]}"
+    ;;
   4|8) start_pool "$MODE" "${devices[0]}";;
   *) exit 2;;
 esac
-python3 evaluate.py "$DATA" "$OUT" "$MODE"
+python3 "$algorithm_dir/evaluate.py" "$DATA" "$OUT" "$MODE"
