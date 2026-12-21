@@ -1,12 +1,14 @@
 # 方案一在 WiseMLOps 上联调
 
-使用 WiseMLOps 模型数据资产 `omni_rl_data_zck` 和 Qwen3.5-35B-A3B 时，按 [平台任务与实验计划](EXPERIMENT.md) 提交。算法 ZIP 自带 12 条联调样本。以下保留小模型和通用平台用法。
+使用 WiseMLOps 模型数据资产 `omni_rl_data_zck` 和 Qwen3.5-35B-A3B 时，按 [平台任务与实验计划](EXPERIMENT.md) 提交。算法 ZIP 自带 48 条联调样本。以下保留小模型和通用平台用法。
 
-在同一容器分配 16 个 NPU 设备的情况下，可通过 `--mode experiment --backend ascend --tensor-parallel-size 8` 一次提交，自动跑 BF16、KV4／KV8 探测及可执行的双池路由对照。
+在同一容器分配 8 个 NPU 设备的情况下，可通过 `--mode experiment --backend ascend --tensor-parallel-size 4 --probe-only` 一次提交，自动跑 BF16、KV4／KV8 探测及可执行的双池路由对照。
 
 先提交镜像检查任务，识别 WiseMLOps 实际分配的设备。具备 NVIDIA CUDA 和目标 Triton KV 类型时，可以提交原方案的双实例任务。昇腾资源可先提交单实例 BF16 基线，验证模型、数据和输出的完整链路。
 
 华为公开资料介绍了 WiseMLOps 的训练流程。算法包格式、Argument 传递规则、挂载目录和结果收集位置以当前项目页面为准。下文的路径均为示例。[华为终端云 DataOps 白皮书](https://res-static.hc-cdn.cn/cloudbu-site/china/zh-cn/CBG/DataOps-WhitePaper.pdf#page=38)
+
+默认严格验收，首次联调可加 `--probe-only`。仅参数回显不能证明实际 KV 类型。请以 [八卡实验说明](EXPERIMENT.md) 的状态解释为准。
 
 ## 第一次提交检查镜像
 
@@ -40,13 +42,13 @@
 昇腾单卡联调使用以下参数。任务让 vLLM 自动选择 Attention 后端，使用 BF16 模型计算和默认 KV 类型，继承 WiseMLOps 分配的设备。输出 `baseline.jsonl` 和 `kv16.log`。
 
 ```text
---mode baseline --model-dir /models/qwen --dataset /data/smoke.jsonl --output-dir /output
+--mode baseline --probe-only --model-dir /models/qwen --dataset /data/smoke.jsonl --output-dir /output
 ```
 
 镜像检查显示 `backend=cuda` 且 `compatible=true` 时，可提交原方案的双池任务。
 
 ```text
---mode dual --model-dir /models/qwen --dataset /data/smoke.jsonl --output-dir /output
+--mode dual --probe-only --model-dir /models/qwen --dataset /data/smoke.jsonl --output-dir /output
 ```
 
 `--model-dir` 传入直接包含 `config.json` 的解压后目录，`--dataset` 传入解压后的 JSONL 文件，`--output-dir` 传入结果目录。如果平台只提供一个数据挂载，可将 `qwen/` 和 `smoke.jsonl` 放到同一个数据资产中，再分别指定两个子路径。
@@ -64,9 +66,9 @@ tar -czf qwen.tar.gz qwen
 
 ## 验收
 
-双实例任务写出 `4.jsonl`、`8.jsonl`、`route.jsonl`、`kv4.log` 和 `kv8.log`。每组应生成 12 条结果，路由组的 `bits` 应各有 6 条。服务日志可核对所启用的后端和 KV 类型，也可用于定位启动失败。推理完成后，`report.md` 和 `report.json` 汇总结果。两个服务只监听容器内的回环地址。
+双实例任务写出 `4.jsonl`、`8.jsonl`、`route.jsonl`、`kv4.log` 和 `kv8.log`。每组应生成 48 条结果，路由组的 `bits` 应为 KV4 18 条、KV8 30 条。服务日志可核对所启用的后端和 KV 类型，也可用于定位启动失败。推理完成后，`report.md` 和 `report.json` 汇总结果。两个服务只监听容器内的回环地址。
 
-样本覆盖合成中文运维分类和工单检索。每条结果记录实际请求的精度、答案、完全匹配结果和客户端请求耗时。样本用于联调，精度和性能结论需要单独设计正式实验。
+样本覆盖分类、检索、变量追踪、算术和选择题，详见 [来源](dataset/SOURCES.md)。每条结果记录实际请求的精度、答案、完全匹配结果和客户端请求耗时。样本用于联调，精度和性能结论需要单独设计正式实验。
 
 ## 普通 Docker 运行
 

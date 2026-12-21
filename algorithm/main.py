@@ -85,7 +85,7 @@ def dataset_path(args, assets):
             raise ValueError(f"数据目录 {path} 中找不到 smoke.jsonl 或 dataset.zip")
         return path
     script_dir = Path(__file__).resolve().parent
-    for path in (Path("/data/smoke.jsonl"), script_dir / "smoke.jsonl",
+    for path in (script_dir / "smoke.jsonl", Path("/data/smoke.jsonl"),
                  script_dir.parent / "dataset" / "smoke.jsonl"):
         if path.is_file():
             return path
@@ -184,7 +184,13 @@ def main():
     parser.add_argument("--gpu-memory-utilization", type=float, default=0.85)
     parser.add_argument("--output-dir", type=Path)
     parser.add_argument("--log-dir", type=Path)
+    acceptance = parser.add_mutually_exclusive_group()
+    acceptance.add_argument("--strict", action="store_true", help="要求完整验收（默认）")
+    acceptance.add_argument("--probe-only", action="store_true", help="允许缺少精度证据或无法分组，仍检查执行和输出")
+    parser.add_argument("--min-exact-match", type=float, default=0.0)
     args, assets = parse_task_args(parser)
+    if not 0 <= args.min_exact_match <= 1:
+        parser.error("--min-exact-match 必须在 [0,1] 内")
     output_dir = args.output_dir or os.environ.get("OUTPUT_DIR") or os.environ.get("OUT")
     if args.mode == "check":
         return check_environment(Path(output_dir) if output_dir else None)
@@ -212,7 +218,8 @@ def main():
         f"output={output_path}\nlogs={log_path}",
         flush=True,
     )
-    env = dict(os.environ, MODE=args.mode, MODEL=str(model.resolve()),
+    env = dict(os.environ, MIXKV_PROBE=str(int(args.probe_only)),
+               MIXKV_MIN_EM=str(args.min_exact_match), MODE=args.mode, MODEL=str(model.resolve()),
                DATA=str(data.resolve()), OUT=output_path, OUTPUT_DIR=output_path,
                LOG_DIR=log_path, MIXKV_BACKEND=backend,
                MIXKV_TP=str(args.tensor_parallel_size), MIXKV_MAX_LEN=str(args.max_model_len),

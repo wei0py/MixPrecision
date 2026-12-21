@@ -1,0 +1,162 @@
+import json
+import os
+from pathlib import Path
+import re
+import signal
+import subprocess
+import sys
+import tempfile
+import unittest
+import zipfile
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "algorithm"))
+import runner
+from evaluate import load_items, route
+
+
+class TestJob(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.work = Path(tmp.name)
+        with zipfile.ZipFile(ROOT / "algorithm.zip") as z:
+            z.extractall(self.work)
+            for n in z.namelist():
+                self.assertEqual(z.read(n), (ROOT / "algorithm" / n).read_bytes())
+        (self.work / "config.json").write_text('{"model_type":"qwen3_5_moe"}')
+        exe = self.work / "vllm"
+        exe.write_text("""#!/bin/bash
+echo "$ASCEND_RT_VISIBLE_DEVICES" >> devices
+while [[ $1 != --kv-cache-dtype ]]; do shift; done
+dtype=$2
+echo "--kv-cache-dtype $dtype"
+[[ $dtype == auto ]] && dtype=bfloat16
+if [[ $CASE != unknown ]]; then
+  echo "Using ASCEND attention backend"
+  echo "effective_kv_cache_dtype=$dtype"
+fi
+if [[ $CASE == fallback && $dtype == int4* ]]; then echo 'KV cache falling back to BF16'; fi
+if [[ $CASE == crash && $dtype == int8* ]]; then exit 3; fi
+exec sleep 60
+""")
+        exe.chmod(0o755)
+        (self.work / "sitecustomize.py").write_text("""
+import urllib.request,io,os,json,time
+import socket
+socket.socket.bind=lambda self,address:None
+answers={i['prompt']:i['expected'] for i in map(json.loads,open('smoke.jsonl'))}
+def fake(req,timeout):
+ if isinstance(req,str):
+  time.sleep(.08)
+  return io.BytesIO()
+ case=os.environ['CASE']
+ if case=='fail' and ':8016/' not in req.full_url: raise ValueError('simulated failure')
+ msg=json.loads(req.data)
+ assert not msg['chat_template_kwargs']['enable_thinking']
+ text=answers[msg['messages'][0]['content']]
+ if case=='empty': text=''
+ if case=='wrong': text='wrong'
+ result=dict(choices=[dict(message=dict(content=text),finish_reason='length' if case=='length' else 'stop')])
+ return io.BytesIO(json.dumps(result).encode())
+urllib.request.urlopen=fake
+""")
+
+    def job(self, case, *args, ids="0,1,2,3,4,5,6,7"):
+        env=dict(os.environ, PATH=str(self.work)+":"+os.environ["PATH"],
+                 PYTHONPATH=str(self.work), ASCEND_RT_VISIBLE_DEVICES=ids, CASE=case)
+        proc=subprocess.run([sys.executable,"main.py","--mode","experiment","--backend","ascend",
+                "--model-dir",".","--tensor-parallel-size","4","--output-dir","out",
+                "--dataset","smoke.jsonl","--log-dir","logs",*args],
+                cwd=self.work,env=env,capture_output=True,timeout=20)
+        self.assertIn(proc.returncode,(0,1),proc.stderr)
+        path=max((self.work/"out").glob("*/report.json"),key=lambda x:x.stat().st_mtime_ns)
+        return proc.returncode,json.loads(path.read_text())
+
+    def test_full(self):
+        rc,r=self.job("ok","--strict")
+        self.assertEqual(rc,0,r)
+        self.assertTrue(r["accepted"])
+        self.assertEqual((self.work/"devices").read_text().splitlines(),["0,1,2,3"]*2+["4,5,6,7"])
+        self.assertEqual(r["policies"]["route"]["requests_by_bits"],{"4":18,"8":30})
+        self.assertTrue(all(v["correct"]==48 for v in r["policies"].values()))
+
+    def test_bad_outputs(self):
+        for case in ["empty","length","wrong","fail","crash","fallback"]:
+            with self.subTest(case=case):
+                rc,r=self.job(case,"--probe-only","--min-exact-match","0.1")
+                self.assertEqual(rc,1,r)
+                self.assertFalse(r["accepted"])
+                self.assertEqual(r["stages"]["route"],"skipped_kv_probe")
+                if case=="fallback":
+                    self.assertEqual(r["verification"]["4"]["verification_status"],"mismatch")
+
+    def test_no_runtime_evidence(self):
+        rc,r=self.job("unknown")
+        self.assertEqual(rc,1)
+        self.assertEqual(r["stages"]["route"],"skipped_kv_probe")
+        rc,r=self.job("unknown","--probe-only")
+        self.assertEqual((rc,r["status"],r["accepted"]),(0,"probe_only",False))
+        self.assertIn("route",r["policies"])
+
+    def test_device_lists(self):
+        for raw in ["0,1,2,3,0,1,2,3","0,1,2","0,1,,2,3","0,1,2,03"]:
+            with self.assertRaises(ValueError):
+                runner.groups(raw,4,True)
+        rc,r=self.job("ok",ids="0,1,2,3,0,1,2,3")
+        self.assertEqual(rc,1)
+        self.assertFalse((self.work/"devices").exists())
+        rc,r=self.job("ok","--probe-only",ids=" 0, 1, 2, 3 ")
+        self.assertEqual(rc,0,r)
+        self.assertEqual(r["stages"]["route"],"skipped_device_layout")
+        self.assertFalse(r["accepted"])
+
+    def test_log_evidence(self):
+        log = self.work / "check.log"
+        for text, expected in [
+            ("--kv-cache-dtype int4_per_token_head", "unverified"),
+            ("Using ASCEND attention backend\nkv_cache_dtype=int4_per_token_head","unverified"),
+            ("effective_kv_cache_dtype=int4_per_token_head","unverified"),
+            ("active KV cache dtype: bfloat16", "mismatch"),
+            ("active KV cache dtype: int4_per_token_head\nUsing ASCEND attention backend","verified"),
+            ("active KV cache dtype: int4_per_token_head\nUsing ASCEND attention backend\nint4_per_token_head not supported","mismatch")]:
+            log.write_text(text)
+            self.assertEqual(runner.evidence(log,"4")["verification_status"],expected)
+
+    def test_forced_cleanup(self):
+        p=subprocess.Popen([sys.executable,"-u","-c",
+            "import time,signal;signal.signal(signal.SIGTERM,signal.SIG_IGN);print(1);time.sleep(60)"],
+            start_new_session=True,stdout=subprocess.PIPE)
+        with p:
+            self.assertTrue(p.stdout.readline())
+            runner.stop(p,.15)
+            self.assertEqual(p.returncode,-signal.SIGKILL)
+
+    def test_dataset(self):
+        rows=load_items(ROOT/"dataset.zip")
+        self.assertEqual(rows,load_items(self.work/"smoke.jsonl"))
+        self.assertEqual(sum(route(r)==4 for r in rows),18)
+        for r in rows[12:]:
+            q=r["prompt"]
+            if r["task"]=="variable_tracking":
+                pairs=dict(re.findall(r"(x\d+)=(x?\d+)",q))
+                v=q.splitlines()[-1][:4]
+                while v.startswith("x"):
+                    v=pairs[v]
+                self.assertEqual(v,r["expected"])
+            if r["task"] in ("niah","classify"):
+                values=dict(re.findall(r"站点(\d+) 编码(\d+)",q))
+                val=values[q.splitlines()[-1].split("站点")[1][:3]]
+                if r["task"]=="classify":
+                    val="甲" if int(val)>=int(re.search(r"等于(\d+)",q)[1]) else "乙"
+                self.assertEqual(val,r["expected"])
+
+    def test_official_import_format(self):
+        raw = self.work / "fixture.jsonl"
+        raw.write_text(json.dumps({"question":"What is 1200+30?", "answer":"method\n#### 1,230"}))
+        dst = self.work / "extended.jsonl"
+        subprocess.run([sys.executable,str(ROOT/"import_gsm8k.py"),"--count","1",
+                        "--file",str(raw),"--out",str(dst)],check=True,capture_output=True)
+        rows = load_items(dst)
+        self.assertEqual(len(rows),49)
+        self.assertEqual(rows[-1]["expected"],"1230")
