@@ -73,7 +73,7 @@ if __name__ == "__main__":
     for folder in (data, algo):
         (folder / "smoke.jsonl").write_bytes(content)
     for name, folder, files in [
-        ("algorithm", algo, ["main.py","runner.py","evaluate.py","run.sh","smoke.jsonl","Dockerfile"]),
+        ("algorithm", algo, ["main.py","runner.py","preflight.py","evaluate.py","run.sh","smoke.jsonl","Dockerfile"]),
         ("dataset", data, ["smoke.jsonl","original12.jsonl","SOURCES.md"]),
     ]:
         with zipfile.ZipFile(base / (name+".zip"),"w",zipfile.ZIP_DEFLATED) as z:

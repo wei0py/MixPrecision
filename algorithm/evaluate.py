@@ -56,10 +56,12 @@ def route(item):
     return 4 if item["risk"] == "low" and item["task"] == "classify" else 8
 
 
-def infer(item, bits):
+def infer(item, bits, *, disable_thinking=None):
     payload = dict(model="qwen", temperature=0, max_tokens=32,
                    messages=[dict(role="user", content=item["prompt"])])
-    if os.environ.get("MIXKV_DISABLE_THINKING") == "1":
+    if disable_thinking is None:
+        disable_thinking = os.environ.get("MIXKV_DISABLE_THINKING") == "1"
+    if disable_thinking:
         payload["chat_template_kwargs"] = {"enable_thinking": False}
     request = urllib.request.Request(
         f"http://127.0.0.1:{8000 + bits}/v1/chat/completions",

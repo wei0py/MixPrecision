@@ -2,6 +2,10 @@
 
 原检查记录仅确认 aarch64 镜像可见两个 Ascend910_9382，vLLM 为 0.28.0+empty，vLLM-Ascend 为 0.19.1rc2.dev2002+ge5118d151。尚无当前八卡任务的实测数据。Qwen3.5-35B-A3B 的 BF16 权重粗估为 70 GB，理想四等分约 17.5 GB/设备。激活参数约 3B 不能用来估算常驻权重。另需考虑复制参数、激活、工作区、缓存、通信及可用显存。
 
+## 比较镜像
+
+用同一模型资产和 `mode=check backend=ascend` 比较镜像。轻量检查申请一张 NPU，核对 vLLM CLI、实际后端、BF16 设备加法和目标模型的架构检查。重点比较 `env-check.json` 里的 `status`、包版本和 `checks.model_config`。通过后可以提交 `mode=check backend=ascend check_inference=true tensor_parallel_size=4`，用四张可见 NPU 尝试 BF16 权重加载和一条真实生成。实验用的 48 条数据与 KV4／KV8 核验在后续 `experiment` 任务运行。
+
 ## 首次探测
 
 在同一个容器申请 8 个可见设备，使用原昇腾镜像，注册 algorithm.zip，入口 main.py，选择模型资产 omni_rl_data_zck。平台需要注入资产路径、OUTPUT_DIR 和可选的 LOG_DIR。也可显式传入 --model-dir、--output-dir 和 --log-dir。模型应直接包含 config.json。算法包已含 48 条题，无需另挂数据。若平台设置了 DATA，它会覆盖内置题，请核对日志中的数据路径和数量。

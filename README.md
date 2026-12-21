@@ -12,19 +12,21 @@
 
 ## 第一次提交检查镜像
 
-在任务页选择已有的 `vllm-vllm-openai-nightly-ma-image`，分配该镜像对应的一张加速卡，注册解压后的 `algorithm.zip` 内容。若平台支持直接上传 ZIP，由平台解包。入口选 `main.py`。若平台要求输入完整的启动命令，填写 `python3 -u main.py`，或使用页面显示的入口文件完整路径。
-
-在 Argument 字段填写以下参数。此任务无需挂载模型和数据集。
+在 WiseMLOps 选待验证的镜像、注册最新版 `algorithm.zip`，入口选 `main.py`。申请一张与镜像对应的加速卡，选择模型资产 `omni_rl_data_zck`，无需挂评测集。按键值逐项填写或粘贴以下 Argument。
 
 ```text
---mode check
+mode=check backend=ascend
 ```
 
-保留 WiseMLOps 上的自定义变量即可。若平台把 `sys_*` 系统字段作为命令行参数传入，算法入口会接受这些字段，调度行为由平台管理。`ASCEND_PROCESS_LOG` 可以通过环境变量传入，也可以用 `--ASCEND_PROCESS_LOG=值` 传入，入口会在加载推理环境前设置该变量并传给子进程。
+检查会运行 vLLM 版本命令和服务帮助，确认实际激活的设备后端，并在第一张可见设备上跑一次 BF16 加法。挂载模型时，另起子进程执行 vLLM 的模型配置与架构检查，不加载权重。各项都有对应日志，子进程收到 SIGABRT 时，父进程仍可生成报告。无模型时将标记 `environment_only`。
 
-在任务日志查看 JSON 报告。报告包括 vLLM、vLLM-Ascend、PyTorch、TorchNPU 版本，可见设备和导入错误。识别到设备且初步具备基线条件时，`baseline_ready` 为 `true`、任务退出码为 0。`compatible` 表示原方案的 CUDA/Triton 两种 KV 类型通过静态检查。设置 `OUTPUT_DIR` 或添加 `--output-dir <平台可写的结果目录>` 后，脚本也会写出 `env-check.json`。
+镜像通过架构检查后，可以在同一个 `check` 模式里加载真实权重并生成一条短回复。选择能容纳模型的单容器资源；对于当前 Qwen3.5-35B-A3B，以下示例用四个可见 NPU 做 TP=4。
 
-若 `backend` 为 `unknown`，先核对镜像与资源规格是否匹配。若 `backend` 为 `ascend`，镜像需提供与资源匹配的 CANN、TorchNPU 和 vLLM-Ascend。公开的昇腾 KV 量化示例有各自的模型和硬件条件，当前镜像及 Qwen 模型上的同权重 KV4/KV8 仍需专门验证。[vLLM-Ascend 快速入门](https://docs.vllm.ai/projects/ascend/en/latest/getting_started/quick_start.html) · [昇腾 INT8 KV 示例](https://docs.vllm.ai/projects/ascend/en/latest/user_guide/feature_guide/hisparse.html)
+```text
+mode=check backend=ascend check_inference=true tensor_parallel_size=4 max_model_len=4096
+```
+
+报告位于 `OUTPUT_DIR/env-check.json`，各项详细日志位于报告的 `log_dir`，优先使用 `LOG_DIR`。`model_config_passed` 表示模型架构检查通过，`bf16_generation_passed` 表示请求 BF16 权重的服务已完成一条实际生成。`failed` 时查看 `checks` 中失败阶段的 `error`、`tail` 和 `log`。CLI 帮助中列出的 KV 类型只表示参数声明，昇腾实际 KV4／KV8 支持仍需用实验核验。
 
 ## 第二次提交推理任务
 

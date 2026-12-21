@@ -1,17 +1,14 @@
 import argparse
-import importlib.metadata
 import importlib.util
 import json
 import os
-import platform
 import re
-import shutil
 import sys
 from pathlib import Path
 
 from evaluate import load_items
+from preflight import run_checks
 
-TARGET_DTYPES = {"int4_per_token_head", "int8_per_token_head"}
 QWEN_MODEL = "Qwen3.5-35B-A3B"
 PLATFORM_ARGUMENT = re.compile(
     r"(?:--)?(ASCEND_PROCESS_LOG|OUTPUT_DIR|LOG_DIR|sys[-_][a-zA-Z0-9_-]+)(?:=(.*))?",
@@ -138,74 +135,6 @@ def positive_int(value):
     return number
 
 
-def check_environment(output_dir):
-    report = {
-        "python": sys.version.split()[0],
-        "architecture": platform.machine(),
-        "working_directory": str(Path.cwd()),
-        "vllm_cli": shutil.which("vllm"),
-        "backend": "unknown",
-        "baseline_ready": False,
-        "compatible": False,
-    }
-    for package in ("vllm", "vllm-ascend", "torch", "torch-npu"):
-        try:
-            report[package.replace("-", "_") + "_version"] = importlib.metadata.version(package)
-        except importlib.metadata.PackageNotFoundError:
-            report[package.replace("-", "_") + "_version"] = None
-
-    errors = {}
-    try:
-        import torch
-
-        report["cuda_build"] = torch.version.cuda
-        report["visible_npus"] = []
-        if importlib.util.find_spec("torch_npu") is not None:
-            try:
-                import torch_npu  # Registers torch.npu.
-
-                report["visible_npus"] = [
-                    torch.npu.get_device_name(index)
-                    for index in range(torch.npu.device_count())
-                ]
-            except Exception as error:
-                errors["npu"] = f"{type(error).__name__}: {error}"
-
-        report["visible_gpus"] = [
-            torch.cuda.get_device_name(index) for index in range(torch.cuda.device_count())
-        ] if report["cuda_build"] else []
-        if report["visible_npus"]:
-            report["backend"] = "ascend"
-            try:
-                import vllm_ascend
-
-                report["baseline_ready"] = bool(report["vllm_cli"])
-            except Exception as error:
-                errors["vllm_ascend"] = f"{type(error).__name__}: {error}"
-            report["kv4_kv8_status"] = "unverified_on_ascend"
-        elif report["visible_gpus"]:
-            report["backend"] = "cuda"
-            report["bf16_supported"] = torch.cuda.is_bf16_supported()
-            report["baseline_ready"] = bool(report["bf16_supported"] and report["vllm_cli"])
-            from vllm.v1.attention.backends.triton_attn import TritonAttentionBackend
-
-            dtypes = TritonAttentionBackend.supported_kv_cache_dtypes
-            report["triton_kv_dtypes"] = sorted(dtypes)
-            report["missing_kv_dtypes"] = sorted(TARGET_DTYPES.difference(dtypes))
-            report["compatible"] = report["baseline_ready"] and not report["missing_kv_dtypes"]
-    except Exception as error:
-        errors["runtime"] = f"{type(error).__name__}: {error}"
-    if errors:
-        report["errors"] = errors
-
-    result = json.dumps(report, ensure_ascii=False, indent=2)
-    print(result, flush=True)
-    if output_dir is not None:
-        output_dir.mkdir(parents=True, exist_ok=True)
-        (output_dir / "env-check.json").write_text(result + "\n", encoding="utf-8")
-    return 0 if report["baseline_ready"] else 1
-
-
 def main():
     parser = argparse.ArgumentParser(
         description="Run the dual-pool KV precision experiment", allow_abbrev=False
@@ -234,15 +163,28 @@ def main():
     add_option("probe-only", group=acceptance, action="store_true",
                help="允许缺少精度证据或无法分组，仍检查执行和输出")
     add_option("min-exact-match", type=float, default=0.0)
+    add_option("check-inference", action="store_true", help="check 模式额外运行一条真实 BF16 生成")
     args, assets = parse_task_args(parser, options)
     if not 0 <= args.min_exact_match <= 1:
         parser.error("--min-exact-match 必须在 [0,1] 内")
     output_dir = args.output_dir or os.environ.get("OUTPUT_DIR") or os.environ.get("OUT")
-    if args.mode == "check":
-        return check_environment(Path(output_dir) if output_dir else None)
-
     if not 0 < args.gpu_memory_utilization <= 1:
         parser.error("--gpu-memory-utilization 必须在 (0, 1] 内")
+    if args.mode == "check":
+        model, model_error = None, None
+        provided = args.model_dir or args.model_asset_arg in assets or (
+            os.environ.get(args.model_asset_arg) or os.environ.get("MODEL")
+        )
+        try:
+            candidate = model_path(args, assets)
+            if provided or (candidate / "config.json").is_file():
+                model = candidate.resolve()
+        except (ValueError, OSError) as error:
+            model_error = str(error)
+        return run_checks(args, model, model_error, output_dir, args.log_dir or os.environ.get("LOG_DIR"))
+
+    if args.check_inference:
+        parser.error("--check-inference 仅用于 check 模式")
     try:
         model = model_path(args, assets)
         config = json.loads((model / "config.json").read_text(encoding="utf-8"))

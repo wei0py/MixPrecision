@@ -27,6 +27,11 @@ class TestJob(unittest.TestCase):
         (self.work / "config.json").write_text('{"model_type":"qwen3_5_moe"}')
         exe = self.work / "vllm"
         exe.write_text("""#!/bin/bash
+if [[ $1 == --version ]]; then echo 'vLLM 0.28.0'; exit 0; fi
+if [[ $1 == serve && $2 == --help=all ]]; then
+  echo '--dtype --enforce-eager --gpu-memory-utilization --host --kv-cache-dtype --max-model-len --max-num-seqs --no-enable-prefix-caching --port --served-model-name --tensor-parallel-size --language-model-only int4_per_token_head int8_per_token_head'
+  exit 0
+fi
 echo "$ASCEND_RT_VISIBLE_DEVICES" >> devices
 while [[ $1 != --kv-cache-dtype ]]; do shift; done
 dtype=$2
@@ -68,7 +73,7 @@ def fake(req,timeout):
  if case=='fail' and ':8016/' not in req.full_url: raise ValueError('simulated failure')
  msg=json.loads(req.data)
  assert not msg['chat_template_kwargs']['enable_thinking']
- text=answers[msg['messages'][0]['content']]
+ text=answers.get(msg['messages'][0]['content'],'OK')
  if case=='empty': text=''
  if case=='wrong': text='wrong'
  result=dict(choices=[dict(message=dict(content=text),finish_reason='length' if case=='length' else 'stop')])
@@ -93,6 +98,90 @@ urllib.request.urlopen=fake
         self.assertIn(proc.returncode,(0,1),proc.stderr)
         path=max((self.work/"out").glob("*/report.json"),key=lambda x:x.stat().st_mtime_ns)
         return proc.returncode,json.loads(path.read_text())
+
+    def setup_preflight_stubs(self):
+        (self.work / "torch.py").write_text("""
+from types import SimpleNamespace
+import os
+version = SimpleNamespace(cuda=None)
+npu = SimpleNamespace(device_count=lambda: 0 if os.getenv("CASE") == "no_devices" else 4,
+                      get_device_name=lambda i: f"mock-npu-{i}")
+bfloat16 = "bf16"
+class Tensor:
+    def __add__(self, other):
+        return self
+    def item(self):
+        return 2.0
+def ones(size, dtype, device):
+    assert (size, dtype, device) == (1, "bf16", "npu:0")
+    return Tensor()
+""")
+        (self.work / "torch_npu.py").touch()
+        # The executable occupies this name in the working directory. Put modules on PYTHONPATH.
+        self.modules = self.work / "modules"
+        self.modules.mkdir()
+        package = self.modules / "vllm"
+        (package / "engine").mkdir(parents=True)
+        (package / "__init__.py").touch()
+        (package / "platforms.py").write_text(
+            "from types import SimpleNamespace\ncurrent_platform = SimpleNamespace(device_type='npu')\n")
+        (package / "engine/arg_utils.py").write_text("""
+import os
+import resource
+import signal
+from types import SimpleNamespace
+class EngineArgs:
+    def __init__(self, model, dtype, max_model_len, trust_remote_code, language_model_only):
+        assert dtype == "bfloat16" and trust_remote_code is False and language_model_only is True
+        self.max_model_len = max_model_len
+    def create_model_config(self):
+        if os.environ["CASE"] == "registry_abort":
+            assert os.environ["PYTHONFAULTHANDLER"] == "1"
+            resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+            print("mock model registry abort", flush=True)
+            os.kill(os.getpid(), signal.SIGABRT)
+        return SimpleNamespace(hf_config=SimpleNamespace(architectures=["Qwen3_5MoeForConditionalGeneration"]),
+                               max_model_len=self.max_model_len)
+""")
+
+    def run_check(self, case, *args):
+        env = dict(os.environ, PATH=str(self.work) + ":" + os.environ["PATH"],
+                   PYTHONPATH=f"{self.work}:{self.modules}", CASE=case,
+                   ASCEND_RT_VISIBLE_DEVICES="0,1,2,3")
+        for key in ("MODEL", "omni_rl_data_zck"):
+            env.pop(key, None)
+        proc = subprocess.run(
+            [sys.executable, "main.py", "mode=check", "backend=ascend", "OUTPUT_DIR=out", *args],
+            cwd=self.work, env=env, capture_output=True, timeout=30,
+        )
+        self.assertIn(proc.returncode, (0, 1), proc.stderr.decode())
+        return proc.returncode, json.loads((self.work / "out/env-check.json").read_text())
+
+    def test_preflight_report(self):
+        self.setup_preflight_stubs()
+        rc, report = self.run_check("ok")
+        self.assertEqual((rc, report["status"], report["baseline_ready"]), (0, "environment_only", False))
+        self.assertEqual(report["checks"]["serve_help"]["advertised_kv_dtypes"],
+                         ["int4_per_token_head", "int8_per_token_head"])
+        self.assertIsNone(report["bf16_generation_passed"])
+        rc, report = self.run_check("ok", "omni_rl_data_zck=.")
+        self.assertEqual((rc, report["status"]), (0, "model_config_passed"))
+        self.assertTrue(report["baseline_ready"])
+        rc, report = self.run_check("ok", "omni_rl_data_zck=.", "check_inference=true", "tensor_parallel_size=4")
+        self.assertEqual((rc, report["status"]), (0, "bf16_generation_passed"))
+        self.assertTrue(report["bf16_generation_passed"])
+
+    def test_preflight_preserves_native_failures(self):
+        self.setup_preflight_stubs()
+        rc, report = self.run_check("registry_abort", "omni_rl_data_zck=.", "check_inference=true")
+        self.assertEqual((rc, report["status"]), (1, "failed"))
+        self.assertTrue(report["environment_ready"])
+        self.assertEqual(report["checks"]["model_config"]["returncode"], -signal.SIGABRT)
+        self.assertIn("mock model registry abort", report["checks"]["model_config"]["tail"])
+        self.assertEqual(report["checks"]["bf16_generation"]["status"], "skipped")
+        rc, report = self.run_check("no_devices")
+        self.assertEqual((rc, report["environment_ready"]), (1, False))
+        self.assertIn("没有可见设备", report["checks"]["accelerator"]["tail"])
 
     def test_wisemlops_underscore_arguments(self):
         rc, report = self.run_job("unknown", [
