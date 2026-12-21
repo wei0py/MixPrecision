@@ -171,6 +171,35 @@ class EngineArgs:
         self.assertEqual((rc, report["status"]), (0, "bf16_generation_passed"))
         self.assertTrue(report["bf16_generation_passed"])
 
+    def test_custom_model_asset_subpath(self):
+        self.setup_preflight_stubs()
+        root = self.work / "mount with spaces"
+        model = root / "Model_HF" / "Qwen3.5-4B"
+        model.mkdir(parents=True)
+        (model / "config.json").write_text('{"model_type":"qwen3_5"}')
+        mount = f"zkl_wulan={root}"
+        rc, report = self.run_check(
+            "ok", "model_asset_arg=zkl_wulan", "model_subpath=/Model_HF/Qwen3.5-4B", mount,
+        )
+        self.assertEqual((rc, report["status"]), (0, "model_config_passed"))
+        self.assertEqual(report["model"], str(model.resolve()))
+        self.assertEqual(report["model_config_summary"]["model_type"], "qwen3_5")
+        rc, report = self.run_check(
+            "ok", "model_asset_arg=zkl_wulan", "model_subpath=/Model_HF/no-model", mount,
+        )
+        self.assertEqual(rc, 1)
+        self.assertIn(str(root / "Model_HF" / "no-model"), report["checks"]["model_config"]["error"])
+
+    def test_model_subpath_needs_selected_asset(self):
+        self.setup_preflight_stubs()
+        from unittest.mock import patch
+        with patch.dict(os.environ, {"zkl_wulan": ""}):
+            rc, report = self.run_check(
+                "ok", "model_asset_arg=zkl_wulan", "model_subpath=Model_HF/Qwen3.5-4B",
+            )
+        self.assertEqual((rc, report["status"]), (1, "failed"))
+        self.assertIn("zkl_wulan", report["checks"]["model_config"]["error"])
+
     def test_image_inventory_survives_model_abort(self):
         self.setup_preflight_stubs()
         cann = self.work / "cann"

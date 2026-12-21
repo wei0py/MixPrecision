@@ -49,6 +49,16 @@ mode=check backend=ascend runtime_source=image check_inference=true tensor_paral
 
 报告位于 `OUTPUT_DIR/env-check.json`，各项详细日志位于报告的 `log_dir`，优先使用 `LOG_DIR`。`model_config_passed` 表示模型架构检查通过，`bf16_generation_passed` 表示请求 BF16 权重的服务已完成一条实际生成。`failed` 时查看 `checks` 中失败阶段的 `error`、`tail` 和 `log`。CLI 帮助中列出的 KV 类型只表示参数声明，昇腾实际 KV4／KV8 支持仍需用实验核验。
 
+## 切换模型资产或目录
+
+在 WiseMLOps 选择模型资产 `zkl_wulan`，并填写下列 Argument。保持评测数据及运行包的挂载设置原样。
+
+```text
+mode=check backend=ascend runtime_source=image model_asset_arg=zkl_wulan model_subpath=/Model_HF/Qwen3.5-4B
+```
+
+`model_asset_arg` 对应平台注入的模型资产参数名，`model_subpath` 相对于该资产的根目录，开头的斜杠可以保留。入口会报告实际解析出的模型目录，并检查其中是否有 `config.json`。想使用容器内的完整绝对路径时，传 `model_dir`，它优先于资产和子路径设置。模型选择参数也适用于 BF16 生成、`baseline` 和 `experiment`。
+
 ## 第二次提交推理任务
 
 | 平台字段 | 填法 |

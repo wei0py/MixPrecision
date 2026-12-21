@@ -96,6 +96,16 @@ def model_path(args, assets):
     if args.model_dir:
         return args.model_dir
     mount = assets.get(args.model_asset_arg) or os.environ.get(args.model_asset_arg)
+    if args.model_subpath is not None:
+        if not mount:
+            raise ValueError(f"model_subpath 需要模型资产挂载路径：{args.model_asset_arg}")
+        subpath = Path(args.model_subpath.lstrip("/"))
+        if ".." in subpath.parts:
+            raise ValueError("model_subpath 必须位于模型资产内，不能包含 ..")
+        model = Path(mount) / subpath
+        if not (model / "config.json").is_file():
+            raise ValueError(f"模型目录中找不到 config.json：{model}")
+        return model
     if mount:
         root = Path(mount)
         for candidate in (root, root / "model" / QWEN_MODEL, root / QWEN_MODEL):
@@ -152,6 +162,7 @@ def main():
     add_option("dataset", type=Path)
     add_option("model-asset-arg", default="omni_rl_data_zck",
                help="WiseMLOps 注入的模型资产参数名")
+    add_option("model-subpath", help="相对于模型资产根目录的模型路径，允许前导 /")
     add_option("dataset-asset-arg", help="WiseMLOps 注入的评测资产参数名")
     add_option("runtime-dir", type=Path, help="start.sh 使用的 vllm_runtime 目录或数据集 ZIP")
     add_option("runtime-source", choices=("image", "dataset"),
@@ -202,8 +213,9 @@ def main():
             return 1
     if args.mode == "check":
         model, model_error = None, None
-        provided = args.model_dir or args.model_asset_arg in assets or (
-            os.environ.get(args.model_asset_arg) or os.environ.get("MODEL")
+        provided = (
+            args.model_dir or args.model_subpath is not None or args.model_asset_arg in assets
+            or os.environ.get(args.model_asset_arg) or os.environ.get("MODEL")
         )
         try:
             candidate = model_path(args, assets)
