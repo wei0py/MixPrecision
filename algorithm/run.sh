@@ -16,10 +16,14 @@ cleanup() {
 trap cleanup EXIT
 trap 'exit 1' TERM INT
 start_pool() {
-  local bits=$1 gpu=$2 port=$((8000+$1))
-  CUDA_VISIBLE_DEVICES="$gpu" vllm serve "$MODEL" --served-model-name qwen \
-    --host 127.0.0.1 --port "$port" --dtype bfloat16 --attention-backend TRITON_ATTN \
-    --kv-cache-dtype "int${bits}_per_token_head" --max-model-len 4096 \
+  local bits=$1 port=$((8000+$1))
+  local cache_args=(--kv-cache-dtype auto)
+  if [[ "$bits" != 16 ]]; then
+    local -x CUDA_VISIBLE_DEVICES="$2"
+    cache_args=(--attention-backend TRITON_ATTN --kv-cache-dtype "int${bits}_per_token_head")
+  fi
+  vllm serve "$MODEL" --served-model-name qwen \
+    --host 127.0.0.1 --port "$port" --dtype bfloat16 "${cache_args[@]}" --max-model-len 4096 \
     --max-num-seqs 4 --gpu-memory-utilization 0.80 --enforce-eager --no-enable-prefix-caching \
     >"$OUT/kv$bits.log" 2>&1 &
   local pid=$!
@@ -34,6 +38,7 @@ start_pool() {
 }
 IFS=, read -ra devices <<< "${CUDA_VISIBLE_DEVICES:-0,1}"
 case "$MODE" in
+  baseline) start_pool 16;;
   dual)
     : "${devices[1]:?MODE=dual 需要两张可见 GPU}"
     start_pool 4 "${devices[0]}"

@@ -26,9 +26,11 @@ def main(data, out, mode):
     items = [json.loads(line) for line in Path(data).read_text().splitlines() if line.strip()]
     for policy in (["4", "8", "route"] if mode == "dual" else [mode]):
         hits = 0
+        fixed_bits = {"4": 4, "8": 8, "baseline": 16}.get(policy)
         with (Path(out) / f"{policy}.jsonl").open("w") as stream:
             for item in items:
-                result = infer(item, route(item) if policy == "route" else int(policy))
+                bits = route(item) if fixed_bits is None else fixed_bits
+                result = infer(item, bits)
                 print(json.dumps(result, ensure_ascii=False), file=stream, flush=True)
                 hits += result["correct"]
         print(f"{policy}: {hits}/{len(items)}", flush=True)

@@ -1,10 +1,12 @@
-# 方案一平台联调
+# 方案一在 WiseMLOps 上联调
 
-同一个批任务在两张 NVIDIA GPU 上启动两个 vLLM 实例。两实例使用相同的 BF16 权重，KV Cache 分别使用 INT4 和 INT8。脚本跑完两组固定精度和一组规则路由后自动退出。
+先提交镜像检查任务，识别 WiseMLOps 实际分配的设备。具备 NVIDIA CUDA 和目标 Triton KV 类型时，可以提交原方案的双实例任务。昇腾资源可先提交单实例 BF16 基线，验证模型、数据和输出的完整链路。
+
+华为公开资料介绍了 WiseMLOps 的训练流程。算法包格式、Argument 传递规则、挂载目录和结果收集位置以当前项目页面为准。下文的路径均为示例。[华为终端云 DataOps 白皮书](https://res-static.hc-cdn.cn/cloudbu-site/china/zh-cn/CBG/DataOps-WhitePaper.pdf#page=38)
 
 ## 第一次提交检查镜像
 
-在平台选择已有的 `vllm-vllm-openai-nightly-ma-image`，分配一张 GPU，上传并解压 `algorithm.zip`。入口选 `main.py`。若平台要求输入完整的启动命令，填写 `python3 main.py`，或使用平台显示的算法入口文件完整路径。
+在任务页选择已有的 `vllm-vllm-openai-nightly-ma-image`，分配该镜像对应的一张加速卡，注册解压后的 `algorithm.zip` 内容。若平台支持直接上传 ZIP，由平台解包。入口选 `main.py`。若平台要求输入完整的启动命令，填写 `python3 -u main.py`，或使用页面显示的入口文件完整路径。
 
 在 Argument 字段填写以下参数。此任务无需挂载模型和数据集。
 
@@ -12,22 +14,30 @@
 --mode check
 ```
 
-在任务日志查看 JSON 报告。报告包括 vLLM 版本、CUDA 构建、可见 GPU、BF16 支持、Triton KV Cache 类型及缺少的目标类型。初步检查通过时，`compatible` 为 `true`，任务以状态码 0 结束。失败时报告会说明缺少的类型或导入错误，任务以状态码 1 结束。若需要保存报告，添加 `--output-dir <平台可写的结果目录>`，脚本会写出 `env-check.json`。
+在任务日志查看 JSON 报告。报告包括 vLLM、vLLM-Ascend、PyTorch、TorchNPU 版本，可见设备和导入错误。识别到设备且初步具备基线条件时，`baseline_ready` 为 `true`、任务退出码为 0。`compatible` 表示原方案的 CUDA/Triton 两种 KV 类型通过静态检查。若需要保存报告，添加 `--output-dir <平台可写的结果目录>`，脚本会写出 `env-check.json`。
 
-检查通过后，用同一个镜像提交推理任务，验证 INT4 和 INT8 各自能实际加载模型并执行。若需要准备新镜像，项目的基础镜像为 `vllm/vllm-openai:v0.35.0`，该 CUDA 镜像使用 CUDA 13.2，宿主驱动需与其兼容。
+若 `backend` 为 `unknown`，先核对镜像与资源规格是否匹配。若 `backend` 为 `ascend`，镜像需提供与资源匹配的 CANN、TorchNPU 和 vLLM-Ascend。公开的昇腾 KV 量化示例有各自的模型和硬件条件，当前镜像及 Qwen 模型上的同权重 KV4/KV8 仍需专门验证。[vLLM-Ascend 快速入门](https://docs.vllm.ai/projects/ascend/en/latest/getting_started/quick_start.html) · [昇腾 INT8 KV 示例](https://docs.vllm.ai/projects/ascend/en/latest/user_guide/feature_guide/hisparse.html)
 
 ## 第二次提交推理任务
 
 | 平台字段 | 填法 |
 |---|---|
-| 环境 | 通过检查的 vLLM 镜像 |
+| 环境 | 通过对应模式检查的 vLLM 或 vLLM-Ascend 镜像 |
 | 算法 | `algorithm.zip`，入口 `main.py` |
 | 测试数据 | `dataset.zip` 中的 `smoke.jsonl` |
 | 模型 | `Qwen/Qwen2.5-1.5B-Instruct` 完整模型目录 |
-| 算力 | 同一任务容器内 2 张 NVIDIA GPU，支持 BF16，建议每卡 24 GB |
+| 算力 | BF16 基线用单卡，CUDA 双池用同一容器内 2 张 GPU |
 | 结果 | 平台会收集的可写目录 |
 
-从平台查看模型、数据和结果的实际容器内路径。下面的路径用于演示。Argument 字段只填写参数。若平台按数组逐项接收 argv，将参数名和值分别作为一个元素。
+从平台查看模型、数据和结果的实际容器内路径。下面的路径用于演示。Argument 字段只填写参数。若平台分别接收参数名和值，按界面要求逐项填写。
+
+昇腾单卡联调使用以下参数。任务让 vLLM 自动选择 Attention 后端，使用 BF16 模型计算和默认 KV 类型，继承 WiseMLOps 分配的设备。输出 `baseline.jsonl` 和 `kv16.log`。
+
+```text
+--mode baseline --model-dir /models/qwen --dataset /data/smoke.jsonl --output-dir /output
+```
+
+镜像检查显示 `backend=cuda` 且 `compatible=true` 时，可提交原方案的双池任务。
 
 ```text
 --mode dual --model-dir /models/qwen --dataset /data/smoke.jsonl --output-dir /output
@@ -42,7 +52,7 @@ hf download Qwen/Qwen2.5-1.5B-Instruct --local-dir qwen
 tar -czf qwen.tar.gz qwen
 ```
 
-如果只申请到一张 GPU，可分别提交 `--mode 4` 和 `--mode 8`，其余参数保持相同。这两个任务各验证一个固定精度。每次提交使用各自的结果目录，避免同名文件被覆盖。
+通过原方案检查的 CUDA 环境如果只有一张 GPU，可分别提交 `--mode 4` 和 `--mode 8`，其余参数保持相同。每次提交使用各自的结果目录，避免同名文件被覆盖。
 
 ## 验收
 
@@ -52,7 +62,7 @@ tar -czf qwen.tar.gz qwen
 
 ## 普通 Docker 运行
 
-如果运行平台要求把算法打进镜像，在仓库根目录运行 `docker build -t mixkv:0.1 algorithm`。该镜像入口已配置为 `main.py`，直接传入相同的参数即可。如果单独挂载算法目录，使用以下命令。
+仓库内的 Dockerfile 使用 NVIDIA CUDA 基础镜像。需要构建该镜像时，在仓库根目录运行 `docker build -t mixkv:0.1 algorithm`。该镜像入口已配置为 `main.py`，可直接传入参数。已有平台镜像时使用平台任务入口即可。
 
 ```bash
 mkdir -p output
