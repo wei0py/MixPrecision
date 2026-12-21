@@ -2,6 +2,10 @@
 
 原检查记录仅确认 aarch64 镜像可见两个 Ascend910_9382，vLLM 为 0.28.0+empty，vLLM-Ascend 为 0.19.1rc2.dev2002+ge5118d151。尚无当前八卡任务的实测数据。Qwen3.5-35B-A3B 的 BF16 权重粗估为 70 GB，理想四等分约 17.5 GB/设备。激活参数约 3B 不能用来估算常驻权重。另需考虑复制参数、激活、工作区、缓存、通信及可用显存。
 
+## 使用数据资产里的运行包
+
+按 [运行包说明](dataset/vllm_runtime/README.md) 准备配套 wheel 并构建 `dataset-runtime.zip`。在 WiseMLOps 选择该数据资产及 `omni_rl_data_zck`，算法入口设为 `start.sh`。后文的 Argument 可直接沿用。入口会核验实际包来源，报告会记录 `runtime_overlay`。对照镜像自带的运行环境时，使用 `main.py`。
+
 ## 比较镜像
 
 用同一模型资产和 `mode=check backend=ascend` 比较镜像。轻量检查申请一张 NPU，核对 vLLM CLI、实际后端、BF16 设备加法和目标模型的架构检查。重点比较 `env-check.json` 里的 `status`、包版本和 `checks.model_config`。通过后可以提交 `mode=check backend=ascend check_inference=true tensor_parallel_size=4`，用四张可见 NPU 尝试 BF16 权重加载和一条真实生成。实验用的 48 条数据与 KV4／KV8 核验在后续 `experiment` 任务运行。

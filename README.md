@@ -10,9 +10,19 @@
 
 默认严格验收，首次联调可加 `--probe-only`。仅参数回显不能证明实际 KV 类型。请以 [八卡实验说明](EXPERIMENT.md) 的状态解释为准。
 
+## 使用数据资产中的 vLLM
+
+把适配任务镜像的两份 wheel 放进 `dataset/vllm_runtime/wheelhouse/`，每个包各一份。已有同栈环境准备的 vLLM 和 vLLM-Ascend 安装目录时，可将它们放进 `dataset/vllm_runtime/site-packages/`。两种方式的详细要求见 [运行包说明](dataset/vllm_runtime/README.md)。
+
+在仓库根目录执行 `python3 build.py --with-runtime`，将生成的 `dataset-runtime.zip` 上传为评测数据资产，同时保留原模型资产 `omni_rl_data_zck`。上传新版 `algorithm.zip`，WiseMLOps 入口改用 `start.sh`。若页面需要填写完整命令，使用 `bash start.sh`。
+
+标准数据挂载目录下，Argument 填 `mode=check backend=ascend`。若识别不到运行包，添加 `runtime_dir=/实际挂载路径/vllm_runtime`，也可传未解压的 `dataset-runtime.zip` 路径。使用自定义评测资产参数名时，可以通过 `dataset_asset_arg` 告诉入口该名称。
+
+任务会优先从数据资产加载 vLLM 和 vLLM-Ascend，缺失或校验失败时退出。检查 `env-check.json` 的 `runtime_overlay.module_origins` 和 `vllm_cli` 可确认来源。后续的 `check_inference` 与 `experiment` 沿用同一 Bash 入口和数据资产。
+
 ## 第一次提交检查镜像
 
-在 WiseMLOps 选待验证的镜像、注册最新版 `algorithm.zip`，入口选 `main.py`。申请一张与镜像对应的加速卡，选择模型资产 `omni_rl_data_zck`，无需挂评测集。按键值逐项填写或粘贴以下 Argument。
+在 WiseMLOps 选待验证的镜像、注册最新版 `algorithm.zip`，检查镜像自带的 vLLM 时，入口选 `main.py`。申请一张与镜像对应的加速卡，选择模型资产 `omni_rl_data_zck`，无需挂评测集。按键值逐项填写或粘贴以下 Argument。
 
 ```text
 mode=check backend=ascend

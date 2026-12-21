@@ -227,6 +227,8 @@ def run(env):
                   max_model_len=int(env.get("MIXKV_MAX_LEN", "4096")), log_dir=str(logs),
                   min_exact_match=minimum, policies={}, verification=checks, errors=errors,
                   stages=stages, startup_diagnostics={}, status="running", accepted=False)
+    if env.get("MIXKV_RUNTIME_OVERLAY"):
+        report["runtime_overlay"] = json.loads(env["MIXKV_RUNTIME_OVERLAY"])
     children = {}
 
     def cleanup():

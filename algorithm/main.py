@@ -8,6 +8,7 @@ from pathlib import Path
 
 from evaluate import load_items
 from preflight import run_checks
+from runtime import activate_runtime, resolve_source
 
 QWEN_MODEL = "Qwen3.5-35B-A3B"
 PLATFORM_ARGUMENT = re.compile(
@@ -152,6 +153,7 @@ def main():
     add_option("model-asset-arg", default="omni_rl_data_zck",
                help="WiseMLOps 注入的模型资产参数名")
     add_option("dataset-asset-arg", help="WiseMLOps 注入的评测资产参数名")
+    add_option("runtime-dir", type=Path, help="start.sh 使用的 vllm_runtime 目录或数据集 ZIP")
     add_option("backend", choices=("auto", "cuda", "ascend"), default="auto")
     add_option("tensor-parallel-size", type=positive_int, default=1)
     add_option("max-model-len", type=positive_int, default=4096)
@@ -170,6 +172,26 @@ def main():
     output_dir = args.output_dir or os.environ.get("OUTPUT_DIR") or os.environ.get("OUT")
     if not 0 < args.gpu_memory_utilization <= 1:
         parser.error("--gpu-memory-utilization 必须在 (0, 1] 内")
+    runtime_work = os.environ.get("MIXKV_RUNTIME_WORK_DIR")
+    if args.runtime_dir and not runtime_work:
+        parser.error("runtime_dir 请通过 start.sh 使用")
+    if runtime_work:
+        asset_env = os.environ.get(args.dataset_asset_arg) if args.dataset_asset_arg else None
+        dataset_ref = args.dataset or assets.get(args.dataset_asset_arg) or asset_env or os.environ.get("DATA")
+        try:
+            source = resolve_source(args.runtime_dir, dataset_ref)
+            activate_runtime(Path(runtime_work), source)
+        except (OSError, ValueError) as error:
+            report = {"status": "failed", "checks": {
+                "runtime_overlay": {"status": "failed", "error": str(error)},
+            }}
+            message = json.dumps(report, ensure_ascii=False, indent=2)
+            print(message, flush=True)
+            if args.mode == "check" and output_dir:
+                output = Path(output_dir)
+                output.mkdir(parents=True, exist_ok=True)
+                (output / "env-check.json").write_text(message + "\n", encoding="utf-8")
+            return 1
     if args.mode == "check":
         model, model_error = None, None
         provided = args.model_dir or args.model_asset_arg in assets or (

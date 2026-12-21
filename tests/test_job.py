@@ -183,6 +183,73 @@ class EngineArgs:
         self.assertEqual((rc, report["environment_ready"]), (1, False))
         self.assertIn("没有可见设备", report["checks"]["accelerator"]["tail"])
 
+    def create_runtime_bundle(self):
+        package = self.modules / "vllm"
+        cli = package / "entrypoints/cli"
+        cli.mkdir(parents=True)
+        (cli / "main.py").write_text("""
+import sys
+if sys.argv[1:] == ["--version"]:
+    print("asset vLLM")
+elif sys.argv[1:] == ["serve", "--help=all"]:
+    print("--dtype --enforce-eager --gpu-memory-utilization --host --kv-cache-dtype --max-model-len --max-num-seqs --no-enable-prefix-caching --port --served-model-name --tensor-parallel-size --language-model-only")
+else:
+    raise SystemExit(2)
+""")
+        extension = self.modules / "vllm_ascend"
+        extension.mkdir()
+        (extension / "__init__.py").touch()
+        archive = self.work / "dataset-runtime.zip"
+        with zipfile.ZipFile(archive, "w") as bundle:
+            for dist, folder in (("vllm", package), ("vllm_ascend", extension)):
+                filename = self.work / f"{dist}-0.0.1-py3-none-any.whl"
+                with zipfile.ZipFile(filename, "w") as wheel:
+                    names = []
+                    for file in folder.rglob("*.py"):
+                        member = file.relative_to(self.modules).as_posix()
+                        wheel.write(file, member)
+                        names.append(member)
+                    info = f"{dist}-0.0.1.dist-info"
+                    wheel.writestr(f"{info}/WHEEL", "Wheel-Version: 1.0\nRoot-Is-Purelib: true\nTag: py3-none-any\n")
+                    wheel.writestr(f"{info}/METADATA", f"Metadata-Version: 2.1\nName: {dist}\nVersion: 0.0.1\n")
+                    names.extend([f"{info}/WHEEL", f"{info}/METADATA", f"{info}/RECORD"])
+                    wheel.writestr(f"{info}/RECORD", "".join(f"{name},,\n" for name in names))
+                bundle.write(filename, f"vllm_runtime/wheelhouse/{filename.name}")
+            bundle.write(self.work / "smoke.jsonl", "smoke.jsonl")
+        return archive
+
+    def run_runtime_check(self, runtime_dir):
+        temp = self.work / "runtime-temp"
+        temp.mkdir(exist_ok=True)
+        env = dict(os.environ, PATH=str(self.work) + ":" + os.environ["PATH"],
+                   PYTHONPATH=str(self.work), CASE="ok", TMPDIR=str(temp))
+        proc = subprocess.run(
+            ["bash", "start.sh", "mode=check", "backend=ascend", "model_dir=.",
+             f"runtime_dir={runtime_dir}", "OUTPUT_DIR=out", "LOG_DIR=logs"],
+            cwd=self.work, env=env, text=True, capture_output=True, timeout=35,
+        )
+        self.assertEqual(list(temp.iterdir()), [], proc.stdout + proc.stderr)
+        return proc, json.loads((self.work / "out/env-check.json").read_text())
+
+    def test_bash_entry_uses_uploaded_runtime(self):
+        self.setup_preflight_stubs()
+        bundle = self.create_runtime_bundle()
+        proc, report = self.run_runtime_check(bundle)
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertEqual(report["status"], "model_config_passed", report)
+        self.assertEqual(report["vllm_version"], "0.0.1")
+        self.assertEqual(report["runtime_overlay"]["source"], str(bundle.resolve()))
+        self.assertEqual(set(report["runtime_overlay"]["module_origins"]), {"vllm", "vllm_ascend"})
+        log = Path(report["checks"]["cli_version"]["log"]).read_text()
+        self.assertIn("asset vLLM", log)
+        self.assertFalse((self.work / "devices").exists())
+
+    def test_bash_entry_rejects_missing_runtime(self):
+        proc, report = self.run_runtime_check(self.work / "missing")
+        self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
+        self.assertIn("不可读取", report["checks"]["runtime_overlay"]["error"])
+        self.assertFalse((self.work / "devices").exists())
+
     def test_wisemlops_underscore_arguments(self):
         rc, report = self.run_job("unknown", [
             "mode=experiment", "backend", "ascend", "tensor_parallel_size=4",

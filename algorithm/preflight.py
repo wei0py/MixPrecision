@@ -162,6 +162,8 @@ def run_checks(args, model, model_error, output_dir, log_dir):
                   "ascend_rt_visible_devices": env.get("ASCEND_RT_VISIBLE_DEVICES"),
                   "cuda_visible_devices": env.get("CUDA_VISIBLE_DEVICES"),
                   "log_dir": str(logs) if output_dir or log_dir else None}
+        if env.get("MIXKV_RUNTIME_OVERLAY"):
+            report["runtime_overlay"] = json.loads(env["MIXKV_RUNTIME_OVERLAY"])
         for pkg in ("vllm", "vllm-ascend", "vllm-omni", "torch", "torch-npu", "transformers"):
             try:
                 version = importlib.metadata.version(pkg)

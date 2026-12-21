@@ -1,8 +1,11 @@
 """Rebuild the offline fixture and both WiseMLOps archives using only stdlib."""
+import argparse
 import json
 import random
 import zipfile
 from pathlib import Path
+
+from algorithm.runtime import RUNTIME_NAME, site_is_complete, wheels_in
 
 base = Path(__file__).resolve().parent
 data = base / "dataset"
@@ -67,16 +70,52 @@ def generate():
     return rows
 
 
+def archive_files(path, folder, files):
+    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as archive:
+        for file in files:
+            archive.write(file, file.relative_to(folder))
+
+
+def build_runtime_dataset():
+    runtime = data / RUNTIME_NAME
+    site = runtime / "site-packages"
+    if site_is_complete(site):
+        payload = sorted(path for path in site.rglob("*")
+                         if path.is_file() and "__pycache__" not in path.parts)
+    else:
+        payload = wheels_in(runtime)
+    files = [data / name for name in ("smoke.jsonl", "original12.jsonl", "SOURCES.md")]
+    files.extend([runtime / "README.md", *payload])
+    output = base / "dataset-runtime.zip"
+    pending = output.with_suffix(".zip.tmp")
+    try:
+        archive_files(pending, data, files)
+        pending.replace(output)
+    finally:
+        pending.unlink(missing_ok=True)
+    print(output)
+
+
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--with-runtime", action="store_true",
+                        help="构建可上传平台的 dataset-runtime.zip")
+    args = parser.parse_args()
+    if args.with_runtime:
+        try:
+            build_runtime_dataset()
+        except (OSError, ValueError) as error:
+            parser.error(str(error))
+        raise SystemExit(0)
+
     rows = generate()
     content = "".join(json.dumps(r, ensure_ascii=False)+"\n" for r in rows).encode()
     for folder in (data, algo):
         (folder / "smoke.jsonl").write_bytes(content)
     for name, folder, files in [
-        ("algorithm", algo, ["main.py","runner.py","preflight.py","evaluate.py","run.sh","smoke.jsonl","Dockerfile"]),
-        ("dataset", data, ["smoke.jsonl","original12.jsonl","SOURCES.md"]),
+        ("algorithm", algo, ["start.sh","runtime.py","main.py","runner.py","preflight.py",
+                             "evaluate.py","run.sh","smoke.jsonl","Dockerfile"]),
+        ("dataset", data, ["smoke.jsonl","original12.jsonl","SOURCES.md","vllm_runtime/README.md"]),
     ]:
-        with zipfile.ZipFile(base / (name+".zip"),"w",zipfile.ZIP_DEFLATED) as z:
-            for f in files:
-                z.write(folder/f, f)
+        archive_files(base / (name+".zip"), folder, [folder / file for file in files])
     print(len(rows), "samples")
