@@ -59,6 +59,8 @@ mode=check backend=ascend runtime_source=image model_asset_arg=zkl_wulan model_s
 
 `model_asset_arg` 对应平台注入的模型资产参数名，`model_subpath` 相对于该资产的根目录，开头的斜杠可以保留。入口会报告实际解析出的模型目录，并检查其中是否有 `config.json`。想使用容器内的完整绝对路径时，传 `model_dir`，它优先于资产和子路径设置。模型选择参数也适用于 BF16 生成、`baseline` 和 `experiment`。
 
+任务可以同时挂载 `omni_rl_data_zck` 和 `zkl_wulan`。入口只用 `model_asset_arg` 选中的资产解析模型，评测资产由 `dataset_asset_arg` 或 `dataset` 选定。其余符合 WiseMLOps 标准挂载形式（`/opt/huawei/dataset/<参数名>`）的资产参数会被接收并忽略。检查报告用 `ignored_asset_args` 记录这些参数名。
+
 ## 第二次提交推理任务
 
 | 平台字段 | 填法 |

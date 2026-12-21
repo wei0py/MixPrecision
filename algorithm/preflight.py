@@ -171,6 +171,7 @@ def run_checks(args, model, model_error, output_dir, log_dir):
         report = {"python": sys.version.split()[0], "architecture": platform.machine(),
                   "working_directory": str(Path.cwd()), "vllm_cli": vllm, "backend": "unknown",
                   "compatible": False, "checks": checks, "image_label": args.image_label,
+                  "ignored_asset_args": args.ignored_asset_args,
                   "runtime_source": "dataset" if env.get("MIXKV_RUNTIME_OVERLAY") else "image",
                   "system": system_inventory(), "packages": packages,
                   "declared_stack_requirements": requirements,

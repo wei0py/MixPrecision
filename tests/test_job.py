@@ -190,6 +190,34 @@ class EngineArgs:
         self.assertEqual(rc, 1)
         self.assertIn(str(root / "Model_HF" / "no-model"), report["checks"]["model_config"]["error"])
 
+    def test_extra_wisemlops_assets_do_not_change_selected_model(self):
+        self.setup_preflight_stubs()
+        root = self.work / "second-asset"
+        model = root / "Model_HF" / "Qwen3.5-4B"
+        model.mkdir(parents=True)
+        (model / "config.json").write_text('{"model_type":"qwen3_5"}')
+        rc, report = self.run_check(
+            "ok", "model_asset_arg=zkl_wulan", "model_subpath=/Model_HF/Qwen3.5-4B",
+            "zkl_wulan", str(root), "--omni_rl_data_zck", ".",
+            "sys_jupyter_lab_enable", "additional_data", "/opt/huawei/dataset/additional_data",
+        )
+        self.assertEqual((rc, report["model"]), (0, str(model.resolve())))
+        self.assertEqual(report["ignored_asset_args"], ["additional_data", "omni_rl_data_zck"])
+        rc, report = self.run_check(
+            "ok", "omni_rl_data_zck=.", f"zkl_wulan={root}",
+            "--other_data=/opt/huawei/dataset/other_data.zip",
+        )
+        self.assertEqual((rc, report["model"]), (0, str(self.work.resolve())))
+        self.assertEqual(report["ignored_asset_args"], ["other_data", "zkl_wulan"])
+
+    def test_misspelled_non_asset_option_is_rejected(self):
+        proc = subprocess.run(
+            [sys.executable, "main.py", "mode=check", "model_dr=/opt/huawei/dataset/zkl_wulan"],
+            cwd=self.work, text=True, capture_output=True, timeout=10,
+        )
+        self.assertEqual(proc.returncode, 2)
+        self.assertIn("unrecognized arguments: model_dr", proc.stderr)
+
     def test_model_subpath_needs_selected_asset(self):
         self.setup_preflight_stubs()
         from unittest.mock import patch

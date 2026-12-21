@@ -11,6 +11,9 @@ from preflight import run_checks
 from runtime import activate_runtime, resolve_source
 
 QWEN_MODEL = "Qwen3.5-35B-A3B"
+DEFAULT_MODEL_ASSET = "omni_rl_data_zck"
+KNOWN_MODEL_ASSETS = {DEFAULT_MODEL_ASSET, "zkl_wulan"}
+PLATFORM_DATASET_ROOT = Path("/opt/huawei/dataset")
 PLATFORM_ARGUMENT = re.compile(
     r"(?:--)?(ASCEND_PROCESS_LOG|OUTPUT_DIR|LOG_DIR|sys[-_][a-zA-Z0-9_-]+)(?:=(.*))?",
     re.DOTALL,
@@ -52,43 +55,75 @@ def normalize_task_args(argv, options):
     return normalized
 
 
+def is_platform_asset(name, value):
+    if not value or not re.fullmatch(r"[a-zA-Z0-9_]+", name):
+        return False
+    try:
+        relative = Path(value).relative_to(PLATFORM_DATASET_ROOT)
+    except ValueError:
+        return False
+    return (
+        bool(relative.parts) and ".." not in relative.parts
+        and relative.parts[0] in {name, f"{name}.zip"}
+    )
+
+
+def is_argument_boundary(token, next_token, known_assets):
+    if PLATFORM_ARGUMENT.fullmatch(token):
+        return True
+    if token.startswith("-"):
+        return not re.fullmatch(r"-\d+", token)
+    name, equals, value = token.partition("=")
+    return name in known_assets or is_platform_asset(
+        name, value if equals else next_token or os.environ.get(name)
+    )
+
+
 def parse_task_args(parser, options):
     try:
         argv = normalize_task_args(sys.argv[1:], options)
     except ValueError as error:
         parser.error(str(error))
     args, extra = parser.parse_known_args(argv)
-    asset_names = {args.model_asset_arg, args.dataset_asset_arg}
+    selected_assets = {args.model_asset_arg, args.dataset_asset_arg} - {None}
+    known_assets = selected_assets | KNOWN_MODEL_ASSETS
     assets = {}
+    ignored_assets = set()
     unknown = []
     platform_env = {}
     index = 0
     while index < len(extra):
         token = extra[index]
         index += 1
-        asset_name, equals, asset_value = token.removeprefix("--").partition("=")
+        name, equals, inline_value = token.removeprefix("--").partition("=")
         match = PLATFORM_ARGUMENT.fullmatch(token)
-        if match is None and asset_name not in asset_names:
-            unknown.append(token)
-            continue
-
-        name, value = match.groups() if match else (asset_name, asset_value if equals else None)
+        name, value = match.groups() if match else (name, inline_value if equals else None)
+        next_index = index
         if value is None and index < len(extra):
             candidate = extra[index]
-            next_name = candidate.removeprefix("--").split("=", 1)[0]
-            if next_name not in asset_names and not PLATFORM_ARGUMENT.fullmatch(candidate) and (
-                not candidate.startswith("-") or re.fullmatch(r"-\d+", candidate)
-            ):
+            following = extra[index + 1] if index + 1 < len(extra) else None
+            if not is_argument_boundary(candidate, following, known_assets):
                 value = candidate
-                index += 1
+                next_index += 1
+        mount = value or os.environ.get(name)
+        if not match and name not in known_assets and not is_platform_asset(name, mount):
+            unknown.append(token)
+            continue
+        index = next_index
+
         if name in {"ASCEND_PROCESS_LOG", "OUTPUT_DIR", "LOG_DIR"} and value is not None:
             platform_env[name] = value
-        elif name in asset_names:
-            assets[name] = value or os.environ.get(name)
+        elif name in selected_assets:
+            assets[name] = mount
+        elif not match:
+            ignored_assets.add(name)
 
     if unknown:
         parser.error(f"unrecognized arguments: {' '.join(unknown)}")
     os.environ.update(platform_env)
+    args.ignored_asset_args = sorted(ignored_assets)
+    if ignored_assets:
+        print(f"未使用的数据资产参数 {', '.join(args.ignored_asset_args)}", flush=True)
     return args, assets
 
 
@@ -160,7 +195,7 @@ def main():
                default=os.environ.get("MODE", "dual"))
     add_option("model-dir", type=Path)
     add_option("dataset", type=Path)
-    add_option("model-asset-arg", default="omni_rl_data_zck",
+    add_option("model-asset-arg", default=DEFAULT_MODEL_ASSET,
                help="WiseMLOps 注入的模型资产参数名")
     add_option("model-subpath", help="相对于模型资产根目录的模型路径，允许前导 /")
     add_option("dataset-asset-arg", help="WiseMLOps 注入的评测资产参数名")
