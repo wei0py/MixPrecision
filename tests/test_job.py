@@ -171,6 +171,39 @@ class EngineArgs:
         self.assertEqual((rc, report["status"]), (0, "bf16_generation_passed"))
         self.assertTrue(report["bf16_generation_passed"])
 
+    def test_image_inventory_survives_model_abort(self):
+        self.setup_preflight_stubs()
+        cann = self.work / "cann"
+        cann.mkdir()
+        version_file = cann / "ascend_toolkit_install.info"
+        version_file.write_text("package_name=Ascend-cann-toolkit\nversion=9.1.0\n")
+        smi = self.work / "npu-smi"
+        smi.write_text("#!/bin/sh\nprintf 'npu-smi Version: 25.5.1\\nProcess id: 123\\n'\n")
+        smi.chmod(0o755)
+        for name, version in (("vllm", "0.28.0"), ("vllm_ascend", "0.19.1")):
+            dist = self.modules / f"{name}-{version}.dist-info"
+            dist.mkdir()
+            requirements = "Requires-Dist: vllm (==0.28.0)\n" if name == "vllm_ascend" else ""
+            (dist / "METADATA").write_text(
+                f"Metadata-Version: 2.1\nName: {name}\nVersion: {version}\n{requirements}")
+            (dist / "WHEEL").write_text("Wheel-Version: 1.0\nTag: cp312-cp312-manylinux_2_28_aarch64\n")
+        from unittest.mock import patch
+        with patch.dict(os.environ, {"ASCEND_HOME_PATH": str(cann)}):
+            rc, report = self.run_check("registry_abort", "omni_rl_data_zck=.", "image_label=a3_test")
+        self.assertEqual((rc, report["status"], report["image_label"]), (1, "failed", "a3_test"))
+        self.assertEqual(report["packages"]["vllm"]["version"], "0.28.0")
+        self.assertEqual(report["packages"]["vllm-ascend"]["wheel_tags"],
+                         ["cp312-cp312-manylinux_2_28_aarch64"])
+        self.assertEqual(report["ascend"]["version_files"][str(version_file.resolve())]["version"], "9.1.0")
+        self.assertIn("25.5.1", report["ascend"]["npu_smi_summary"])
+        self.assertNotIn("Process id", report["ascend"]["npu_smi_summary"])
+        self.assertIn("python_soabi", report["system"])
+        self.assertIn("loaded_libraries", report["active_runtime"])
+        self.assertEqual(report["model_config_summary"]["model_type"], "qwen3_5_moe")
+        entries = report["declared_stack_requirements"].get("entries", [])
+        if report["declared_stack_requirements"]["status"] != "unavailable":
+            self.assertTrue(any(row["package"] == "vllm" and row["matches"] for row in entries))
+
     def test_preflight_preserves_native_failures(self):
         self.setup_preflight_stubs()
         rc, report = self.run_check("registry_abort", "omni_rl_data_zck=.", "check_inference=true")
@@ -218,14 +251,15 @@ else:
             bundle.write(self.work / "smoke.jsonl", "smoke.jsonl")
         return archive
 
-    def run_runtime_check(self, runtime_dir):
+    def run_runtime_check(self, *args):
         temp = self.work / "runtime-temp"
         temp.mkdir(exist_ok=True)
         env = dict(os.environ, PATH=str(self.work) + ":" + os.environ["PATH"],
-                   PYTHONPATH=str(self.work), CASE="ok", TMPDIR=str(temp))
+                   PYTHONPATH=os.pathsep.join(filter(None, (str(self.work), os.environ.get("PYTHONPATH")))),
+                   CASE="ok", TMPDIR=str(temp))
         proc = subprocess.run(
             ["bash", "start.sh", "mode=check", "backend=ascend", "model_dir=.",
-             f"runtime_dir={runtime_dir}", "OUTPUT_DIR=out", "LOG_DIR=logs"],
+             "OUTPUT_DIR=out", "LOG_DIR=logs", *args],
             cwd=self.work, env=env, text=True, capture_output=True, timeout=35,
         )
         self.assertEqual(list(temp.iterdir()), [], proc.stdout + proc.stderr)
@@ -234,7 +268,7 @@ else:
     def test_bash_entry_uses_uploaded_runtime(self):
         self.setup_preflight_stubs()
         bundle = self.create_runtime_bundle()
-        proc, report = self.run_runtime_check(bundle)
+        proc, report = self.run_runtime_check(f"runtime_dir={bundle}")
         self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
         self.assertEqual(report["status"], "model_config_passed", report)
         self.assertEqual(report["vllm_version"], "0.0.1")
@@ -244,8 +278,18 @@ else:
         self.assertIn("asset vLLM", log)
         self.assertFalse((self.work / "devices").exists())
 
+    def test_bash_entry_can_check_image_without_runtime_asset(self):
+        self.setup_preflight_stubs()
+        from unittest.mock import patch
+        with patch.dict(os.environ, {"PYTHONPATH": str(self.modules)}):
+            proc, report = self.run_runtime_check("runtime_source=image")
+        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        self.assertEqual(report["runtime_source"], "image")
+        self.assertEqual(report["status"], "model_config_passed")
+        self.assertNotIn("runtime_overlay", report)
+
     def test_bash_entry_rejects_missing_runtime(self):
-        proc, report = self.run_runtime_check(self.work / "missing")
+        proc, report = self.run_runtime_check(f'runtime_dir={self.work / "missing"}')
         self.assertEqual(proc.returncode, 1, proc.stdout + proc.stderr)
         self.assertIn("不可读取", report["checks"]["runtime_overlay"]["error"])
         self.assertFalse((self.work / "devices").exists())

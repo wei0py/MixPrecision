@@ -154,6 +154,9 @@ def main():
                help="WiseMLOps 注入的模型资产参数名")
     add_option("dataset-asset-arg", help="WiseMLOps 注入的评测资产参数名")
     add_option("runtime-dir", type=Path, help="start.sh 使用的 vllm_runtime 目录或数据集 ZIP")
+    add_option("runtime-source", choices=("image", "dataset"),
+               help="显式从镜像或数据资产选择 vLLM")
+    add_option("image-label", help="check 报告中的镜像标签")
     add_option("backend", choices=("auto", "cuda", "ascend"), default="auto")
     add_option("tensor-parallel-size", type=positive_int, default=1)
     add_option("max-model-len", type=positive_int, default=4096)
@@ -173,9 +176,14 @@ def main():
     if not 0 < args.gpu_memory_utilization <= 1:
         parser.error("--gpu-memory-utilization 必须在 (0, 1] 内")
     runtime_work = os.environ.get("MIXKV_RUNTIME_WORK_DIR")
-    if args.runtime_dir and not runtime_work:
-        parser.error("runtime_dir 请通过 start.sh 使用")
-    if runtime_work:
+    if args.runtime_source == "image" and args.runtime_dir:
+        parser.error("runtime_source=image 时请省略 runtime_dir")
+    use_dataset_runtime = args.runtime_source == "dataset" or (
+        runtime_work and args.runtime_source != "image"
+    )
+    if (use_dataset_runtime or args.runtime_dir) and not runtime_work:
+        parser.error("数据资产运行包请通过 start.sh 使用")
+    if use_dataset_runtime:
         asset_env = os.environ.get(args.dataset_asset_arg) if args.dataset_asset_arg else None
         dataset_ref = args.dataset or assets.get(args.dataset_asset_arg) or asset_env or os.environ.get("DATA")
         try:

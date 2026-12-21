@@ -22,18 +22,29 @@
 
 ## 第一次提交检查镜像
 
-在 WiseMLOps 选待验证的镜像、注册最新版 `algorithm.zip`，检查镜像自带的 vLLM 时，入口选 `main.py`。申请一张与镜像对应的加速卡，选择模型资产 `omni_rl_data_zck`，无需挂评测集。按键值逐项填写或粘贴以下 Argument。
+上传新版 `algorithm.zip`，WiseMLOps 入口选 `start.sh`。每个镜像用一张 NPU，选择同一个模型资产 `omni_rl_data_zck`。该步骤直接检查镜像自带的运行环境，无需 wheel、评测数据或在任务中运行 `build.py`。
 
 ```text
-mode=check backend=ascend
+mode=check backend=ascend runtime_source=image image_label=a3_test_1
 ```
 
-检查会运行 vLLM 版本命令和服务帮助，确认实际激活的设备后端，并在第一张可见设备上跑一次 BF16 加法。挂载模型时，另起子进程执行 vLLM 的模型配置与架构检查，不加载权重。各项都有对应日志，子进程收到 SIGABRT 时，父进程仍可生成报告。无模型时将标记 `environment_only`。
+`image_label` 可换成便于识别的镜像标签。报告 `OUTPUT_DIR/env-check.json` 对比以下字段。
+
+| 字段 | 内容 |
+|---|---|
+| `system` | 系统、Python 可执行文件、SOABI、wheel 平台和 glibc |
+| `packages` | vLLM、vLLM-Ascend、vLLM-Omni、Torch、TorchNPU 等包的准确版本、实际安装和模块路径、wheel 标签 |
+| `declared_stack_requirements` | 包元数据声明的相关版本约束，以及已安装版本是否满足 |
+| `ascend` | CANN 安装版本文件、驱动／固件版本线索、可见设备设置和 `npu-smi info` 摘要 |
+| `active_runtime` | 实际激活的 vLLM 平台类、Torch ABI、已加载的 CANN／HCCL／Torch 等库 |
+| `checks` | CLI、BF16 设备算子和目标模型架构检查的状态、日志和退出码 |
+
+CANN 或驱动信息未挂载时，可能只有部分字段。包元数据约束和 CLI 声明可用来缩小候选范围，实际模型验证仍需看架构检查及生成结果。架构检查不会加载权重，子进程崩溃时仍保留前面采集的版本信息。
 
 镜像通过架构检查后，可以在同一个 `check` 模式里加载真实权重并生成一条短回复。选择能容纳模型的单容器资源；对于当前 Qwen3.5-35B-A3B，以下示例用四个可见 NPU 做 TP=4。
 
 ```text
-mode=check backend=ascend check_inference=true tensor_parallel_size=4 max_model_len=4096
+mode=check backend=ascend runtime_source=image check_inference=true tensor_parallel_size=4 max_model_len=4096
 ```
 
 报告位于 `OUTPUT_DIR/env-check.json`，各项详细日志位于报告的 `log_dir`，优先使用 `LOG_DIR`。`model_config_passed` 表示模型架构检查通过，`bf16_generation_passed` 表示请求 BF16 权重的服务已完成一条实际生成。`failed` 时查看 `checks` 中失败阶段的 `error`、`tail` 和 `log`。CLI 帮助中列出的 KV 类型只表示参数声明，昇腾实际 KV4／KV8 支持仍需用实验核验。

@@ -8,7 +8,7 @@
 
 ## 比较镜像
 
-用同一模型资产和 `mode=check backend=ascend` 比较镜像。轻量检查申请一张 NPU，核对 vLLM CLI、实际后端、BF16 设备加法和目标模型的架构检查。重点比较 `env-check.json` 里的 `status`、包版本和 `checks.model_config`。通过后可以提交 `mode=check backend=ascend check_inference=true tensor_parallel_size=4`，用四张可见 NPU 尝试 BF16 权重加载和一条真实生成。实验用的 48 条数据与 KV4／KV8 核验在后续 `experiment` 任务运行。
+用同一模型资产和 `mode=check backend=ascend runtime_source=image image_label=a3_test_1` 比较镜像。轻量检查申请一张 NPU，核对 vLLM CLI、实际后端、BF16 设备加法和目标模型的架构检查。重点比较 `env-check.json` 里的 `status`、`packages`、`ascend`、`active_runtime` 和 `checks.model_config`。通过后可以提交 `mode=check backend=ascend runtime_source=image check_inference=true tensor_parallel_size=4`，用四张可见 NPU 尝试 BF16 权重加载和一条真实生成。实验用的 48 条数据与 KV4／KV8 核验在后续 `experiment` 任务运行。
 
 ## 首次探测
 

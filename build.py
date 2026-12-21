@@ -113,7 +113,7 @@ if __name__ == "__main__":
     for folder in (data, algo):
         (folder / "smoke.jsonl").write_bytes(content)
     for name, folder, files in [
-        ("algorithm", algo, ["start.sh","runtime.py","main.py","runner.py","preflight.py",
+        ("algorithm", algo, ["start.sh","runtime.py","main.py","runner.py","preflight.py","inventory.py",
                              "evaluate.py","run.sh","smoke.jsonl","Dockerfile"]),
         ("dataset", data, ["smoke.jsonl","original12.jsonl","SOURCES.md","vllm_runtime/README.md"]),
     ]:

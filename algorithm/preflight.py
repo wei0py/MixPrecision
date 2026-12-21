@@ -1,5 +1,4 @@
 """Run image checks in isolated children before loading the target model."""
-import importlib.metadata
 import json
 import os
 import platform
@@ -12,6 +11,7 @@ import tempfile
 from pathlib import Path
 
 from evaluate import infer
+from inventory import ascend_inventory, loaded_runtime_libraries, package_inventory, system_inventory
 from runner import evidence, launch, read_startup_tail, stop
 
 TARGET_DTYPES = {"int4_per_token_head", "int8_per_token_head"}
@@ -25,6 +25,7 @@ RESULT_PREFIX = "MIXKV_CHECK_RESULT "
 
 def accelerator_probe(expected):
     import torch
+    import vllm
     from vllm.platforms import current_platform
 
     device_type = current_platform.device_type
@@ -47,7 +48,17 @@ def accelerator_probe(expected):
     result = {"backend": backend, "vllm_device_type": device_type, "visible_devices": devices,
               "visible_npus": devices if backend == "ascend" else [],
               "visible_gpus": devices if backend == "cuda" else [],
-              "bf16_device_operation": True, "cuda_build": torch.version.cuda}
+              "bf16_device_operation": True, "cuda_build": torch.version.cuda,
+              "active_runtime": {
+                  "vllm_version": getattr(vllm, "__version__", None),
+                  "vllm_platform_class": f"{type(current_platform).__module__}.{type(current_platform).__name__}",
+                  "torch_version": getattr(torch, "__version__", None),
+                  "torch_git_version": getattr(torch.version, "git_version", None),
+                  "torch_cxx11_abi": torch.compiled_with_cxx11_abi()
+                  if hasattr(torch, "compiled_with_cxx11_abi") else None,
+                  "torch_npu_version": getattr(torch_npu, "__version__", None) if backend == "ascend" else None,
+                  "loaded_libraries": loaded_runtime_libraries(),
+              }}
     if backend == "cuda":
         try:
             from vllm.v1.attention.backends.triton_attn import TritonAttentionBackend
@@ -156,20 +167,36 @@ def run_checks(args, model, model_error, output_dir, log_dir):
         env = dict(os.environ, HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1", PYTHONFAULTHANDLER="1")
         checks = {}
         vllm = shutil.which("vllm")
+        packages, requirements = package_inventory()
         report = {"python": sys.version.split()[0], "architecture": platform.machine(),
                   "working_directory": str(Path.cwd()), "vllm_cli": vllm, "backend": "unknown",
-                  "compatible": False, "checks": checks,
+                  "compatible": False, "checks": checks, "image_label": args.image_label,
+                  "runtime_source": "dataset" if env.get("MIXKV_RUNTIME_OVERLAY") else "image",
+                  "system": system_inventory(), "packages": packages,
+                  "declared_stack_requirements": requirements,
+                  "ascend": ascend_inventory(env),
                   "ascend_rt_visible_devices": env.get("ASCEND_RT_VISIBLE_DEVICES"),
                   "cuda_visible_devices": env.get("CUDA_VISIBLE_DEVICES"),
                   "log_dir": str(logs) if output_dir or log_dir else None}
         if env.get("MIXKV_RUNTIME_OVERLAY"):
             report["runtime_overlay"] = json.loads(env["MIXKV_RUNTIME_OVERLAY"])
         for pkg in ("vllm", "vllm-ascend", "vllm-omni", "torch", "torch-npu", "transformers"):
-            try:
-                version = importlib.metadata.version(pkg)
-            except importlib.metadata.PackageNotFoundError:
-                version = None
-            report[pkg.replace("-", "_") + "_version"] = version
+            report[pkg.replace("-", "_") + "_version"] = packages[pkg].get("version")
+
+        npu_smi = shutil.which("npu-smi")
+        if npu_smi and args.backend != "cuda":
+            checks["npu_smi"], smi_info = command_probe("npu_smi", [npu_smi, "info"], logs, env, timeout=20)
+            # Leave the process table in the per-command log.
+            lines = []
+            for line in smi_info.splitlines():
+                if re.search(r"\bprocess\b", line, re.IGNORECASE):
+                    break
+                if len(lines) >= 36:
+                    break
+                lines.append(line[:300])
+            report["ascend"]["npu_smi_summary"] = "\n".join(lines)
+        else:
+            checks["npu_smi"] = {"status": "skipped", "reason": "npu-smi 不可用或选择了 CUDA"}
 
         prefix = [sys.executable, str(Path(__file__).resolve())]
         checks["accelerator"], text = command_probe(
@@ -184,14 +211,20 @@ def run_checks(args, model, model_error, output_dir, log_dir):
             try:
                 config = json.loads((model / "config.json").read_text(encoding="utf-8"))
                 text_only = config.get("model_type", "").startswith("qwen3_5")
+                report["model_config_summary"] = {
+                    key: config[key] for key in ("model_type", "architectures", "transformers_version",
+                                                 "dtype", "torch_dtype") if key in config
+                }
             except (OSError, ValueError, AttributeError) as error:
                 model_error = str(error)
         if model:
             report["model"] = str(model)
 
         if vllm:
-            checks["cli_version"], _ = command_probe(
+            checks["cli_version"], cli_text = command_probe(
                 "cli_version", [vllm, "--version"], logs, env, timeout=90)
+            if checks["cli_version"]["status"] == "passed":
+                checks["cli_version"]["output"] = cli_text[-1500:].strip()
             checks["serve_help"], help_text = command_probe(
                 "serve_help", [vllm, "serve", "--help=all"], logs, env, timeout=90)
             if checks["serve_help"]["status"] == "passed":
