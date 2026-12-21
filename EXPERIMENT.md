@@ -6,6 +6,18 @@
 
 模型资产为 `omni_rl_data_zck`，其中包含 `model/Qwen3.5-35B-A3B/`。该模型总参数约 35B，每 token 激活约 3B。按 BF16 估算，35B 权重约 70 GB，启动还需要缓存和运行时内存。先用两设备做一个模型实例的 TP=2。是否装得下取决于设备实际内存与模型版本。[Qwen 模型卡](https://huggingface.co/Qwen/Qwen3.5-35B-A3B)
 
+## 单次提交运行全流程
+
+在同一个任务容器中分配 16 个 NPU 设备，上传新版 `algorithm.zip`，入口选 `main.py`，选中 `omni_rl_data_zck`。用下面的 Argument 一次提交。此例基线用 8 个设备，双池每组 8 个设备。也可设置 TP=4，此时基线用 4 个设备，双池共用 8 个设备。
+
+```text
+--mode experiment --backend ascend --tensor-parallel-size 8 --max-model-len 4096
+```
+
+任务先测 BF16 并释放实例。平台提供足够且可切分的 `ASCEND_RT_VISIBLE_DEVICES` 列表时，接着启动两个实例，分别评测全 KV4、全 KV8。两档都完成后，复用这两个实例测混合路由。无法切分设备时，任务顺序探测两档并记录双池跳过的原因。有一档启动或评测失败时，另一档和已完成的阶段仍可保留。
+
+汇总报告写入 `OUTPUT_DIR/experiment.*/report.md` 和同目录的 `report.json`，服务日志写入 `LOG_DIR` 下同名子目录。任务日志会打印完整路径。报告状态为 `completed`、`partial` 或 `failed`。有任一阶段产出指标时任务成功退出，所有阶段均无指标时以非零状态退出。量化类型仍需在对应日志中核对。
+
 ## 任务一 验证 BF16 基线
 
 使用现有镜像和新版 `algorithm.zip`，入口选 `main.py`。选择模型资产 `omni_rl_data_zck` 和同一容器内两个 NPU 设备。采用打包的 12 条中文样本做文本推理。

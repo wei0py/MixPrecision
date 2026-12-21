@@ -2,6 +2,8 @@
 
 使用 WiseMLOps 模型数据资产 `omni_rl_data_zck` 和 Qwen3.5-35B-A3B 时，按 [平台任务与实验计划](EXPERIMENT.md) 提交。算法 ZIP 自带 12 条联调样本。以下保留小模型和通用平台用法。
 
+在同一容器分配 16 个 NPU 设备的情况下，可通过 `--mode experiment --backend ascend --tensor-parallel-size 8` 一次提交，自动跑 BF16、KV4／KV8 探测及可执行的双池路由对照。
+
 先提交镜像检查任务，识别 WiseMLOps 实际分配的设备。具备 NVIDIA CUDA 和目标 Triton KV 类型时，可以提交原方案的双实例任务。昇腾资源可先提交单实例 BF16 基线，验证模型、数据和输出的完整链路。
 
 华为公开资料介绍了 WiseMLOps 的训练流程。算法包格式、Argument 传递规则、挂载目录和结果收集位置以当前项目页面为准。下文的路径均为示例。[华为终端云 DataOps 白皮书](https://res-static.hc-cdn.cn/cloudbu-site/china/zh-cn/CBG/DataOps-WhitePaper.pdf#page=38)

@@ -12,6 +12,13 @@ from zipfile import BadZipFile, ZipFile
 POLICY_BITS = {"4": 4, "8": 8, "baseline": 16}
 REQUESTED_CACHE = {"4": "int4_per_token_head", "8": "int8_per_token_head",
                    "baseline": "auto", "route": "INT4 / INT8"}
+STAGE_STATUS = {
+    "completed": "已完成",
+    "startup_failed": "服务启动失败，查看对应 kv*.log",
+    "evaluation_failed": "请求或评测失败，查看任务日志",
+    "skipped_device_layout": "未运行，任务无法划分两个设备组",
+    "skipped_kv_probe": "未运行，两档 KV 尚未全部通过探测",
+}
 
 
 def load_items(path):
@@ -97,7 +104,7 @@ def summarize(results):
     }
 
 
-def write_report(out, data, mode, policies):
+def write_report(out, data, mode, policies, stages=None):
     report = {
         "mode": mode,
         "model": Path(os.environ.get("MODEL", "qwen")).name,
@@ -107,6 +114,12 @@ def write_report(out, data, mode, policies):
         "dataset": Path(data).name,
         "policies": policies,
     }
+    if stages is not None:
+        report["stages"] = stages
+        report["status"] = (
+            "completed" if len(policies) == len(stages) else ("partial" if policies else "failed")
+        )
+        report["log_dir"] = os.environ.get("MIXKV_EXPERIMENT_LOG_DIR")
     (out / "report.json").write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n",
                                     encoding="utf-8")
     lines = [
@@ -122,20 +135,39 @@ def write_report(out, data, mode, policies):
             f"({stats['exact_match']:.1%}) | {stats['median_seconds']:.4f} | "
             f"{stats['p95_seconds']:.4f} | {stats['length_stops']} |"
         )
+    if stages is not None:
+        lines.extend([
+            "", f"服务日志目录 `{report['log_dir']}`。", "",
+            "| 阶段 | 状态 |",
+            "|---|---|",
+        ])
+        for stage, status in stages.items():
+            lines.append(f"| {stage} | {STAGE_STATUS[status]} |")
     lines.extend([
-        "", "每个实例先执行一次预热。延迟为后续串行请求的客户端总耗时，"
+        "", "每个阶段先预热对应实例。延迟为后续串行请求的客户端总耗时，"
         "P95 采用最近秩法。任务使用小样本联调，吞吐和量化收益需要正式实验测量。",
         "", "KV 类型列记录请求值。请核对服务日志中实际启用的后端和缓存类型。",
     ])
-    if mode != "dual":
+    if mode not in {"dual", "experiment", "route"}:
         lines.extend(["", "本次仅运行单实例。双池路由对照仍待执行。"])
     (out / "report.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
-def main(data, out, mode):
-    items = load_items(data)
+def main(data, out, mode, *stage_statuses):
     out = Path(out)
-    for bits in ((4, 8) if mode == "dual" else (POLICY_BITS[mode],)):
+    if mode == "experiment":
+        stages = dict(entry.split("=", 1) for entry in stage_statuses)
+        policies = {}
+        for stage, status in stages.items():
+            if status == "completed":
+                report = json.loads((out / stage / "report.json").read_text(encoding="utf-8"))
+                policies.update(report["policies"])
+        write_report(out, data, mode, policies, stages=stages)
+        print(f"汇总报告 {out / 'report.md'}", flush=True)
+        return 0 if policies else 1
+
+    items = load_items(data)
+    for bits in ((4, 8) if mode in {"dual", "route"} else (POLICY_BITS[mode],)):
         infer(items[0], bits)
     summaries = {}
     for policy in (["4", "8", "route"] if mode == "dual" else [mode]):
@@ -153,4 +185,4 @@ def main(data, out, mode):
 
 
 if __name__ == "__main__":
-    main(*sys.argv[1:])
+    raise SystemExit(main(*sys.argv[1:]))

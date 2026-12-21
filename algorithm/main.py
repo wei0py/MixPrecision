@@ -171,7 +171,7 @@ def main():
     parser = argparse.ArgumentParser(
         description="Run the dual-pool KV precision experiment", allow_abbrev=False
     )
-    parser.add_argument("--mode", choices=("check", "baseline", "4", "8", "dual"),
+    parser.add_argument("--mode", choices=("check", "baseline", "4", "8", "dual", "experiment"),
                         default=os.environ.get("MODE", "dual"))
     parser.add_argument("--model-dir", type=Path)
     parser.add_argument("--dataset", type=Path)
