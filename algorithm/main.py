@@ -11,13 +11,16 @@ from pathlib import Path
 
 
 TARGET_DTYPES = {"int4_per_token_head", "int8_per_token_head"}
-PLATFORM_ARGUMENT = re.compile(r"(?:--)?(ASCEND_PROCESS_LOG|sys[-_][a-zA-Z0-9_-]+)(?:=(.*))?", re.DOTALL)
+PLATFORM_ARGUMENT = re.compile(
+    r"(?:--)?(ASCEND_PROCESS_LOG|OUTPUT_DIR|LOG_DIR|sys[-_][a-zA-Z0-9_-]+)(?:=(.*))?",
+    re.DOTALL,
+)
 
 
 def parse_task_args(parser):
     args, extra = parser.parse_known_args()
     unknown = []
-    ascend_log = None
+    platform_env = {}
     index = 0
     while index < len(extra):
         token = extra[index]
@@ -35,13 +38,12 @@ def parse_task_args(parser):
             ):
                 value = candidate
                 index += 1
-        if name == "ASCEND_PROCESS_LOG" and value is not None:
-            ascend_log = value
+        if name in {"ASCEND_PROCESS_LOG", "OUTPUT_DIR", "LOG_DIR"} and value is not None:
+            platform_env[name] = value
 
     if unknown:
         parser.error(f"unrecognized arguments: {' '.join(unknown)}")
-    if ascend_log is not None:
-        os.environ["ASCEND_PROCESS_LOG"] = ascend_log
+    os.environ.update(platform_env)
     return args
 
 
@@ -121,10 +123,12 @@ def main():
                         default=os.environ.get("MODE", "dual"))
     parser.add_argument("--model-dir", type=Path, default=os.environ.get("MODEL", "/models/qwen"))
     parser.add_argument("--dataset", type=Path, default=os.environ.get("DATA", "/data/smoke.jsonl"))
-    parser.add_argument("--output-dir", type=Path, default=os.environ.get("OUT"))
+    parser.add_argument("--output-dir", type=Path)
+    parser.add_argument("--log-dir", type=Path)
     args = parse_task_args(parser)
+    output_dir = args.output_dir or os.environ.get("OUTPUT_DIR") or os.environ.get("OUT")
     if args.mode == "check":
-        return check_environment(args.output_dir)
+        return check_environment(Path(output_dir) if output_dir else None)
 
     if not (args.model_dir / "config.json").is_file():
         parser.error(f"模型目录中没有 config.json：{args.model_dir}")
@@ -132,8 +136,11 @@ def main():
         parser.error(f"找不到 JSONL 数据文件：{args.dataset}")
 
     run_script = str(Path(__file__).resolve().with_name("run.sh"))
+    output_path = str(Path(output_dir or "/output").resolve())
+    log_path = str(Path(args.log_dir or os.environ.get("LOG_DIR") or output_path).resolve())
     env = dict(os.environ, MODE=args.mode, MODEL=str(args.model_dir.resolve()),
-               DATA=str(args.dataset.resolve()), OUT=str((args.output_dir or Path("/output")).resolve()))
+               DATA=str(args.dataset.resolve()), OUT=output_path, OUTPUT_DIR=output_path,
+               LOG_DIR=log_path)
     os.execve("/bin/bash", ["bash", run_script], env)
 
 

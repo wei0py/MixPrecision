@@ -4,9 +4,10 @@ algorithm_dir=$(cd "$(dirname "$0")" && pwd)
 export HF_HUB_OFFLINE=1
 MODEL=${MODEL:-/models/qwen}
 DATA=${DATA:-/data/smoke.jsonl}
-OUT=${OUT:-/output}
+OUT=${OUT:-${OUTPUT_DIR:-/output}}
+LOG_DIR=${LOG_DIR:-$OUT}
 MODE=${MODE:-dual}
-mkdir -p "$OUT"
+mkdir -p "$OUT" "$LOG_DIR"
 test -r "$MODEL/config.json" && test -r "$DATA" || { echo "检查挂载 $MODEL 和 $DATA"; exit 1; }
 pids=()
 cleanup() {
@@ -17,6 +18,7 @@ trap cleanup EXIT
 trap 'exit 1' TERM INT
 start_pool() {
   local bits=$1 port=$((8000+$1))
+  local log_file="$LOG_DIR/kv$bits.log"
   local cache_args=(--kv-cache-dtype auto)
   if [[ "$bits" != 16 ]]; then
     local -x CUDA_VISIBLE_DEVICES="$2"
@@ -25,7 +27,7 @@ start_pool() {
   vllm serve "$MODEL" --served-model-name qwen \
     --host 127.0.0.1 --port "$port" --dtype bfloat16 "${cache_args[@]}" --max-model-len 4096 \
     --max-num-seqs 4 --gpu-memory-utilization 0.80 --enforce-eager --no-enable-prefix-caching \
-    >"$OUT/kv$bits.log" 2>&1 &
+    >"$log_file" 2>&1 &
   local pid=$!
   pids+=("$pid")
   for ((i=0;i<900;i++)); do
@@ -33,7 +35,7 @@ start_pool() {
     if python3 -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:$port/health',timeout=2)" 2>/dev/null; then return; fi
     sleep 1
   done
-  tail -60 "$OUT/kv$bits.log"
+  tail -60 "$log_file"
   exit 1
 }
 IFS=, read -ra devices <<< "${CUDA_VISIBLE_DEVICES:-0,1}"
