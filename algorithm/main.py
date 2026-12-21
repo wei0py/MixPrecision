@@ -4,12 +4,45 @@ import importlib.util
 import json
 import os
 import platform
+import re
 import shutil
 import sys
 from pathlib import Path
 
 
 TARGET_DTYPES = {"int4_per_token_head", "int8_per_token_head"}
+PLATFORM_ARGUMENT = re.compile(r"(?:--)?(ASCEND_PROCESS_LOG|sys[-_][a-zA-Z0-9_-]+)(?:=(.*))?", re.DOTALL)
+
+
+def parse_task_args(parser):
+    args, extra = parser.parse_known_args()
+    unknown = []
+    ascend_log = None
+    index = 0
+    while index < len(extra):
+        token = extra[index]
+        index += 1
+        match = PLATFORM_ARGUMENT.fullmatch(token)
+        if match is None:
+            unknown.append(token)
+            continue
+
+        name, value = match.groups()
+        if value is None and index < len(extra):
+            candidate = extra[index]
+            if not PLATFORM_ARGUMENT.fullmatch(candidate) and (
+                not candidate.startswith("-") or re.fullmatch(r"-\d+", candidate)
+            ):
+                value = candidate
+                index += 1
+        if name == "ASCEND_PROCESS_LOG" and value is not None:
+            ascend_log = value
+
+    if unknown:
+        parser.error(f"unrecognized arguments: {' '.join(unknown)}")
+    if ascend_log is not None:
+        os.environ["ASCEND_PROCESS_LOG"] = ascend_log
+    return args
 
 
 def check_environment(output_dir):
@@ -81,13 +114,15 @@ def check_environment(output_dir):
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Run the dual-pool KV precision experiment")
+    parser = argparse.ArgumentParser(
+        description="Run the dual-pool KV precision experiment", allow_abbrev=False
+    )
     parser.add_argument("--mode", choices=("check", "baseline", "4", "8", "dual"),
                         default=os.environ.get("MODE", "dual"))
     parser.add_argument("--model-dir", type=Path, default=os.environ.get("MODEL", "/models/qwen"))
     parser.add_argument("--dataset", type=Path, default=os.environ.get("DATA", "/data/smoke.jsonl"))
     parser.add_argument("--output-dir", type=Path, default=os.environ.get("OUT"))
-    args = parser.parse_args()
+    args = parse_task_args(parser)
     if args.mode == "check":
         return check_environment(args.output_dir)
 

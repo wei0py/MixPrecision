@@ -14,6 +14,8 @@
 --mode check
 ```
 
+保留 WiseMLOps 上的自定义变量即可。若平台把 `sys_*` 系统字段作为命令行参数传入，算法入口会接受这些字段，调度行为由平台管理。`ASCEND_PROCESS_LOG` 可以通过环境变量传入，也可以用 `--ASCEND_PROCESS_LOG=值` 传入，入口会在加载推理环境前设置该变量并传给子进程。
+
 在任务日志查看 JSON 报告。报告包括 vLLM、vLLM-Ascend、PyTorch、TorchNPU 版本，可见设备和导入错误。识别到设备且初步具备基线条件时，`baseline_ready` 为 `true`、任务退出码为 0。`compatible` 表示原方案的 CUDA/Triton 两种 KV 类型通过静态检查。若需要保存报告，添加 `--output-dir <平台可写的结果目录>`，脚本会写出 `env-check.json`。
 
 若 `backend` 为 `unknown`，先核对镜像与资源规格是否匹配。若 `backend` 为 `ascend`，镜像需提供与资源匹配的 CANN、TorchNPU 和 vLLM-Ascend。公开的昇腾 KV 量化示例有各自的模型和硬件条件，当前镜像及 Qwen 模型上的同权重 KV4/KV8 仍需专门验证。[vLLM-Ascend 快速入门](https://docs.vllm.ai/projects/ascend/en/latest/getting_started/quick_start.html) · [昇腾 INT8 KV 示例](https://docs.vllm.ai/projects/ascend/en/latest/user_guide/feature_guide/hisparse.html)
