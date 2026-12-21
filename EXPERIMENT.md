@@ -7,8 +7,10 @@
 在同一个容器申请 8 个可见设备，使用原昇腾镜像，注册 algorithm.zip，入口 main.py，选择模型资产 omni_rl_data_zck。平台需要注入资产路径、OUTPUT_DIR 和可选的 LOG_DIR。也可显式传入 --model-dir、--output-dir 和 --log-dir。模型应直接包含 config.json。算法包已含 48 条题，无需另挂数据。若平台设置了 DATA，它会覆盖内置题，请核对日志中的数据路径和数量。
 
 ```text
---mode experiment --backend ascend --tensor-parallel-size 4 --max-model-len 4096 --probe-only
+mode=experiment backend=ascend tensor_parallel_size=4 max_model_len=4096 probe_only=true
 ```
+
+如果 WiseMLOps 的 Argument 界面按键值逐项配置，使用 mode、backend、tensor_parallel_size、max_model_len 和 probe_only 作为参数名。平台注入模型资产和输出目录时沿用原值。终端也支持原有的双横线参数。
 
 ASCEND_RT_VISIBLE_DEVICES 需为平台分配的逗号分隔数字列表。请保留平台原值。先用前四卡跑 BF16，再释放进程组。随后用前四卡启动 KV4，后四卡启动 KV8，评测两池和混合路由。若平台只暴露一组，或未提供列表，experiment 改为串行，跳过混合。显式空列表、无效编号、重复、少于 TP 均失败。dual 必须能分两组。多节点合计 8 卡不能替代单容器 8 卡。
 
@@ -27,7 +29,7 @@ ASCEND_RT_VISIBLE_DEVICES 需为平台分配的逗号分隔数字列表。请保
 ## 严格验收
 
 ```text
---mode experiment --backend ascend --tensor-parallel-size 4 --max-model-len 4096 --strict
+mode=experiment backend=ascend tensor_parallel_size=4 max_model_len=4096 strict=true
 ```
 
 严格是默认行为。两档未核实会跳过混合。四阶段完成且基线及两池均验证后才成功。单独执行 baseline、4、8、dual 时只验收所选阶段。若资源不足可换 TP，双池总设备需求为 2 × TP。

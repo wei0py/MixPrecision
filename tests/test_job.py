@@ -63,15 +63,31 @@ urllib.request.urlopen=fake
 """)
 
     def job(self, case, *args, ids="0,1,2,3,4,5,6,7"):
+        return self.run_job(case, [
+            "--mode", "experiment", "--backend", "ascend", "--model-dir", ".",
+            "--tensor-parallel-size", "4", "--output-dir", "out",
+            "--dataset", "smoke.jsonl", "--log-dir", "logs", *args,
+        ], ids)
+
+    def run_job(self, case, args, ids="0,1,2,3,4,5,6,7"):
         env=dict(os.environ, PATH=str(self.work)+":"+os.environ["PATH"],
                  PYTHONPATH=str(self.work), ASCEND_RT_VISIBLE_DEVICES=ids, CASE=case)
-        proc=subprocess.run([sys.executable,"main.py","--mode","experiment","--backend","ascend",
-                "--model-dir",".","--tensor-parallel-size","4","--output-dir","out",
-                "--dataset","smoke.jsonl","--log-dir","logs",*args],
-                cwd=self.work,env=env,capture_output=True,timeout=20)
+        proc=subprocess.run([sys.executable, "main.py", *args],
+                            cwd=self.work,env=env,capture_output=True,timeout=20)
         self.assertIn(proc.returncode,(0,1),proc.stderr)
         path=max((self.work/"out").glob("*/report.json"),key=lambda x:x.stat().st_mtime_ns)
         return proc.returncode,json.loads(path.read_text())
+
+    def test_wisemlops_underscore_arguments(self):
+        rc, report = self.run_job("unknown", [
+            "mode=experiment", "backend", "ascend", "tensor_parallel_size=4",
+            "--max_model_len", "4096", "omni_rl_data_zck=.", "OUTPUT_DIR=out",
+            "LOG_DIR=logs", "--probe_only=true", "strict=false", "sys_hyper_job=false",
+        ])
+        self.assertEqual((rc, report["status"], report["accepted"]), (0, "probe_only", False))
+        self.assertEqual(report["tensor_parallel_size"], 4)
+        self.assertEqual(report["max_model_len"], 4096)
+        self.assertIn("route", report["policies"])
 
     def test_full(self):
         rc,r=self.job("ok","--strict")

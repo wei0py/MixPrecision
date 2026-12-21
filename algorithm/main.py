@@ -19,8 +19,47 @@ PLATFORM_ARGUMENT = re.compile(
 )
 
 
-def parse_task_args(parser):
-    args, extra = parser.parse_known_args()
+def normalize_task_args(argv, options):
+    normalized = []
+    index = 0
+    boolean_values = {"true": True, "1": True, "yes": True, "on": True,
+                      "false": False, "0": False, "no": False, "off": False}
+    while index < len(argv):
+        token = argv[index]
+        index += 1
+        name, equals, value = token.removeprefix("--").partition("=")
+        name = name.replace("_", "-")
+        if name not in options:
+            normalized.append(token)
+            continue
+
+        flag = f"--{name}"
+        if options[name]:
+            if not equals and index < len(argv) and argv[index].lower() in boolean_values:
+                value = argv[index]
+                index += 1
+            if not equals and not value:
+                normalized.append(flag)
+            elif value.lower() not in boolean_values:
+                raise ValueError(f"{name.replace('-', '_')} 需要布尔值（true 或 false）")
+            elif boolean_values[value.lower()]:
+                normalized.append(flag)
+        elif equals:
+            normalized.append(f"{flag}={value}")
+        else:
+            normalized.append(flag)
+            if index < len(argv) and not argv[index].startswith("--"):
+                normalized.append(argv[index])
+                index += 1
+    return normalized
+
+
+def parse_task_args(parser, options):
+    try:
+        argv = normalize_task_args(sys.argv[1:], options)
+    except ValueError as error:
+        parser.error(str(error))
+    args, extra = parser.parse_known_args(argv)
     asset_names = {args.model_asset_arg, args.dataset_asset_arg}
     assets = {}
     unknown = []
@@ -171,24 +210,31 @@ def main():
     parser = argparse.ArgumentParser(
         description="Run the dual-pool KV precision experiment", allow_abbrev=False
     )
-    parser.add_argument("--mode", choices=("check", "baseline", "4", "8", "dual", "experiment"),
-                        default=os.environ.get("MODE", "dual"))
-    parser.add_argument("--model-dir", type=Path)
-    parser.add_argument("--dataset", type=Path)
-    parser.add_argument("--model-asset-arg", default="omni_rl_data_zck",
-                        help="WiseMLOps 注入的模型资产参数名")
-    parser.add_argument("--dataset-asset-arg", help="WiseMLOps 注入的评测资产参数名")
-    parser.add_argument("--backend", choices=("auto", "cuda", "ascend"), default="auto")
-    parser.add_argument("--tensor-parallel-size", type=positive_int, default=1)
-    parser.add_argument("--max-model-len", type=positive_int, default=4096)
-    parser.add_argument("--gpu-memory-utilization", type=float, default=0.85)
-    parser.add_argument("--output-dir", type=Path)
-    parser.add_argument("--log-dir", type=Path)
+    options = {}
+
+    def add_option(name, group=parser, **kwargs):
+        options[name] = kwargs.get("action") == "store_true"
+        group.add_argument(f"--{name}", **kwargs)
+
+    add_option("mode", choices=("check", "baseline", "4", "8", "dual", "experiment"),
+               default=os.environ.get("MODE", "dual"))
+    add_option("model-dir", type=Path)
+    add_option("dataset", type=Path)
+    add_option("model-asset-arg", default="omni_rl_data_zck",
+               help="WiseMLOps 注入的模型资产参数名")
+    add_option("dataset-asset-arg", help="WiseMLOps 注入的评测资产参数名")
+    add_option("backend", choices=("auto", "cuda", "ascend"), default="auto")
+    add_option("tensor-parallel-size", type=positive_int, default=1)
+    add_option("max-model-len", type=positive_int, default=4096)
+    add_option("gpu-memory-utilization", type=float, default=0.85)
+    add_option("output-dir", type=Path)
+    add_option("log-dir", type=Path)
     acceptance = parser.add_mutually_exclusive_group()
-    acceptance.add_argument("--strict", action="store_true", help="要求完整验收（默认）")
-    acceptance.add_argument("--probe-only", action="store_true", help="允许缺少精度证据或无法分组，仍检查执行和输出")
-    parser.add_argument("--min-exact-match", type=float, default=0.0)
-    args, assets = parse_task_args(parser)
+    add_option("strict", group=acceptance, action="store_true", help="要求完整验收（默认）")
+    add_option("probe-only", group=acceptance, action="store_true",
+               help="允许缺少精度证据或无法分组，仍检查执行和输出")
+    add_option("min-exact-match", type=float, default=0.0)
+    args, assets = parse_task_args(parser, options)
     if not 0 <= args.min_exact_match <= 1:
         parser.error("--min-exact-match 必须在 [0,1] 内")
     output_dir = args.output_dir or os.environ.get("OUTPUT_DIR") or os.environ.get("OUT")
