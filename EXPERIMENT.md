@@ -1,5 +1,39 @@
 # WiseMLOps 方案一实验
 
+## JiuwenSwarm 单精度基线
+
+### 数据和作业配置
+
+内置的 [`agent-baseline.jsonl`](dataset/agent-baseline.jsonl) 是 24 条可复现的合成中文运维样本，每类 6 条，每个难度档 2 条。按需用 `--dataset` 指向 JSONL 或包含 `agent-baseline.jsonl` 的 ZIP。数据生成使用固定随机种子。[数据生成脚本](dataset/generate_agent_baseline.py)
+
+| 任务类型 | 难度变化 | 通过条件 |
+|---|---|---|
+| `classify` 告警分类 | 单事件、重试后的最终状态、冲突或残留故障 | 正确输出正常或告警 |
+| `context_lookup` 上下文检索 | 内嵌 16、64、192 条记录，答案位置轮换 | 返回目标节点的完整工单号 |
+| `reasoning` 多步计算 | 两项求和、再扣退回、再加转入 | 返回计算出的整数 |
+| `file_lookup` 文件工具 | 工作目录内有 4、12、32 条打乱的记录 | `read_file` 结果含目标校验码，且最终答案正确 |
+
+`--mode agent-baseline` 固定 BF16 模型计算和同一设备分配，逐档启动独立实例。默认依次请求 BF16 KV（`auto`）和 INT8 KV（`int8_per_token_head`），可加 INT4（`int4_per_token_head`）。每档都先做直接模型解码探测和一次 Agent 热身，随后按相同顺序串行评测。各档独立初始化 JiuwenSwarm 工作区，各任务分别使用临时任务目录，按相同 `id` 和重复轮次做配对。请求温度固定为 0，各档关闭前缀缓存，精度选择来自实例启动参数。模型目录、TP、上下文上限、解析器和超时在一个作业内共用。[WiseMLOps 作业参数](README.md#先跑-jiuwenswarm-单精度基线)
+
+每档保留探测、热身、逐题结果和服务日志。启动失败或无法解码时记录相应阶段状态，并继续尝试其他精度。任务超时或出错时写入该题结果后继续。报告中的 dtype 为请求值，实际 KV 存储类型需结合引擎日志或运行时 trace 确认。首次单轮 24 题用于兼容性和质量差异探测，报告 P95 时同时查看样本数和指标覆盖数。
+
+### 指标
+
+AgentBench 按环境衡量 Agent 能力，LongBench v2 按任务和输入长度分析正确率，本基线据此按任务类型和难度分组。τ-bench 用可检查的环境状态定义成功，本基线用文件工具返回的证据给文件任务评分。模型侧 TTFT 与 TPOT 采用 DistServe 的指标定义，并从 OpenAI 流式响应取时。[AgentBench](https://arxiv.org/abs/2308.03688) · [LongBench v2](https://arxiv.org/abs/2412.15204) · [τ-bench](https://arxiv.org/abs/2406.12045) · [DistServe](https://arxiv.org/abs/2401.09670)
+
+| 指标 | 计算口径 |
+|---|---|
+| 答案 EM | 对答案与参考值做 Unicode NFKC 规范化并去除两端空白后完全匹配，分母为全部尝试数。 |
+| 完成率、任务成功率 | 完成率衡量 Agent 返回答案且至少有一个成功模型请求。任务成功另外要求答案匹配，文件题还要求工具证据通过。超时和执行失败计入分母。 |
+| 工具通过率 | 在工具题中统计模型续轮实际收到的目标文件结果。通过条件为匹配 `read_file` 的调用 ID，且返回含目标校验码。 |
+| Agent 延迟 P50/P95 | 从启动任务 CLI 到结束的端到端时间，包含工具、模型与 Agent 开销。记录所有尝试及完成任务的分布。 |
+| 模型延迟 P50/P95 | 每次 Chat Completions 转发到上游后直至响应结束的时间。首个含生成内容的流式事件给出 TTFT。首末生成事件间隔除以输出 token 数减一，估算 TPOT。只有满足观测条件的请求参与相应统计。 |
+| 请求与用量 | 每题模型调用次数、请求错误、长度截断、输入及输出 tokens，以及各指标的覆盖数。用量来自模型响应。 |
+| 串行正确任务/s | 成功任务数除以整档串行测量时间。测量窗口包含失败尝试，排除探测、热身和服务启动。 |
+| 相对 BF16 的配对差值 | 同一题同一轮的成功率差，以百分点表示。延迟使用双方均完成的配对，报告逐对延迟差中位数。 |
+
+每档的 `tasks.jsonl` 提供逐题数据，`metrics.json` 提供任务与难度聚合，`probe.json` 和 `warmup.json` 可排查冷启动与接线。根目录的 `report.md` 和 `report.json` 用于比较各档。P95 采用最近秩法，P50 采用中位数。
+
 ## 当前环境
 
 根据已运行的 `--mode check` 日志，任务容器为 aarch64，启用了 Ascend 插件并看到了两个 `Ascend910_9382` 设备。镜像内 vLLM 为 `0.28.0+empty`，vLLM-Ascend 为 `0.19.1rc2.dev2002+ge5118d151`。环境检查证实设备和插件可见。模型加载、KV4 和 KV8 实际执行、双池联调、精度与延迟均待平台任务验证。[vLLM-Ascend 对应提交](https://github.com/vllm-project/vllm-ascend/commit/e5118d151)

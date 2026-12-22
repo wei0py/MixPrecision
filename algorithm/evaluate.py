@@ -20,6 +20,7 @@ REQUESTED_CACHE = {"4": "int4_per_token_head", "8": "int8_per_token_head",
                    "baseline": "auto", "route": "INT4 / INT8"}
 STAGE_STATUS = {
     "completed": "已完成",
+    "completed_with_errors": "部分任务执行失败，已保留评测指标",
     "startup_failed": "服务启动失败，查看对应 kv*.log",
     "probe_failed": "模型解码探测失败，查看任务日志",
     "evaluation_failed": "请求或评测失败，查看任务日志",
@@ -29,15 +30,21 @@ STAGE_STATUS = {
 RESPONSE_ERRORS = (OSError, ValueError, KeyError, IndexError, TypeError)
 
 
-def load_items(path):
+def load_items(path, *, prefer_baseline=False):
     path = Path(path)
     if path.suffix.lower() == ".zip":
         try:
             with ZipFile(path) as archive:
-                members = [item for item in archive.infolist()
-                           if not item.is_dir() and PurePosixPath(item.filename).name == "smoke.jsonl"]
+                names = ("agent-baseline.jsonl", "smoke.jsonl")
+                if not prefer_baseline:
+                    names = names[::-1]
+                for name in names:
+                    members = [item for item in archive.infolist()
+                               if not item.is_dir() and PurePosixPath(item.filename).name == name]
+                    if members:
+                        break
                 if len(members) != 1:
-                    raise ValueError(f"{path} 中应恰好包含一个 smoke.jsonl")
+                    raise ValueError(f"{path} 中应包含唯一的 {names[0]} 或 {names[1]}")
                 content = archive.read(members[0]).decode("utf-8-sig")
         except BadZipFile as error:
             raise ValueError(f"无效的 ZIP 数据集：{path}") from error

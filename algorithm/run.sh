@@ -21,7 +21,7 @@ MIXKV_MAX_LEN=${MIXKV_MAX_LEN:-4096}
 MIXKV_MEMORY=${MIXKV_MEMORY:-0.85}
 MIXKV_STARTUP_TIMEOUT=${MIXKV_STARTUP_TIMEOUT:-900}
 default_evaluator=direct
-if [[ "$MODE" == experiment ]]; then default_evaluator=jiuwenswarm; fi
+if [[ "$MODE" == experiment || "$MODE" == agent-baseline ]]; then default_evaluator=jiuwenswarm; fi
 export MIXKV_EVALUATOR=${MIXKV_EVALUATOR:-$default_evaluator}
 export MIXKV_BACKEND MIXKV_TP MIXKV_MAX_LEN MIXKV_MEMORY MODEL
 mkdir -p "$OUT" "$LOG_DIR"
@@ -182,13 +182,19 @@ evaluate_stage() {
   return "$status"
 }
 
-run_evaluation() {
+run_worker() {
   local status=0
-  python3 "$algorithm_dir/evaluate.py" "$DATA" "$@" &
+  local script=$1
+  shift
+  python3 "$algorithm_dir/$script" "$DATA" "$@" &
   evaluate_pid=$!
   wait "$evaluate_pid" || status=$?
   evaluate_pid=
   return "$status"
+}
+
+run_evaluation() {
+  run_worker evaluate.py "$@"
 }
 
 run_single_stage() {
@@ -249,9 +255,48 @@ run_experiment() {
   run_evaluation "$result_dir" experiment "${stage_results[@]}"
 }
 
+run_agent_baseline() {
+  local result_dir precision bits status
+  local -a precisions
+  read -ra precisions <<< "${MIXKV_BASELINE_PRECISIONS:-bf16 int8}"
+  result_dir=$(mktemp -d "$OUT/agent-baseline.XXXXXX")
+  LOG_DIR="$LOG_DIR/${result_dir##*/}"
+  mkdir -p "$LOG_DIR"
+  printf 'Agent 基线结果目录 %s\n服务日志目录 %s\n' "$result_dir" "$LOG_DIR"
+  prepare_agent || true
+
+  for precision in "${precisions[@]}"; do
+    case "$precision" in
+      bf16) bits=16;;
+      int8) bits=8;;
+      int4) bits=4;;
+      *) echo "未知基线精度 $precision" >&2; return 2;;
+    esac
+    if ! start_pool "$bits"; then
+      record_stage "$precision" startup_failed
+      continue
+    fi
+    mkdir -p "$result_dir/$precision"
+    status=0
+    run_worker agent_baseline.py "$result_dir/$precision" "$precision" || status=$?
+    case "$status" in
+      0) record_stage "$precision" completed;;
+      3) record_stage "$precision" probe_failed;;
+      4) record_stage "$precision" completed_with_errors;;
+      *) record_stage "$precision" evaluation_failed;;
+    esac
+    stop_pools
+  done
+  run_worker agent_baseline.py "$result_dir" summary "${stage_results[@]}"
+}
+
 main() {
   if [[ "$MODE" == experiment ]]; then
     run_experiment
+    return
+  fi
+  if [[ "$MODE" == agent-baseline ]]; then
+    run_agent_baseline
     return
   fi
 

@@ -1,5 +1,17 @@
 # 方案一在 WiseMLOps 上联调
 
+## 先跑 JiuwenSwarm 单精度基线
+
+上传本分支的 `algorithm.zip`，入口选 `main.py`。作业包内置 24 条基线样本，覆盖告警分类、上下文检索、多步计算和文件工具调用。需要单独注册数据资产时可用 `dataset.zip`。选择预装了 JiuwenSwarm 的 Feilian 镜像，并挂载模型资产。下面示例用 TP=4 和镜像内的 Feilian 启动器，按实际资源和路径调整。[算法包](algorithm.zip) · [评测数据包](dataset.zip)
+
+```text
+--mode agent-baseline --backend ascend --vllm-path /opt/bin/feilian-vllm --tensor-parallel-size 4 --baseline-precisions bf16,int8
+```
+
+先只验 BF16 时用 `--baseline-precisions bf16`。需要探测 INT4 时用 `--baseline-precisions bf16,int8,int4`。作业在同一设备分配上逐档启动实例，各档用同一批任务。默认每条任务执行一次，可用 `--baseline-repeats 3` 做重复测量。
+
+结果位于 `$OUTPUT_DIR/agent-baseline.*/report.md` 和 `report.json`。报告按精度、任务类型和难度统计答案准确率、任务完成及成功率、工具执行通过率、Agent 和模型请求延迟、TTFT、TPOT、用量及异常。每档的 `tasks.jsonl` 记录逐题结果和逐请求数据。[数据与评分口径](EXPERIMENT.md#jiuwenswarm-单精度基线)
+
 ## WiseMLOps 离线评测快速开始
 
 ### 下载并挂载资产

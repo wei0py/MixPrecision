@@ -17,6 +17,12 @@ PRECISION_PACKAGE = "workswarm==0.2.10+mixprecision.1"
 CLI_NAMES = ("jiuwenswarm-init", "jiuwenswarm-process")
 
 
+class AgentFailure(ValueError):
+    def __init__(self, message, *, status):
+        super().__init__(message)
+        self.status = status
+
+
 def command_env(command):
     bin_dir = str(Path(command).parent)
     return dict(os.environ, PATH=os.pathsep.join((bin_dir, os.environ.get("PATH", os.defpath))))
@@ -122,17 +128,31 @@ def read_json_answer(document):
 
 
 class Agent:
-    def __init__(self, log_path):
+    def __init__(self, log_path, *, runtime_dir=None):
         self.cli = os.environ.get("MIXKV_AGENT_CLI")
         if not self.cli:
             raise ValueError("JiuwenSwarm 初始化失败，查看 jiuwenswarm-init.log")
         self.timeout = int(os.environ.get("MIXKV_AGENT_TIMEOUT", "180"))
         self.env = command_env(self.cli)
-        self.work_dir = Path(os.environ["MIXKV_AGENT_DIR"]) / "tasks"
+        runtime_dir = runtime_dir or Path(os.environ["MIXKV_AGENT_DIR"])
+        self.work_dir = runtime_dir / "tasks"
         self.work_dir.mkdir(exist_ok=True)
         self.log_path = log_path
         self.output_format = "json"
         self.precision_policy = os.environ.get("MIXKV_AGENT_PRECISION_POLICY")
+
+    def initialize_runtime(self):
+        runtime_dir = self.work_dir.parent
+        data_dir = runtime_dir / ".jiuwenswarm"
+        self.env.update(JIUWENSWARM_HOME=str(runtime_dir), JIUWENSWARM_DATA_DIR=str(data_dir),
+                        JIUWENSWARM_CONFIG_DIR=str(data_dir / "config"), MIXKV_AGENT_DIR=str(runtime_dir))
+        init = Path(self.cli).with_name(CLI_NAMES[0])
+        with self.log_path.open("a", encoding="utf-8") as log:
+            try:
+                subprocess.run([str(init)], cwd=runtime_dir, env=self.env, stdin=subprocess.DEVNULL,
+                               stdout=log, stderr=subprocess.STDOUT, check=True, timeout=180)
+            except (OSError, subprocess.SubprocessError) as error:
+                raise ValueError(f"JiuwenSwarm 基线工作区初始化失败，查看 {self.log_path}") from error
 
     def diagnostics(self, pid):
         directory = Path(self.env["JIUWENSWARM_DATA_DIR"]) / "infra/logs/process_cli"
@@ -144,11 +164,11 @@ class Agent:
             return stream.read().decode("utf-8", errors="replace")
         return ""
 
-    def invoke(self, flags, prompt, log):
+    def invoke(self, flags, prompt, log, work_dir):
         output_flags = ["--output", "json"] if self.output_format == "json" else []
         command = [*flags, *output_flags, "--", prompt]
         start = time.perf_counter()
-        with subprocess.Popen(command, cwd=self.work_dir, env=self.env, stdin=subprocess.DEVNULL,
+        with subprocess.Popen(command, cwd=work_dir, env=self.env, stdin=subprocess.DEVNULL,
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
                               encoding="utf-8", errors="replace", start_new_session=True) as process:
             try:
@@ -165,32 +185,40 @@ class Agent:
             print(stderr.rstrip(), file=log)
         return process.returncode, stdout, stderr, seconds
 
-    def solve(self, item, api_base, model):
+    def solve(self, item, api_base, model, *, work_dir=None):
         flags = [self.cli, "--model", model, "--api-base", api_base,
                  "--api-key-env", "VLLM_API_KEY", "--model-provider", "OpenAI",
                  "--timeout", str(self.timeout)]
         if self.precision_policy:
             flags.extend(("--kv-precision-policy", self.precision_policy))
+        work_dir = work_dir or self.work_dir
         prompt = item["prompt"]
         with self.log_path.open("a", encoding="utf-8") as log:
             print(f"sample={item['id']} api_base={api_base} model={model}", file=log, flush=True)
             try:
-                code, stdout, stderr, seconds = self.invoke(flags, prompt, log)
+                code, stdout, stderr, seconds = self.invoke(flags, prompt, log, work_dir)
                 # WorkSwarm 0.2.8–0.2.10 在任务启动前拒绝非交互 JSON 输出。
                 if (self.output_format == "json" and code == 2
                         and "非交互式命令不支持 --output" in stderr):
                     self.output_format = "text"
                     print("CLI 禁用了非交互 JSON 输出，改用文本输出。", file=log)
-                    code, stdout, _, seconds = self.invoke(flags, prompt, log)
+                    code, stdout, _, seconds = self.invoke(flags, prompt, log, work_dir)
                 if code:
-                    raise ValueError(f"JiuwenSwarm 退出码 {code}")
+                    status = "timeout" if code == 124 else "agent_error"
+                    raise AgentFailure(f"JiuwenSwarm 退出码 {code}", status=status)
                 result = (read_json_answer(json.loads(stdout)) if self.output_format == "json"
                           else {"answer": stdout.strip()})
                 if not result["answer"]:
                     raise ValueError("JiuwenSwarm 未返回答案")
             except (OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired) as error:
                 print(str(error), file=log)
-                raise ValueError(f"样本 {item['id']} 的 Agent 执行失败，查看 {self.log_path}：{error}") from error
+                status = "timeout" if isinstance(error, subprocess.TimeoutExpired) else getattr(
+                    error, "status", "agent_error"
+                )
+                raise AgentFailure(
+                    f"样本 {item['id']} 的 Agent 执行失败，查看 {self.log_path}：{error}",
+                    status=status,
+                ) from error
         return dict(result, agent_output_format=self.output_format, seconds=seconds)
 
 

@@ -14,6 +14,7 @@ import tempfile
 from pathlib import Path
 
 from evaluate import load_items
+from agent_baseline import PRECISIONS, load_baseline_items
 
 TARGET_DTYPES = {"int4_per_token_head", "int8_per_token_head"}
 QWEN_MODEL = "Qwen3.5-35B-A3B"
@@ -84,6 +85,7 @@ def model_path(args, assets):
 
 
 def dataset_path(args, assets):
+    default_name = "agent-baseline.jsonl" if args.mode == "agent-baseline" else "smoke.jsonl"
     source = args.dataset or assets.get(args.dataset_asset_arg)
     if not source and args.dataset_asset_arg:
         source = os.environ.get(args.dataset_asset_arg)
@@ -94,14 +96,14 @@ def dataset_path(args, assets):
         path = Path(source)
         if not path.is_dir():
             return path
-        for name in ("smoke.jsonl", "dataset.zip"):
+        for name in dict.fromkeys((default_name, "smoke.jsonl", "dataset.zip")):
             candidate = path / name
             if candidate.is_file():
                 return candidate
-        raise ValueError(f"数据目录 {path} 中找不到 smoke.jsonl 或 dataset.zip")
+        raise ValueError(f"数据目录 {path} 中找不到 {default_name}、smoke.jsonl 或 dataset.zip")
     script_dir = Path(__file__).resolve().parent
-    for path in (Path("/data/smoke.jsonl"), script_dir / "smoke.jsonl",
-                 script_dir.parent / "dataset" / "smoke.jsonl"):
+    for path in (Path("/data") / default_name, script_dir / default_name,
+                 script_dir.parent / "dataset" / default_name):
         if path.is_file():
             return path
     raise ValueError("找不到评测集，请通过 --dataset 指定 JSONL 或 ZIP 文件")
@@ -286,12 +288,23 @@ def check_environment(output_dir):
     return 0 if report["baseline_ready"] else 1
 
 
+def baseline_precisions(value):
+    names = [name.strip() for name in value.split(",")]
+    if not set(names) <= PRECISIONS.keys() or len(names) != len(set(names)):
+        raise argparse.ArgumentTypeError("请从 bf16,int8,int4 选择，以逗号分隔且不要重复")
+    return names
+
+
 def build_parser():
     parser = argparse.ArgumentParser(
-        description="Run the dual-pool KV precision experiment", allow_abbrev=False
+        description="Run fixed-precision Agent baselines and KV routing experiments", allow_abbrev=False
     )
-    parser.add_argument("--mode", choices=("check", "baseline", "4", "8", "dual", "experiment"),
+    parser.add_argument("--mode", choices=("check", "baseline", "4", "8", "dual", "experiment", "agent-baseline"),
                         default=os.environ.get("MODE", "dual"))
+    parser.add_argument("--baseline-precisions", type=baseline_precisions, default="bf16,int8",
+                        help="Agent 基线逐个运行的 KV 精度，逗号分隔，可加 int4")
+    parser.add_argument("--baseline-repeats", type=positive_int, default=1,
+                        help="每档 Agent 基线中整个评测集的重复次数")
     parser.add_argument("--model-dir", type=Path)
     parser.add_argument("--dataset", type=Path)
     parser.add_argument("--model-asset-arg", default="omni_rl_data_zck",
@@ -311,7 +324,7 @@ def build_parser():
                         help="上下文上限，JiuwenSwarm 默认 16384，直接推理默认 4096")
     parser.add_argument("--gpu-memory-utilization", type=float, default=0.85)
     parser.add_argument("--evaluator", choices=("direct", "jiuwenswarm"),
-                        help="experiment 默认使用 JiuwenSwarm，其他模式默认直接推理")
+                        help="agent-baseline 和 experiment 默认使用 JiuwenSwarm")
     agent_runtime = parser.add_mutually_exclusive_group()
     agent_runtime.add_argument("--jiuwenswarm-bin-dir", type=Path,
                                help="包含已安装的 jiuwenswarm-init 和 jiuwenswarm-process 的目录")
@@ -340,6 +353,8 @@ def main():
         args.mode != "baseline" or args.evaluator != "jiuwenswarm"
     ):
         parser.error("--jiuwenswarm-precision-policy 需要 --mode baseline --evaluator jiuwenswarm")
+    if args.mode == "agent-baseline" and args.evaluator == "direct":
+        parser.error("--mode agent-baseline 使用 JiuwenSwarm 评测器")
 
     if args.mode != "check":
         if not 0 < args.gpu_memory_utilization <= 1:
@@ -348,7 +363,8 @@ def main():
             model = model_path(args, assets).resolve()
             config = json.loads((model / "config.json").read_text(encoding="utf-8"))
             data = dataset_path(args, assets).resolve()
-            samples = len(load_items(data))
+            read_dataset = load_baseline_items if args.mode == "agent-baseline" else load_items
+            samples = len(read_dataset(data))
         except (OSError, ValueError) as error:
             parser.error(str(error))
 
@@ -370,7 +386,8 @@ def main():
     if backend == "auto":
         backend = "ascend" if importlib.util.find_spec("vllm_ascend") else "cuda"
 
-    evaluator = args.evaluator or ("jiuwenswarm" if args.mode == "experiment" else "direct")
+    agent_modes = {"experiment", "agent-baseline"}
+    evaluator = args.evaluator or ("jiuwenswarm" if args.mode in agent_modes else "direct")
     max_model_len = args.max_model_len or (16384 if evaluator == "jiuwenswarm" else 4096)
     qwen35 = config.get("model_type", "").startswith("qwen3_5")
     tool_parser = args.tool_call_parser or ("qwen3_coder" if qwen35 else "")
@@ -406,6 +423,8 @@ def main():
         MIXKV_AGENT_BIN_DIR=str(Path(agent_bin_dir).resolve()) if agent_bin_dir else "",
         MIXKV_AGENT_WHEELHOUSE=str(args.jiuwenswarm_wheelhouse.resolve()) if args.jiuwenswarm_wheelhouse else "",
         MIXKV_AGENT_PRECISION_POLICY=args.jiuwenswarm_precision_policy or "",
+        MIXKV_BASELINE_PRECISIONS=" ".join(args.baseline_precisions),
+        MIXKV_BASELINE_REPEATS=str(args.baseline_repeats),
     )
     run_script = str(Path(__file__).resolve().with_name("run.sh"))
     os.execve("/bin/bash", ["bash", run_script, *command], env)
