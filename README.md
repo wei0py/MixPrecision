@@ -1,8 +1,42 @@
 # 方案一在 WiseMLOps 上联调
 
-使用 WiseMLOps 模型数据资产 `omni_rl_data_zck` 和 Qwen3.5-35B-A3B 时，按 [平台任务与实验计划](EXPERIMENT.md) 提交。算法 ZIP 自带 12 条联调样本。以下保留小模型和通用平台用法。
+## WiseMLOps 离线评测快速开始
 
-在同一容器分配 16 个 NPU 设备的情况下，可通过 `--mode experiment --backend ascend --tensor-parallel-size 8` 一次提交。作业自动启动和回收 vLLM，探测 BF16、KV4 和 KV8，并用 JiuwenSwarm 评测已就绪的实例及可执行的双池路由。
+### 下载并挂载资产
+
+用可访问此私有仓库的 GitHub 账号下载两个 ZIP。在 WiseMLOps 作业页按下表注册文件和选择模型资产。
+
+| 文件或资产 | 放到哪里 | 下载位置 |
+|---|---|---|
+| `algorithm.zip` | 上传为算法包，入口选 `main.py`。页面要求完整启动命令时填 `python3 -u main.py`。 | [算法 ZIP](algorithm.zip) |
+| `dataset-jiuwenswarm-aarch64-py312.zip` | 上传为数据资产。包内有 12 条样本和 WorkSwarm 0.2.10 的完整离线依赖，约 474 MB。 | [草稿 Release 附件](https://github.com/wei0py/MixPrecision/releases/tag/untagged-cfdbac99fcb675fc6723) |
+| `omni_rl_data_zck` | 选择已有的 WiseMLOps 模型资产，其中有 `model/Qwen3.5-35B-A3B/`。 | WiseMLOps 资产列表 |
+
+任务镜像需要可用的 vLLM 和 vLLM-Ascend。离线数据包适用于 Linux aarch64、CPython 3.12 和 glibc 2.35 或更新版本，容器里的 `python3` 需指向 3.12。完整双池实验使用同一容器内的 16 张 NPU，每池 TP=8，作业从 `ASCEND_RT_VISIBLE_DEVICES` 分配两组设备。
+
+### 提交一次作业
+
+假设数据资产原样挂载到了 `/data/`，且 `/output` 是平台收集结果的可写目录。在 WiseMLOps 的 **Argument** 字段粘贴下面一行，按容器里的实际挂载路径调整。
+
+```text
+--mode experiment --backend ascend --tensor-parallel-size 8 --dataset /data/dataset-jiuwenswarm-aarch64-py312.zip --jiuwenswarm-wheelhouse /data/dataset-jiuwenswarm-aarch64-py312.zip --output-dir /output
+```
+
+- 如果平台已将数据 ZIP 解压到 `/data/agent-benchmark`，使用 `--dataset /data/agent-benchmark --jiuwenswarm-wheelhouse /data/agent-benchmark/wheels`。
+- 如果平台未自动注入 `omni_rl_data_zck`，加上 `--model-dir /实际路径/Qwen3.5-35B-A3B`，指向包含 `config.json` 的目录。
+
+在容器终端运行时，先解压 `algorithm.zip` 并进入 `main.py` 所在目录，再执行下面的命令。
+
+```bash
+dataset=/data/dataset-jiuwenswarm-aarch64-py312.zip
+python3 -u main.py \
+  --mode experiment --backend ascend --tensor-parallel-size 8 \
+  --model-dir /model/Qwen3.5-35B-A3B \
+  --dataset "$dataset" --jiuwenswarm-wheelhouse "$dataset" \
+  --output-dir /output
+```
+
+作业会离线安装并初始化 JiuwenSwarm，启动和回收 vLLM，探测 BF16、KV4 和 KV8，并用 Agent 评测样本。两档 KV 都完成后会复用两池运行混合路由。汇总位于 `/output/experiment.*/report.md`，同目录还有 `report.json`。任务日志会打印结果和服务日志路径，排查启动或安装失败时可查看 `kv*.log` 和 `jiuwenswarm-init.log`。[平台任务与实验计划](EXPERIMENT.md)
 
 先提交镜像检查任务，识别 WiseMLOps 实际分配的设备。具备 NVIDIA CUDA 和目标 Triton KV 类型时，可以提交原方案的双实例任务。昇腾资源可先提交单实例 BF16 基线，验证模型、数据和输出的完整链路。
 
@@ -106,7 +140,7 @@ tar -czf qwen.tar.gz qwen
 
 作业优先使用 `PATH` 中的 `jiuwenswarm-init` 和 `jiuwenswarm-process`，也支持 `--jiuwenswarm-bin-dir /mount/agent/bin`。镜像缺少这两个命令时，作业用 Python 3.11–3.13 在临时环境安装 `workswarm==0.2.10`。离线作业可传 `--jiuwenswarm-wheelhouse /mount/agent/wheels`，该目录需有适配任务平台的 WorkSwarm 及完整依赖。
 
-`dataset-jiuwenswarm-aarch64-py312.zip` 内含 12 条样本和离线 wheels，适用于 Linux aarch64、CPython 3.12 和 glibc 2.35 或更新版本。和新版 `algorithm.zip` 一起上传后，若平台挂载原始 ZIP，将 `--dataset` 和 `--jiuwenswarm-wheelhouse` 都指向该 ZIP。若平台解压数据资产，将 `--dataset` 指向解压目录，将 `--jiuwenswarm-wheelhouse` 指向其中的 `wheels/` 子目录。作业会自动离线安装和初始化。
+整包下载和挂载方式见 [WiseMLOps 离线评测快速开始](#wisemlops-离线评测快速开始)。
 
 初始化使用独立的临时工作区和非交互输入。每个实例使用单独的本地端口，作业从实际监听地址的 `/v1/models` 获取模型 ID，并通过 CLI 参数传给 Agent。密钥环境变量为 `VLLM_API_KEY=local`。公开版 WorkSwarm 0.2.8–0.2.10 会拒绝非交互的 `--output json`。作业识别该错误后读取 CLI 文本并生成同样的 JSONL 行，`agent_output_format` 字段记录所用格式。CLI 启动和模型任务耗时都计入 Agent 延迟。
 
