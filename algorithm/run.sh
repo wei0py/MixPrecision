@@ -1,182 +1,285 @@
 #!/usr/bin/env bash
+# 启停 vLLM，按设备布局调度各阶段，并在作业退出时回收子进程。
 set -euo pipefail
 algorithm_dir=$(cd "$(dirname "$0")" && pwd)
-export HF_HUB_OFFLINE=1
+if [[ $# == 0 ]]; then
+  set -- vllm
+fi
+vllm_command=("$@")
+export HF_HUB_OFFLINE=1 VLLM_API_KEY=local
+# 本地 vLLM 请求绕过平台 HTTP 代理。
+export no_proxy="127.0.0.1,localhost,${no_proxy:-${NO_PROXY:-}}"
+export NO_PROXY="$no_proxy"
 MODEL=${MODEL:-/models/qwen}
 DATA=${DATA:-/data/smoke.jsonl}
 OUT=${OUT:-${OUTPUT_DIR:-/output}}
-LOG_DIR=${LOG_DIR:-$OUT}
+export LOG_DIR=${LOG_DIR:-$OUT}
 MODE=${MODE:-dual}
 MIXKV_BACKEND=${MIXKV_BACKEND:-cuda}
 MIXKV_TP=${MIXKV_TP:-1}
 MIXKV_MAX_LEN=${MIXKV_MAX_LEN:-4096}
 MIXKV_MEMORY=${MIXKV_MEMORY:-0.85}
+MIXKV_STARTUP_TIMEOUT=${MIXKV_STARTUP_TIMEOUT:-900}
+default_evaluator=direct
+if [[ "$MODE" == experiment ]]; then default_evaluator=jiuwenswarm; fi
+export MIXKV_EVALUATOR=${MIXKV_EVALUATOR:-$default_evaluator}
 export MIXKV_BACKEND MIXKV_TP MIXKV_MAX_LEN MIXKV_MEMORY MODEL
 mkdir -p "$OUT" "$LOG_DIR"
-test -r "$MODEL/config.json" && test -r "$DATA" || { echo "检查挂载 $MODEL 和 $DATA"; exit 1; }
+if [[ ! -r "$MODEL/config.json" || ! -r "$DATA" ]]; then
+  echo "检查挂载 $MODEL 和 $DATA" >&2
+  exit 1
+fi
+
+if [[ "$MIXKV_BACKEND" == ascend ]]; then
+  device_var=ASCEND_RT_VISIBLE_DEVICES
+  visible_devices=${ASCEND_RT_VISIBLE_DEVICES:-}
+else
+  device_var=CUDA_VISIBLE_DEVICES
+  visible_devices=${CUDA_VISIBLE_DEVICES:-0,1}
+fi
+IFS=, read -ra devices <<< "$visible_devices"
+
 pids=()
-cleanup() {
+stage_results=()
+evaluate_pid=
+setup_pid=
+agent_dir=
+# vLLM 和安装器各有进程组，清理时可以一并终止其工作进程。
+new_session=(python3 -c 'import os, sys; os.setsid(); os.execvp(sys.argv[1], sys.argv[1:])')
+
+stop_group() {
+  local pid=$1 i
+  kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
+  for ((i=0;i<20;i++)); do
+    kill -0 -- "-$pid" 2>/dev/null || break
+    sleep 0.5
+  done
+  kill -KILL -- "-$pid" 2>/dev/null || true
+  wait "$pid" 2>/dev/null || true
+}
+
+stop_pools() {
   local pid
-  for pid in ${pids[@]+"${pids[@]}"}; do kill "$pid" 2>/dev/null || true; done
-  for pid in ${pids[@]+"${pids[@]}"}; do wait "$pid" 2>/dev/null || true; done
+  for pid in ${pids[@]+"${pids[@]}"}; do stop_group "$pid"; done
   pids=()
+  unset MIXKV_API_BASE_4 MIXKV_MODEL_4 MIXKV_API_BASE_8 MIXKV_MODEL_8 MIXKV_API_BASE_16 MIXKV_MODEL_16
+}
+
+cleanup() {
+  if [[ -n "$setup_pid" ]]; then stop_group "$setup_pid"; fi
+  if [[ -n "$evaluate_pid" ]]; then
+    kill -TERM "$evaluate_pid" 2>/dev/null || true
+    wait "$evaluate_pid" 2>/dev/null || true
+  fi
+  stop_pools
+  if [[ -n "$agent_dir" ]]; then rm -rf -- "$agent_dir"; fi
 }
 trap cleanup EXIT
-trap 'exit 1' TERM INT
+trap 'exit 143' TERM
+trap 'exit 130' INT
+
+prepare_agent() {
+  [[ "$MIXKV_EVALUATOR" == jiuwenswarm ]] || return 0
+  local init_log="$LOG_DIR/jiuwenswarm-init.log" status=0
+  unset MIXKV_AGENT_CLI
+  agent_dir=$(mktemp -d) || return 1
+  MIXKV_AGENT_DIR=$(cd "$agent_dir" && pwd -P) || return 1
+  export MIXKV_AGENT_DIR
+  export JIUWENSWARM_HOME="$MIXKV_AGENT_DIR" JIUWENSWARM_DATA_DIR="$MIXKV_AGENT_DIR/.jiuwenswarm"
+  export JIUWENSWARM_CONFIG_DIR="$JIUWENSWARM_DATA_DIR/config"
+  "${new_session[@]}" python3 "$algorithm_dir/agent.py" "$MIXKV_AGENT_DIR" \
+    "${MIXKV_AGENT_BIN_DIR:-}" "${MIXKV_AGENT_WHEELHOUSE:-}" \
+    >"$agent_dir/cli" 2>"$init_log" &
+  setup_pid=$!
+  wait "$setup_pid" || status=$?
+  setup_pid=
+  if [[ "$status" == 0 ]] && IFS= read -r MIXKV_AGENT_CLI <"$agent_dir/cli"; then
+    export MIXKV_AGENT_CLI
+    return 0
+  fi
+  tail -40 "$init_log" >&2
+  printf 'JiuwenSwarm 初始化失败，保留 vLLM 探测结果。日志 %s\n' "$init_log" >&2
+  return 1
+}
+
 start_pool() {
-  local bits=$1 port=$((8000+$1))
+  local bits=$1 group=${2:-} port model
+  port=$(python3 -c 'import socket
+with socket.socket() as sock:
+    sock.bind(("127.0.0.1", 0))
+    print(sock.getsockname()[1])') || return 1
+  local api_base="http://127.0.0.1:$port/v1"
   local log_file="$LOG_DIR/kv$bits.log"
-  local cache_args=(--kv-cache-dtype auto)
-  local serve_args=(--tensor-parallel-size "$MIXKV_TP" --max-model-len "$MIXKV_MAX_LEN")
+  local cache_dtype=auto
+  if [[ "$bits" != 16 ]]; then cache_dtype="int${bits}_per_token_head"; fi
+  local serve_args=(--kv-cache-dtype "$cache_dtype")
+  if [[ "$bits" != 16 && "$MIXKV_BACKEND" != ascend ]]; then
+    serve_args+=(--attention-backend TRITON_ATTN)
+  fi
   if [[ "${MIXKV_DISABLE_THINKING:-0}" == 1 ]]; then
     serve_args+=(--language-model-only)
   fi
-  if [[ -n "${2:-}" ]]; then
-    if [[ "$MIXKV_BACKEND" == ascend ]]; then
-      local -x ASCEND_RT_VISIBLE_DEVICES="$2"
-    else
-      local -x CUDA_VISIBLE_DEVICES="$2"
+  if [[ "$MIXKV_EVALUATOR" == jiuwenswarm && -n "${MIXKV_TOOL_CALL_PARSER:-}" ]]; then
+    serve_args+=(--enable-auto-tool-choice --tool-call-parser "$MIXKV_TOOL_CALL_PARSER")
+    if [[ "${MIXKV_DISABLE_THINKING:-0}" == 1 ]]; then
+      serve_args+=(--reasoning-parser qwen3)
     fi
   fi
-  if [[ "$bits" != 16 ]]; then
-    cache_args=(--kv-cache-dtype "int${bits}_per_token_head")
-    if [[ "$MIXKV_BACKEND" != ascend ]]; then
-      cache_args+=(--attention-backend TRITON_ATTN)
-    fi
-  fi
-  printf '启动 KV%s，TP=%s，设备组=%s，日志=%s\n' "$bits" "$MIXKV_TP" "${2:-平台分配}" "$log_file"
-  vllm serve "$MODEL" --served-model-name qwen \
-    --host 127.0.0.1 --port "$port" --dtype bfloat16 "${cache_args[@]}" \
-    "${serve_args[@]}" \
+  if [[ -n "$group" ]]; then local -x "$device_var=$group"; fi
+
+  printf '启动 KV%s，TP=%s，设备组=%s，API=%s，日志=%s\n' \
+    "$bits" "$MIXKV_TP" "${group:-平台分配}" "$api_base" "$log_file"
+  "${new_session[@]}" "${vllm_command[@]}" serve "$MODEL" --served-model-name qwen \
+    --host 127.0.0.1 --port "$port" --dtype bfloat16 "${serve_args[@]}" \
+    --tensor-parallel-size "$MIXKV_TP" --max-model-len "$MIXKV_MAX_LEN" \
     --max-num-seqs 4 --gpu-memory-utilization "$MIXKV_MEMORY" --enforce-eager --no-enable-prefix-caching \
     >"$log_file" 2>&1 &
   local pid=$!
   pids+=("$pid")
-  for ((i=0;i<900;i++)); do
+  local deadline=$((SECONDS + MIXKV_STARTUP_TIMEOUT))
+  while ((SECONDS < deadline)); do
     kill -0 "$pid" 2>/dev/null || break
-    if python3 -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:$port/health',timeout=2)" 2>/dev/null; then return; fi
+    if model=$(python3 "$algorithm_dir/evaluate.py" --discover-model "$api_base" 2>/dev/null) && \
+        kill -0 "$pid" 2>/dev/null; then
+      export "MIXKV_API_BASE_$bits=$api_base" "MIXKV_MODEL_$bits=$model"
+      printf 'KV%s 已就绪，模型=%s，API=%s\n' "$bits" "$model" "$api_base"
+      return 0
+    fi
     sleep 1
   done
+  printf 'KV%s 未在 %s 返回可用模型，查看 %s\n' "$bits" "$api_base/models" "$log_file" >&2
   tail -60 "$log_file" || true
-  kill "$pid" 2>/dev/null || true
-  wait "$pid" 2>/dev/null || true
+  stop_group "$pid"
   unset "pids[$((${#pids[@]} - 1))]"
   return 1
 }
-if [[ "$MIXKV_BACKEND" == ascend ]]; then
-  visible_devices=${ASCEND_RT_VISIBLE_DEVICES:-}
-else
-  visible_devices=${CUDA_VISIBLE_DEVICES:-0,1}
-fi
-IFS=, read -ra devices <<< "$visible_devices"
+
 device_group() {
   local IFS=,
   echo "${devices[*]:$1:MIXKV_TP}"
 }
+
 has_dual_devices() {
   [[ -n "$visible_devices" && ${#devices[@]} -ge $((2 * MIXKV_TP)) ]]
 }
 
-run_experiment() {
-  local result_dir run_name
-  result_dir=$(mktemp -d "$OUT/experiment.XXXXXX")
-  run_name=${result_dir##*/}
-  local LOG_DIR="$LOG_DIR/$run_name"
-  mkdir -p "$LOG_DIR"
-  export MIXKV_EXPERIMENT_LOG_DIR="$LOG_DIR"
-  printf '实验结果目录 %s\n服务日志目录 %s\n' "$result_dir" "$LOG_DIR"
-
-  # Stages update their entry even if a vLLM process or evaluation fails.
-  local stage_status
-  local baseline kv4 kv8 route=skipped_device_layout
-  local first_group=
-  if [[ -n "$visible_devices" && ${#devices[@]} -ge $MIXKV_TP ]]; then
-    first_group=$(device_group 0)
-  fi
-  run_single_stage "$result_dir" baseline 16 "$first_group"
-  baseline=$stage_status
-
-  if has_dual_devices; then
-    if start_pool 4 "$first_group"; then
-      kv4=ready
-    else
-      kv4=startup_failed
-    fi
-    if start_pool 8 "$(device_group "$MIXKV_TP")"; then
-      kv8=ready
-    else
-      kv8=startup_failed
-    fi
-    if [[ "$kv4" == ready ]]; then
-      evaluate_stage "$result_dir" 4
-      kv4=$stage_status
-    fi
-    if [[ "$kv8" == ready ]]; then
-      evaluate_stage "$result_dir" 8
-      kv8=$stage_status
-    fi
-    route=skipped_kv_probe
-    if [[ "$kv4" == completed && "$kv8" == completed ]]; then
-      evaluate_stage "$result_dir" route
-      route=$stage_status
-    fi
-    cleanup
-  else
-    echo "当前设备列表无法划分两个 TP 组，按顺序探测 KV4 和 KV8。"
-    run_single_stage "$result_dir" 4 4 "$first_group"
-    kv4=$stage_status
-    run_single_stage "$result_dir" 8 8 "$first_group"
-    kv8=$stage_status
-  fi
-
-  python3 "$algorithm_dir/evaluate.py" "$DATA" "$result_dir" experiment \
-    "baseline=$baseline" "4=$kv4" "8=$kv8" "route=$route"
+record_stage() {
+  stage_results+=("$1=$2")
+  printf '阶段 %s %s\n' "$1" "$2"
 }
 
 evaluate_stage() {
-  local result_dir=$1 stage=$2
-  if mkdir -p "$result_dir/$stage" && \
-      python3 "$algorithm_dir/evaluate.py" "$DATA" "$result_dir/$stage" "$stage"; then
-    stage_status=completed
-  else
-    stage_status=evaluation_failed
+  local result_dir=$1 stage=$2 status=1
+  if mkdir -p "$result_dir/$stage"; then
+    status=0
+    run_evaluation "$result_dir/$stage" "$stage" || status=$?
   fi
-  printf '阶段 %s %s\n' "$stage" "$stage_status"
+  case "$status" in
+    0) record_stage "$stage" completed;;
+    3) record_stage "$stage" probe_failed;;
+    *) record_stage "$stage" evaluation_failed;;
+  esac
+  return "$status"
+}
+
+run_evaluation() {
+  local status=0
+  python3 "$algorithm_dir/evaluate.py" "$DATA" "$@" &
+  evaluate_pid=$!
+  wait "$evaluate_pid" || status=$?
+  evaluate_pid=
+  return "$status"
 }
 
 run_single_stage() {
   local result_dir=$1 stage=$2 bits=$3 group=$4
   if start_pool "$bits" "$group"; then
-    evaluate_stage "$result_dir" "$stage"
+    evaluate_stage "$result_dir" "$stage" || true
   else
-    stage_status=startup_failed
-    printf '阶段 %s %s\n' "$stage" "$stage_status"
+    record_stage "$stage" startup_failed
   fi
-  cleanup
+  stop_pools
 }
 
-case "$MODE" in
-  experiment) run_experiment; exit $?;;
-  baseline) start_pool 16;;
-  dual)
-    if ! has_dual_devices; then
-      echo "MODE=dual 需要 $((2 * MIXKV_TP)) 个设备；昇腾需提供平台分配的 ASCEND_RT_VISIBLE_DEVICES 列表"
-      exit 2
+run_dual_stages() {
+  local result_dir=$1 bits route_ready=1
+  local -a startup_failed=()
+  start_pool 4 "$(device_group 0)" || startup_failed[4]=1
+  start_pool 8 "$(device_group "$MIXKV_TP")" || startup_failed[8]=1
+
+  # 两档分别记录启动与解码结果，路由评测复用两个已通过的实例。
+  for bits in 4 8; do
+    if [[ "${startup_failed[$bits]:-0}" == 1 ]]; then
+      record_stage "$bits" startup_failed
+      route_ready=0
+      continue
     fi
-    start_pool 4 "$(device_group 0)"
-    start_pool 8 "$(device_group "$MIXKV_TP")"
-    ;;
-  4|8)
-    if [[ "$MIXKV_BACKEND" == ascend ]]; then
-      start_pool "$MODE"
-    else
-      if [[ ${#devices[@]} -lt $MIXKV_TP ]]; then
-        echo "MODE=$MODE 需要 $MIXKV_TP 个设备"
-        exit 2
+    evaluate_stage "$result_dir" "$bits" || route_ready=0
+  done
+  if [[ "$route_ready" == 1 ]]; then
+    evaluate_stage "$result_dir" route || true
+  else
+    record_stage route skipped_kv_probe
+  fi
+  stop_pools
+}
+
+run_experiment() {
+  local result_dir first_group=
+  result_dir=$(mktemp -d "$OUT/experiment.XXXXXX")
+  LOG_DIR="$LOG_DIR/${result_dir##*/}"
+  mkdir -p "$LOG_DIR"
+  export MIXKV_EXPERIMENT_LOG_DIR="$LOG_DIR"
+  printf '实验结果目录 %s\n服务日志目录 %s\n' "$result_dir" "$LOG_DIR"
+  prepare_agent || true
+
+  if [[ -n "$visible_devices" && ${#devices[@]} -ge $MIXKV_TP ]]; then
+    first_group=$(device_group 0)
+  fi
+  run_single_stage "$result_dir" baseline 16 "$first_group"
+
+  if has_dual_devices; then
+    run_dual_stages "$result_dir"
+  else
+    echo "当前设备列表无法划分两个 TP 组，按顺序探测 KV4 和 KV8。"
+    run_single_stage "$result_dir" 4 4 "$first_group"
+    run_single_stage "$result_dir" 8 8 "$first_group"
+    record_stage route skipped_device_layout
+  fi
+  run_evaluation "$result_dir" experiment "${stage_results[@]}"
+}
+
+main() {
+  if [[ "$MODE" == experiment ]]; then
+    run_experiment
+    return
+  fi
+
+  prepare_agent || true
+  local group=
+  case "$MODE" in
+    baseline) start_pool 16;;
+    dual)
+      if ! has_dual_devices; then
+        echo "MODE=dual 需要 $((2 * MIXKV_TP)) 个设备，昇腾需提供 ASCEND_RT_VISIBLE_DEVICES 列表"
+        return 2
       fi
-      start_pool "$MODE" "$(device_group 0)"
-    fi
-    ;;
-  *) exit 2;;
-esac
-python3 "$algorithm_dir/evaluate.py" "$DATA" "$OUT" "$MODE"
+      start_pool 4 "$(device_group 0)"
+      start_pool 8 "$(device_group "$MIXKV_TP")"
+      ;;
+    4|8)
+      if [[ "$MIXKV_BACKEND" != ascend ]]; then
+        if [[ ${#devices[@]} -lt $MIXKV_TP ]]; then
+          echo "MODE=$MODE 需要 $MIXKV_TP 个设备"
+          return 2
+        fi
+        group=$(device_group 0)
+      fi
+      start_pool "$MODE" "$group"
+      ;;
+    *) return 2;;
+  esac
+  run_evaluation "$OUT" "$MODE"
+}
+
+main

@@ -11,10 +11,12 @@
 在同一个任务容器中分配 16 个 NPU 设备，上传新版 `algorithm.zip`，入口选 `main.py`，选中 `omni_rl_data_zck`。用下面的 Argument 一次提交。此例基线用 8 个设备，双池每组 8 个设备。也可设置 TP=4，此时基线用 4 个设备，双池共用 8 个设备。
 
 ```text
---mode experiment --backend ascend --tensor-parallel-size 8 --max-model-len 4096
+--mode experiment --backend ascend --tensor-parallel-size 8
 ```
 
-任务先测 BF16 并释放实例。平台提供足够且可切分的 `ASCEND_RT_VISIBLE_DEVICES` 列表时，接着启动两个实例，分别评测全 KV4、全 KV8。两档都完成后，复用这两个实例测混合路由。无法切分设备时，任务顺序探测两档并记录双池跳过的原因。有一档启动或评测失败时，另一档和已完成的阶段仍可保留。
+任务先非交互初始化 JiuwenSwarm。每个阶段从本机 vLLM 的 `/v1/models` 获取实际模型 ID，发送一条直接解码请求，再让 Agent 逐条完成样本。作业先测 BF16 并释放实例。平台提供足够且可切分的 `ASCEND_RT_VISIBLE_DEVICES` 列表时，接着启动两个实例，分别评测全 KV4、全 KV8。两档都完成后，复用这两个实例测混合路由。无法切分设备时，任务顺序探测两档并记录双池跳过的原因。有一档启动或评测失败时，另一档和已完成的阶段仍可保留。
+
+Linux aarch64、CPython 3.12 和 glibc 2.35 或更新版本的离线任务，可上传 `dataset-jiuwenswarm-aarch64-py312.zip` 为数据资产。若挂载的是原始 ZIP，将 `--dataset` 与 `--jiuwenswarm-wheelhouse` 都指向该文件。若平台已解压，将它们分别指向数据目录和其中的 `wheels/` 子目录。已有预装环境时可以通过 `--jiuwenswarm-bin-dir /mount/agent/bin` 指定。各阶段的输出见 [JiuwenSwarm 评测](README.md#jiuwenswarm-评测)。
 
 汇总报告写入 `OUTPUT_DIR/experiment.*/report.md` 和同目录的 `report.json`，服务日志写入 `LOG_DIR` 下同名子目录。任务日志会打印完整路径。报告状态为 `completed`、`partial` 或 `failed`。有任一阶段产出指标时任务成功退出，所有阶段均无指标时以非零状态退出。量化类型仍需在对应日志中核对。
 

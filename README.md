@@ -2,7 +2,7 @@
 
 使用 WiseMLOps 模型数据资产 `omni_rl_data_zck` 和 Qwen3.5-35B-A3B 时，按 [平台任务与实验计划](EXPERIMENT.md) 提交。算法 ZIP 自带 12 条联调样本。以下保留小模型和通用平台用法。
 
-在同一容器分配 16 个 NPU 设备的情况下，可通过 `--mode experiment --backend ascend --tensor-parallel-size 8` 一次提交，自动跑 BF16、KV4／KV8 探测及可执行的双池路由对照。
+在同一容器分配 16 个 NPU 设备的情况下，可通过 `--mode experiment --backend ascend --tensor-parallel-size 8` 一次提交。作业自动启动和回收 vLLM，探测 BF16、KV4 和 KV8，并用 JiuwenSwarm 评测已就绪的实例及可执行的双池路由。
 
 先提交镜像检查任务，识别 WiseMLOps 实际分配的设备。具备 NVIDIA CUDA 和目标 Triton KV 类型时，可以提交原方案的双实例任务。昇腾资源可先提交单实例 BF16 基线，验证模型、数据和输出的完整链路。
 
@@ -23,6 +23,38 @@
 在任务日志查看 JSON 报告。报告包括 vLLM、vLLM-Ascend、PyTorch、TorchNPU 版本，可见设备和导入错误。识别到设备且初步具备基线条件时，`baseline_ready` 为 `true`、任务退出码为 0。`compatible` 表示原方案的 CUDA/Triton 两种 KV 类型通过静态检查。设置 `OUTPUT_DIR` 或添加 `--output-dir <平台可写的结果目录>` 后，脚本也会写出 `env-check.json`。
 
 若 `backend` 为 `unknown`，先核对镜像与资源规格是否匹配。若 `backend` 为 `ascend`，镜像需提供与资源匹配的 CANN、TorchNPU 和 vLLM-Ascend。公开的昇腾 KV 量化示例有各自的模型和硬件条件，当前镜像及 Qwen 模型上的同权重 KV4/KV8 仍需专门验证。[vLLM-Ascend 快速入门](https://docs.vllm.ai/projects/ascend/en/latest/getting_started/quick_start.html) · [昇腾 INT8 KV 示例](https://docs.vllm.ai/projects/ascend/en/latest/user_guide/feature_guide/hisparse.html)
+
+## 从数据资产加载 vLLM
+
+把已安装 vLLM 的 Python 环境解包到数据资产目录，使环境根目录包含 `bin/python` 和 `bin/vllm`。环境需要与任务容器的 Linux 架构、Ascend 驱动和 CANN 匹配。算法包直接使用挂载内容，运行所需的 Python 包和本地库需提前准备。
+
+如果资产名为 `vllm_runtime`，环境位于资产根目录下的 `venv/`，可先提交：
+
+```text
+--mode check --vllm-asset-arg vllm_runtime --vllm-path venv
+```
+
+平台可通过 `--vllm_runtime /挂载目录`、`vllm_runtime=/挂载目录` 或同名环境变量提供挂载路径。环境就位于资产根目录时，省略 `--vllm-path`。已知容器里的绝对路径时，也可单独传入 `--vllm-path /挂载目录/venv`。如果资产提供独立的 vLLM 启动文件，可把路径直接指向可执行文件。
+
+指定路径后，检查会用选定的入口运行 `--version` 和 `serve --help`。两条命令均成功时 `cli_ready` 为 `true`，随后可把相同的路径参数加到 `--mode baseline --backend ascend` 的任务中验证推理。任务未指定外部环境或安装源时，使用镜像里的 vLLM。
+
+## 在任务中安装 vLLM
+
+有网络的任务可在 vLLM 数据资产中提供经过验证的 `requirements-a3.txt`，固定适配目标平台的包版本或标准 wheel 的下载地址。清单应包含适配当前 Python、CPU 架构、glibc 和 CANN 的 vLLM、vLLM-Ascend、TorchNPU 及推理所需依赖。用下面的参数在任务内下载并安装：
+
+```text
+--mode check --backend ascend --vllm-asset-arg vllm_runtime --vllm-requirements requirements-a3.txt
+```
+
+离线任务可将整套可由 pip 安装的 wheels 放在数据资产的 `wheels/` 下，每个包提供一个匹配的构建：
+
+```text
+--mode check --backend ascend --vllm-asset-arg vllm_runtime --vllm-wheelhouse wheels
+```
+
+已知容器内的绝对路径时，可直接传给 `--vllm-requirements` 或 `--vllm-wheelhouse`。任务在临时目录创建独立虚拟环境，执行依赖检查并验证 vLLM 识别到的推理后端。将相同参数带到 `--mode baseline` 即可用新环境跑推理。安装所需磁盘由任务的临时目录提供，可用 `TMPDIR` 指向平台的可写临时盘。
+
+旧镜像日志显示 glibc 2.35 和 CANN 9.1.0。华为仓库发布的 vLLM-Ascend `0.30.0.post2` A3 wheel 标记为 `manylinux_2_38`。在该旧容器上应提供经验证兼容的构建，或选用自带依赖的 A3 镜像。[华为 wheel 索引](https://mirrors.huaweicloud.com/ascend/repos/pypi/variant/vllm-ascend/) · [vLLM Ascend 安装文档](https://docs.vllm.ai/projects/ascend/en/v0.30.0/installation.html)
 
 ## 第二次提交推理任务
 
@@ -68,6 +100,18 @@ tar -czf qwen.tar.gz qwen
 
 样本覆盖合成中文运维分类和工单检索。每条结果记录实际请求的精度、答案、完全匹配结果和客户端请求耗时。样本用于联调，精度和性能结论需要单独设计正式实验。
 
+## JiuwenSwarm 评测
+
+`--mode experiment` 默认使用 `jiuwenswarm-process` 执行每条样本。其他推理模式可加 `--evaluator jiuwenswarm`，例如先用一个 BF16 实例联调。只测模型接口时可以加 `--evaluator direct`。Agent 模式默认上下文上限为 16384，可按工具提示词长度和设备内存调整 `--max-model-len`。Qwen3.5 默认启用 `qwen3_coder` 工具调用解析器，其他模型可传 `--tool-call-parser`。
+
+作业优先使用 `PATH` 中的 `jiuwenswarm-init` 和 `jiuwenswarm-process`，也支持 `--jiuwenswarm-bin-dir /mount/agent/bin`。镜像缺少这两个命令时，作业用 Python 3.11–3.13 在临时环境安装 `workswarm==0.2.10`。离线作业可传 `--jiuwenswarm-wheelhouse /mount/agent/wheels`，该目录需有适配任务平台的 WorkSwarm 及完整依赖。
+
+`dataset-jiuwenswarm-aarch64-py312.zip` 内含 12 条样本和离线 wheels，适用于 Linux aarch64、CPython 3.12 和 glibc 2.35 或更新版本。和新版 `algorithm.zip` 一起上传后，若平台挂载原始 ZIP，将 `--dataset` 和 `--jiuwenswarm-wheelhouse` 都指向该 ZIP。若平台解压数据资产，将 `--dataset` 指向解压目录，将 `--jiuwenswarm-wheelhouse` 指向其中的 `wheels/` 子目录。作业会自动离线安装和初始化。
+
+初始化使用独立的临时工作区和非交互输入。每个实例使用单独的本地端口，作业从实际监听地址的 `/v1/models` 获取模型 ID，并通过 CLI 参数传给 Agent。密钥环境变量为 `VLLM_API_KEY=local`。公开版 WorkSwarm 0.2.8–0.2.10 会拒绝非交互的 `--output json`。作业识别该错误后读取 CLI 文本并生成同样的 JSONL 行，`agent_output_format` 字段记录所用格式。CLI 启动和模型任务耗时都计入 Agent 延迟。
+
+各阶段的 `probe.json` 记录直接解码结果和实际端点。`<阶段>.jsonl` 记录 Agent 答案和评分，`jiuwenswarm-init.log` 与 `jiuwenswarm-<阶段>.log` 位于服务日志目录。Agent 初始化或任务失败时，已产生的解码探测文件可用于排查。每实例启动等待和每个 Agent 任务的超时分别用 `--startup-timeout` 和 `--agent-timeout` 调整，单位为秒。
+
 ## 普通 Docker 运行
 
 仓库内的 Dockerfile 使用 NVIDIA CUDA 基础镜像。需要构建该镜像时，在仓库根目录运行 `docker build -t mixkv:0.1 algorithm`。该镜像入口已配置为 `main.py`，可直接传入参数。已有平台镜像时使用平台任务入口即可。
@@ -79,3 +123,12 @@ docker run --rm --gpus all --shm-size=8g --entrypoint python3 \
   -v "$PWD/algorithm:/algo:ro" -v "$PWD/output:/output" \
   vllm/vllm-openai:v0.35.0 /algo/main.py --mode dual
 ```
+
+## 作业脚本
+
+| 脚本 | 职责 |
+|---|---|
+| `main.py` | 解析提交参数，定位模型、数据集和 vLLM 环境，执行环境检查或启动作业。 |
+| `run.sh` | 启停 vLLM，等待 `/v1/models` 就绪，并按设备布局调度 BF16、KV4、KV8 和路由阶段。 |
+| `agent.py` | 安装或查找 JiuwenSwarm，初始化工作区，调用 Agent 并读取答案。 |
+| `evaluate.py` | 加载样本，探测直接解码，执行和评分评测，生成阶段报告与实验汇总。 |

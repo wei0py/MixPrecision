@@ -1,3 +1,5 @@
+"""WiseMLOps 作业入口，解析参数、定位资产并准备 vLLM 运行环境。"""
+
 import argparse
 import importlib.metadata
 import importlib.util
@@ -6,7 +8,9 @@ import os
 import platform
 import re
 import shutil
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 from evaluate import load_items
@@ -17,11 +21,22 @@ PLATFORM_ARGUMENT = re.compile(
     r"(?:--)?(ASCEND_PROCESS_LOG|OUTPUT_DIR|LOG_DIR|sys[-_][a-zA-Z0-9_-]+)(?:=(.*))?",
     re.DOTALL,
 )
+VLLM_BACKEND_PROBE = """
+import sys
+from vllm.platforms import current_platform
+
+device = current_platform.device_type
+backend = {"npu": "ascend", "cuda": "cuda"}.get(device)
+if backend is None or sys.argv[1] not in ("auto", backend):
+    raise SystemExit(f"vLLM 设备类型 {device!r} 与请求的后端 {sys.argv[1]!r} 不匹配")
+print(f"mixkv_backend={backend}", flush=True)
+"""
 
 
 def parse_task_args(parser):
+    # WiseMLOps 的资产路径既可能以命令行字段注入，也可能来自环境变量。
     args, extra = parser.parse_known_args()
-    asset_names = {args.model_asset_arg, args.dataset_asset_arg}
+    asset_names = {args.model_asset_arg, args.dataset_asset_arg, args.vllm_asset_arg}
     assets = {}
     unknown = []
     platform_env = {}
@@ -74,16 +89,16 @@ def dataset_path(args, assets):
         source = os.environ.get(args.dataset_asset_arg)
         if not source:
             raise ValueError(f"数据资产参数没有挂载路径：{args.dataset_asset_arg}")
-    if not source:
-        source = os.environ.get("DATA")
+    source = source or os.environ.get("DATA")
     if source:
         path = Path(source)
-        if path.is_dir():
-            for name in ("smoke.jsonl", "dataset.zip"):
-                if (path / name).is_file():
-                    return path / name
-            raise ValueError(f"数据目录 {path} 中找不到 smoke.jsonl 或 dataset.zip")
-        return path
+        if not path.is_dir():
+            return path
+        for name in ("smoke.jsonl", "dataset.zip"):
+            candidate = path / name
+            if candidate.is_file():
+                return candidate
+        raise ValueError(f"数据目录 {path} 中找不到 smoke.jsonl 或 dataset.zip")
     script_dir = Path(__file__).resolve().parent
     for path in (Path("/data/smoke.jsonl"), script_dir / "smoke.jsonl",
                  script_dir.parent / "dataset" / "smoke.jsonl"):
@@ -92,11 +107,119 @@ def dataset_path(args, assets):
     raise ValueError("找不到评测集，请通过 --dataset 指定 JSONL 或 ZIP 文件")
 
 
+def vllm_asset_path(path, asset_name, assets):
+    if not asset_name or (path is not None and path.is_absolute()):
+        return path
+    mount = assets.get(asset_name) or os.environ.get(asset_name)
+    if not mount:
+        raise ValueError(f"vLLM 数据资产参数没有挂载路径：{asset_name}")
+    return Path(mount) / (path or ".")
+
+
+def vllm_command(path):
+    if path is None:
+        return ["vllm"]
+
+    path = path.absolute()
+    if path.is_dir():
+        python = path / "bin" / "python"
+        cli = path / "bin" / "vllm"
+        if not (python.is_file() and os.access(python, os.X_OK)
+                and cli.is_file() and os.access(cli, os.R_OK)):
+            raise ValueError(f"vLLM 环境目录需包含可执行的 bin/python 和可读的 bin/vllm：{path}")
+        # 保留虚拟环境的 Python 入口，即使它是符号链接。
+        return [str(python), "-E", str(cli)]
+    if not path.is_file() or not os.access(path, os.X_OK):
+        raise ValueError(f"vLLM 可执行文件不存在或无法执行：{path}")
+    return [str(path)]
+
+
+def installed_vllm_backend(python, requested_backend):
+    result = subprocess.run([*python, "-c", VLLM_BACKEND_PROBE, requested_backend],
+                            check=True, capture_output=True, text=True,
+                            errors="replace", timeout=120)
+    for line in reversed(result.stdout.splitlines()):
+        if line in {"mixkv_backend=ascend", "mixkv_backend=cuda"}:
+            return line.split("=", 1)[1]
+    raise ValueError(f"新安装的 vLLM 未报告推理后端：{result.stdout.strip()[-1500:]}")
+
+
+def install_vllm(source, offline, requested_backend):
+    source = source.absolute()
+    if offline:
+        wheels = sorted(str(path) for path in source.glob("*.whl") if path.is_file())
+        if not wheels:
+            raise ValueError(f"vLLM wheel 目录中没有 .whl 文件：{source}")
+        install_args = ["--no-index", "--no-deps", *wheels]
+    else:
+        if not source.is_file():
+            raise ValueError(f"找不到 vLLM 依赖清单：{source}")
+        install_args = ["--requirement", str(source)]
+
+    environment = Path(tempfile.mkdtemp(prefix="mixkv-vllm-"))
+    python = [str(environment / "bin" / "python"), "-I"]
+    pip = [*python, "-m", "pip", "--disable-pip-version-check"]
+    print(f"安装 vLLM 到 {environment}，来源 {source}", file=sys.stderr, flush=True)
+    try:
+        subprocess.run([sys.executable, "-I", "-m", "venv", str(environment)],
+                       check=True, stdout=sys.stderr)
+        subprocess.run([*pip, "install", "--only-binary=:all:", *install_args],
+                       cwd=source if offline else source.parent, check=True, stdout=sys.stderr)
+        subprocess.run([*pip, "check"], check=True, stdout=sys.stderr)
+        command = vllm_command(environment)
+        backend = installed_vllm_backend(python, requested_backend)
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        shutil.rmtree(environment, ignore_errors=True)
+        details = getattr(error, "stderr", None)
+        if details:
+            print(details.strip()[-4000:], file=sys.stderr, flush=True)
+        reason = f"子进程退出码 {error.returncode}" if isinstance(
+            error, subprocess.CalledProcessError) else str(error)
+        raise ValueError(f"无法安装或初始化 vLLM：{reason}") from error
+    print(f"新安装的 vLLM 后端：{backend}", file=sys.stderr, flush=True)
+    return command, backend
+
+
 def positive_int(value):
     number = int(value)
     if number < 1:
         raise argparse.ArgumentTypeError("必须为正整数")
     return number
+
+
+def write_check_report(report, output_dir):
+    result = json.dumps(report, ensure_ascii=False, indent=2)
+    print(result, flush=True)
+    if output_dir is not None:
+        output_dir.mkdir(parents=True, exist_ok=True)
+        (output_dir / "env-check.json").write_text(result + "\n", encoding="utf-8")
+
+
+def check_vllm_command(command, output_dir):
+    checks = {}
+    for name, options in (("cli_version", ["--version"]), ("serve_help", ["serve", "--help"])):
+        try:
+            result = subprocess.run(
+                [*command, *options], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                text=True, errors="replace", timeout=120,
+            )
+        except (OSError, subprocess.TimeoutExpired) as error:
+            checks[name] = {"status": "failed", "error": str(error)}
+            continue
+        checks[name] = {
+            "status": "passed" if result.returncode == 0 else "failed",
+            "returncode": result.returncode,
+            "output_tail": result.stdout.strip()[-2000:],
+        }
+    ready = all(check["status"] == "passed" for check in checks.values())
+    write_check_report({
+        "vllm_cli": command[-1],
+        "vllm_command": command,
+        "cli_ready": ready,
+        "baseline_ready": None,
+        "checks": checks,
+    }, output_dir)
+    return 0 if ready else 1
 
 
 def check_environment(output_dir):
@@ -159,15 +282,11 @@ def check_environment(output_dir):
     if errors:
         report["errors"] = errors
 
-    result = json.dumps(report, ensure_ascii=False, indent=2)
-    print(result, flush=True)
-    if output_dir is not None:
-        output_dir.mkdir(parents=True, exist_ok=True)
-        (output_dir / "env-check.json").write_text(result + "\n", encoding="utf-8")
+    write_check_report(report, output_dir)
     return 0 if report["baseline_ready"] else 1
 
 
-def main():
+def build_parser():
     parser = argparse.ArgumentParser(
         description="Run the dual-pool KV precision experiment", allow_abbrev=False
     )
@@ -178,47 +297,108 @@ def main():
     parser.add_argument("--model-asset-arg", default="omni_rl_data_zck",
                         help="WiseMLOps 注入的模型资产参数名")
     parser.add_argument("--dataset-asset-arg", help="WiseMLOps 注入的评测资产参数名")
+    parser.add_argument("--vllm-path", type=Path,
+                        help="vLLM 可执行文件或已安装 vLLM 的 Python 环境目录")
+    parser.add_argument("--vllm-asset-arg", help="WiseMLOps 注入的 vLLM 运行环境资产参数名")
+    install = parser.add_mutually_exclusive_group()
+    install.add_argument("--vllm-requirements", type=Path,
+                         help="用于下载并安装匹配的 vLLM wheels 的 pip 依赖清单")
+    install.add_argument("--vllm-wheelhouse", type=Path,
+                         help="用于离线安装的完整 vLLM wheels 目录")
     parser.add_argument("--backend", choices=("auto", "cuda", "ascend"), default="auto")
     parser.add_argument("--tensor-parallel-size", type=positive_int, default=1)
-    parser.add_argument("--max-model-len", type=positive_int, default=4096)
+    parser.add_argument("--max-model-len", type=positive_int,
+                        help="上下文上限，JiuwenSwarm 默认 16384，直接推理默认 4096")
     parser.add_argument("--gpu-memory-utilization", type=float, default=0.85)
+    parser.add_argument("--evaluator", choices=("direct", "jiuwenswarm"),
+                        help="experiment 默认使用 JiuwenSwarm，其他模式默认直接推理")
+    agent_runtime = parser.add_mutually_exclusive_group()
+    agent_runtime.add_argument("--jiuwenswarm-bin-dir", type=Path,
+                               help="包含已安装的 jiuwenswarm-init 和 jiuwenswarm-process 的目录")
+    agent_runtime.add_argument("--jiuwenswarm-wheelhouse", type=Path,
+                               help="离线安装 WorkSwarm 及其依赖的 wheels 目录或含 wheels/ 的 ZIP")
+    parser.add_argument("--agent-timeout", type=positive_int, default=180,
+                        help="每个 JiuwenSwarm 任务的超时秒数")
+    parser.add_argument("--startup-timeout", type=positive_int, default=900,
+                        help="每个 vLLM 实例等待 /v1/models 就绪的秒数")
+    parser.add_argument("--tool-call-parser", help="Agent 使用的 vLLM 工具调用解析器")
     parser.add_argument("--output-dir", type=Path)
     parser.add_argument("--log-dir", type=Path)
+    return parser
+
+
+def main():
+    parser = build_parser()
     args, assets = parse_task_args(parser)
     output_dir = args.output_dir or os.environ.get("OUTPUT_DIR") or os.environ.get("OUT")
-    if args.mode == "check":
-        return check_environment(Path(output_dir) if output_dir else None)
+    install_source = args.vllm_requirements or args.vllm_wheelhouse
+    if install_source and args.vllm_path is not None:
+        parser.error("vLLM 安装参数与 --vllm-path 只能选择一种")
 
-    if not 0 < args.gpu_memory_utilization <= 1:
-        parser.error("--gpu-memory-utilization 必须在 (0, 1] 内")
-    try:
-        model = model_path(args, assets)
-        config = json.loads((model / "config.json").read_text(encoding="utf-8"))
-        data = dataset_path(args, assets)
-        samples = len(load_items(data))
-    except (OSError, ValueError) as error:
-        parser.error(str(error))
+    if args.mode != "check":
+        if not 0 < args.gpu_memory_utilization <= 1:
+            parser.error("--gpu-memory-utilization 必须在 (0, 1] 内")
+        try:
+            model = model_path(args, assets).resolve()
+            config = json.loads((model / "config.json").read_text(encoding="utf-8"))
+            data = dataset_path(args, assets).resolve()
+            samples = len(load_items(data))
+        except (OSError, ValueError) as error:
+            parser.error(str(error))
 
     backend = args.backend
+    try:
+        source = vllm_asset_path(install_source or args.vllm_path, args.vllm_asset_arg, assets)
+        if install_source:
+            command, backend = install_vllm(source, args.vllm_wheelhouse is not None, backend)
+        else:
+            command = vllm_command(source)
+    except ValueError as error:
+        parser.error(str(error))
+    if args.mode == "check":
+        output_dir = Path(output_dir) if output_dir else None
+        if source is not None:
+            return check_vllm_command(command, output_dir)
+        return check_environment(output_dir)
+
     if backend == "auto":
         backend = "ascend" if importlib.util.find_spec("vllm_ascend") else "cuda"
 
-    run_script = str(Path(__file__).resolve().with_name("run.sh"))
+    evaluator = args.evaluator or ("jiuwenswarm" if args.mode == "experiment" else "direct")
+    max_model_len = args.max_model_len or (16384 if evaluator == "jiuwenswarm" else 4096)
+    qwen35 = config.get("model_type", "").startswith("qwen3_5")
+    tool_parser = args.tool_call_parser or ("qwen3_coder" if qwen35 else "")
     output_path = str(Path(output_dir or "/output").resolve())
     log_path = str(Path(args.log_dir or os.environ.get("LOG_DIR") or output_path).resolve())
     print(
-        f"mode={args.mode} backend={backend} TP={args.tensor_parallel_size}\n"
-        f"model={model.resolve()}\ndataset={data.resolve()} ({samples} 条)\n"
+        f"mode={args.mode} evaluator={evaluator} backend={backend} TP={args.tensor_parallel_size}\n"
+        f"vllm_cli={command[-1]}\n"
+        f"model={model}\ndataset={data} ({samples} 条)\n"
         f"output={output_path}\nlogs={log_path}",
         flush=True,
     )
-    env = dict(os.environ, MODE=args.mode, MODEL=str(model.resolve()),
-               DATA=str(data.resolve()), OUT=output_path, OUTPUT_DIR=output_path,
-               LOG_DIR=log_path, MIXKV_BACKEND=backend,
-               MIXKV_TP=str(args.tensor_parallel_size), MIXKV_MAX_LEN=str(args.max_model_len),
-               MIXKV_MEMORY=str(args.gpu_memory_utilization),
-               MIXKV_DISABLE_THINKING=str(int(config.get("model_type", "").startswith("qwen3_5"))))
-    os.execve("/bin/bash", ["bash", run_script], env)
+    env = dict(
+        os.environ,
+        MODE=args.mode,
+        MODEL=str(model),
+        DATA=str(data),
+        OUT=output_path,
+        OUTPUT_DIR=output_path,
+        LOG_DIR=log_path,
+        MIXKV_BACKEND=backend,
+        MIXKV_TP=str(args.tensor_parallel_size),
+        MIXKV_MAX_LEN=str(max_model_len),
+        MIXKV_MEMORY=str(args.gpu_memory_utilization),
+        MIXKV_DISABLE_THINKING=str(int(qwen35)),
+        MIXKV_TOOL_CALL_PARSER=tool_parser,
+        MIXKV_EVALUATOR=evaluator,
+        MIXKV_AGENT_TIMEOUT=str(args.agent_timeout),
+        MIXKV_STARTUP_TIMEOUT=str(args.startup_timeout),
+        MIXKV_AGENT_BIN_DIR=str(args.jiuwenswarm_bin_dir.resolve()) if args.jiuwenswarm_bin_dir else "",
+        MIXKV_AGENT_WHEELHOUSE=str(args.jiuwenswarm_wheelhouse.resolve()) if args.jiuwenswarm_wheelhouse else "",
+    )
+    run_script = str(Path(__file__).resolve().with_name("run.sh"))
+    os.execve("/bin/bash", ["bash", run_script, *command], env)
 
 
 if __name__ == "__main__":
