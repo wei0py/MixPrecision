@@ -5,9 +5,12 @@
 在已有 CANN 9.1.0 和 Feilian 环境的开发容器内运行。入口使用 `verl910` 或当前激活的 `verl-cann91-py312` 的 Python 3.12，Feilian 从 `/home/ma-user/anaconda3/envs/feilian910` 启动，JiuwenSwarm 使用 `/home/ma-user/work/compile_vllm/jiuwenswarm-venv/bin`。默认模型是 Qwen3.5-4B，TP=1，显存利用率 0.5。
 
 ```bash
+# 确认 Feilian CLI 和平台分配的卡
 bash algorithm/run-modelarts.sh --mode check
+# 先用 12 条样本验证 BF16 直推
 bash algorithm/run-modelarts.sh --mode baseline --evaluator direct
-bash algorithm/run-modelarts.sh
+# 再用 24 条样本跑 BF16 Agent 基线
+bash algorithm/run-modelarts.sh --baseline-precisions bf16
 ```
 
 第一条检查 Feilian CLI 和逻辑卡列表，第二条使用 4096 上下文运行 12 条直推样本。第三条运行 24 条 JiuwenSwarm BF16 基线，结果写到 `mixkv/out-feilian-jiuwen/agent-baseline.*/report.md`。Agent 模式默认 32768 上下文，因为本地捕获的真实 Agent 短题请求含约 23K tokens 的系统提示、工具定义和消息。可用 `--max-model-len` 显式覆盖。需要验证精度占位接线时，在第三条命令后加 `--jiuwenswarm-precision-policy placeholder`。
@@ -25,6 +28,82 @@ jiuwenswarm-venv/bin/python -m pip install 'workswarm==0.2.10'
 jiuwenswarm-venv/bin/python -m pip install --no-deps \
   'jiuwenswarm-wheels/workswarm-0.2.10+mixprecision.1-py3-none-any.whl'
 ```
+
+## 生产环境 16 卡并行评测
+
+下面以同一作业容器可见 16 张逻辑 NPU、同一份 Qwen3.5-35B-A3B 权重为例。三档各启动一个 TP=4 实例，并行执行相同的 24 条 JiuwenSwarm 样本。三组实际占用 12 张卡，剩余 4 张预留。容器保留平台设置的 `ASCEND_VISIBLE_DEVICES`，各实例用 `ASCEND_RT_VISIBLE_DEVICES` 选择逻辑卡组。
+
+| 对照组 | 逻辑 NPU | TP | 模型计算 dtype | 请求的 KV dtype |
+|---|---|---:|---|---|
+| FP16 KV | `0,1,2,3` | 4 | `float16` | `auto`，随模型使用 FP16 |
+| INT8 KV | `4,5,6,7` | 4 | `float16` | `int8_per_token_head` |
+| INT4 KV | `8,9,10,11` | 4 | `float16` | `int4_per_token_head` |
+| 预留 | `12,13,14,15` | — | — | — |
+
+在已加载生产 CANN 环境并预装 JiuwenSwarm 的容器内执行。调整 `FEILIAN_VLLM`、`MODEL_DIR` 和 `JIUWENSWARM_BIN_DIR` 为容器里的实际路径。模型目录应包含 `config.json`。从仓库根目录运行时，入口为 `algorithm/main.py`。从解压后的算法包运行时，入口为 `main.py`。
+
+现有评测入口默认传入 `--dtype bfloat16`。下面的启动器将三组统一设为 `--dtype float16`，因此三组对照只切换请求的 KV dtype。评测入口用 `bf16` 作为 `auto` 档的阶段键，FP16 组的结果在 `fp16/agent-baseline.*/bf16/`。解释该组结果时以实际启动的 `float16` 和引擎日志为准。
+
+```bash
+(
+  set -euo pipefail
+  export FEILIAN_VLLM=${FEILIAN_VLLM:-/opt/bin/feilian-vllm}
+  model_dir=${MODEL_DIR:-/model/Qwen3.5-35B-A3B}
+  agent_bin=${JIUWENSWARM_BIN_DIR:-/opt/jiuwenswarm/bin}
+  output_root=${OUTPUT_DIR:-/output}
+  entry=algorithm/main.py
+  [[ -f "$entry" ]] || entry=main.py
+  mkdir -p "$output_root"
+  run_dir=$(mktemp -d "$output_root/kv-tp4.XXXXXX")
+  printf '结果目录 %s\n' "$run_dir"
+
+  launcher="$run_dir/feilian-fp16"
+  cat > "$launcher" <<'SH'
+#!/usr/bin/env bash
+set -euo pipefail
+args=()
+while (( $# )); do
+  case "$1" in
+    --dtype) args+=(--dtype float16); shift 2 ;;
+    *) args+=("$1"); shift ;;
+  esac
+done
+exec "$FEILIAN_VLLM" "${args[@]}"
+SH
+  chmod +x "$launcher"
+
+  run_kv() {
+    local devices=$1 precision=$2 label=$3
+    mkdir -p "$run_dir/$label"
+    export ASCEND_RT_VISIBLE_DEVICES="$devices"
+    exec python3 -u "$entry" --mode agent-baseline --backend ascend \
+      --vllm-path "$launcher" --model-dir "$model_dir" \
+      --jiuwenswarm-bin-dir "$agent_bin" --tensor-parallel-size 4 \
+      --max-model-len 32768 --baseline-precisions "$precision" \
+      --startup-timeout 1800 --output-dir "$run_dir/$label" \
+      >"$run_dir/$label/job.log" 2>&1
+  }
+
+  run_kv 0,1,2,3 bf16 fp16 & fp16_pid=$!
+  run_kv 4,5,6,7 int8 int8 & int8_pid=$!
+  run_kv 8,9,10,11 int4 int4 & int4_pid=$!
+  pids=("$fp16_pid" "$int8_pid" "$int4_pid")
+  stop_jobs() {
+    kill -TERM "${pids[@]}" 2>/dev/null || true
+    wait "${pids[@]}" 2>/dev/null || true
+  }
+  trap 'stop_jobs; exit 130' INT
+  trap 'stop_jobs; exit 143' TERM
+
+  status=0
+  for pid in "${pids[@]}"; do
+    wait "$pid" || status=1
+  done
+  exit "$status"
+)
+```
+
+每组在自己的目录写入 `job.log` 和 `agent-baseline.*/report.md`，完成后回收对应 vLLM 进程。各组报告使用相同的样本 ID，可对照任务成功率、Agent 延迟、TTFT 和 TPOT。35B 模型的 FP16 权重约 70 GB，每组还要容纳工作区和 KV cache。用各组 `kv16.log`、`kv8.log`、`kv4.log` 及设备侧记录确认实际 cache dtype。INT4 和 INT8 需要生产版本对该模型和 NPU 后端的支持，启动失败或回退的组应保留日志与状态。
 
 ## WiseMLOps 单精度基线
 
@@ -52,7 +131,7 @@ jiuwenswarm-venv/bin/python -m pip install --no-deps \
 
 任务镜像需要可用的 vLLM 和 vLLM-Ascend。离线数据包适用于 Linux aarch64、CPython 3.12 和 glibc 2.35 或更新版本，容器里的 `python3` 需指向 3.12。完整双池实验使用同一容器内的 16 张 NPU，每池 TP=8，作业从 `ASCEND_RT_VISIBLE_DEVICES` 分配两组设备。
 
-### 提交一次作业
+### 双池路由对照作业
 
 假设数据资产原样挂载到了 `/data/`，且 `/output` 是平台收集结果的可写目录。在 WiseMLOps 的 **Argument** 字段粘贴下面一行，按容器里的实际挂载路径调整。
 
