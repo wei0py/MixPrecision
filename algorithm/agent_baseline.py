@@ -310,6 +310,13 @@ def summarize(data, out, stages):
         "stages": stages, "precisions": metrics, "vs_bf16": comparison,
         "log_dir": os.environ.get("LOG_DIR"),
     }
+    if os.environ.get("MIXKV_PROFILE") == "modelarts":
+        report["profile"] = "modelarts"
+        report["ascend_visible_devices"] = os.environ.get("ASCEND_VISIBLE_DEVICES")
+        logical_devices = os.environ.get("MIXKV_LOGICAL_DEVICES")
+        report["logical_npu_ids"] = list(map(int, logical_devices.split(","))) if logical_devices else None
+    if os.environ.get("MIXKV_AGENT_PRECISION_POLICY"):
+        report["jiuwenswarm_precision_policy"] = os.environ["MIXKV_AGENT_PRECISION_POLICY"]
     write_json(out / "report.json", report)
     (out / "report.md").write_text(render(report), encoding="utf-8")
     print(f"基线汇总 {out / 'report.md'}", flush=True)

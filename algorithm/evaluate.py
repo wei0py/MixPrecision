@@ -3,6 +3,7 @@
 import json
 import math
 import os
+import re
 import signal
 import statistics
 import sys
@@ -10,6 +11,7 @@ import time
 import urllib.request
 from collections import Counter
 from pathlib import Path, PurePosixPath
+from urllib.error import HTTPError
 from zipfile import BadZipFile, ZipFile
 
 from agent import Agent
@@ -28,6 +30,13 @@ STAGE_STATUS = {
     "skipped_kv_probe": "未运行，两档 KV 的探测和评测尚未全部完成",
 }
 RESPONSE_ERRORS = (OSError, ValueError, KeyError, IndexError, TypeError)
+
+
+class ModelHTTPError(ValueError):
+    def __init__(self, status, detail):
+        super().__init__(f"vLLM HTTP {status}：{detail}")
+        self.status = status
+        self.detail = detail
 
 
 def load_items(path, *, prefer_baseline=False):
@@ -81,8 +90,13 @@ def request_json(url, *, payload=None, timeout):
         data = json.dumps(payload).encode("utf-8")
     request = urllib.request.Request(url, data=data, headers=headers)
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-    with opener.open(request, timeout=timeout) as response:
-        return json.load(response)
+    try:
+        with opener.open(request, timeout=timeout) as response:
+            return json.load(response)
+    except HTTPError as error:
+        with error:
+            detail = error.read(2048).decode("utf-8", errors="replace").strip()
+        raise ModelHTTPError(error.code, detail or error.reason) from error
 
 
 def discover_model(api_base):
@@ -98,18 +112,59 @@ def endpoint(bits):
             "model": os.environ[f"MIXKV_MODEL_{bits}"]}
 
 
+def request_direct(api_base, path, payload, *, retry_context):
+    try:
+        return request_json(f"{api_base}/{path}", payload=payload, timeout=120), payload["max_tokens"]
+    except ModelHTTPError as error:
+        detail = error.detail.lower()
+        if not retry_context or error.status != 400 or "context length" not in detail:
+            raise
+        budget = 8
+        limit = re.search(r"context length (?:is|of) (\d+)", detail)
+        inputs = re.search(r"contains (?:at least )?(\d+) input tokens", detail)
+        if limit and inputs:
+            budget = min(budget, int(limit[1]) - int(inputs[1]))
+        if budget <= 0 or budget >= payload["max_tokens"]:
+            raise
+        smaller = dict(payload, max_tokens=budget)
+        return request_json(f"{api_base}/{path}", payload=smaller, timeout=120), budget
+
+
 def infer(item, *, api_base, model):
     payload = dict(model=model, temperature=0, max_tokens=32,
                    messages=[dict(role="user", content=item["prompt"])])
-    if os.environ.get("MIXKV_DISABLE_THINKING") == "1":
-        payload["chat_template_kwargs"] = {"enable_thinking": False}
-    result = request_json(f"{api_base}/chat/completions", payload=payload, timeout=120)
-    choice = result["choices"][0]
-    answer = (choice["message"].get("content") or "").strip()
+    disable_thinking = os.environ.get("MIXKV_DISABLE_THINKING") == "1"
+    first = dict(payload, chat_template_kwargs={"enable_thinking": False}) if disable_thinking else payload
+    use_modelarts = os.environ.get("MIXKV_PROFILE") == "modelarts"
+    attempts = [("chat_template" if disable_thinking else "chat", "chat/completions", first)]
+    if use_modelarts:
+        if disable_thinking:
+            nothink = dict(payload, messages=[dict(role="user", content=item["prompt"] + "\n/nothink")])
+            attempts.extend((("chat_nothink", "chat/completions", nothink),
+                             ("chat", "chat/completions", payload)))
+        completion = dict(model=model, temperature=0, max_tokens=32, prompt=item["prompt"])
+        attempts.append(("completion", "completions", completion))
+
+    for index, (variant, path, body) in enumerate(attempts):
+        last = index == len(attempts) - 1
+        try:
+            result, max_tokens = request_direct(api_base, path, body, retry_context=use_modelarts)
+        except ModelHTTPError as error:
+            if last or error.status not in {400, 404, 405, 422}:
+                raise
+            continue
+        choice = result["choices"][0]
+        message = choice.get("message") or {}
+        answer = (message.get("content") or choice.get("text") or "").strip()
+        if answer or last:
+            break
+
     usage = result.get("usage") or {}
-    return dict(answer=answer, finish_reason=choice.get("finish_reason"),
-                prompt_tokens=usage.get("prompt_tokens"),
-                completion_tokens=usage.get("completion_tokens"))
+    response = dict(answer=answer, finish_reason=choice.get("finish_reason"),
+                    prompt_tokens=usage.get("prompt_tokens"), completion_tokens=usage.get("completion_tokens"))
+    if use_modelarts:
+        response.update(request_variant=variant, requested_max_tokens=max_tokens)
+    return response
 
 
 def timed_infer(item, **connection):

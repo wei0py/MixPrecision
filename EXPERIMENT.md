@@ -13,7 +13,7 @@
 | `reasoning` 多步计算 | 两项求和、再扣退回、再加转入 | 返回计算出的整数 |
 | `file_lookup` 文件工具 | 工作目录内有 4、12、32 条打乱的记录 | `read_file` 结果含目标校验码，且最终答案正确 |
 
-`--mode agent-baseline` 固定 BF16 模型计算和同一设备分配，逐档启动独立实例。默认依次请求 BF16 KV（`auto`）和 INT8 KV（`int8_per_token_head`），可加 INT4（`int4_per_token_head`）。每档都先做直接模型解码探测和一次 Agent 热身，随后按相同顺序串行评测。各档独立初始化 JiuwenSwarm 工作区，各任务分别使用临时任务目录，按相同 `id` 和重复轮次做配对。请求温度固定为 0，各档关闭前缀缓存，精度选择来自实例启动参数。模型目录、TP、上下文上限、解析器和超时在一个作业内共用。[WiseMLOps 作业参数](README.md#先跑-jiuwenswarm-单精度基线)
+`--mode agent-baseline` 固定 BF16 模型计算和同一设备分配，逐档启动独立实例。WiseMLOps 默认依次请求 BF16 KV（`auto`）和 INT8 KV（`int8_per_token_head`），ModelArts 默认只请求 BF16 KV。可加 INT4（`int4_per_token_head`）。每档都先做直接模型解码探测和一次 Agent 热身，随后按相同顺序串行评测。各档独立初始化 JiuwenSwarm 工作区，各任务分别使用临时任务目录，按相同 `id` 和重复轮次做配对。请求温度固定为 0，各档关闭前缀缓存，精度选择来自实例启动参数。模型目录、TP、上下文上限、解析器和超时在一个作业内共用。[WiseMLOps 作业参数](README.md#wisemlops-单精度基线) · [ModelArts 参数](README.md#modelarts-开发机)
 
 每档保留探测、热身、逐题结果和服务日志。启动失败或无法解码时记录相应阶段状态，并继续尝试其他精度。任务超时或出错时写入该题结果后继续。报告中的 dtype 为请求值，实际 KV 存储类型需结合引擎日志或运行时 trace 确认。首次单轮 24 题用于兼容性和质量差异探测，报告 P95 时同时查看样本数和指标覆盖数。
 

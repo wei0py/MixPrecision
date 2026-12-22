@@ -1,4 +1,4 @@
-"""WiseMLOps 作业入口，解析参数、定位资产并准备 vLLM 运行环境。"""
+"""解析作业参数、定位资产并准备 vLLM 运行环境。"""
 
 import argparse
 import importlib.metadata
@@ -15,6 +15,7 @@ from pathlib import Path
 
 from evaluate import load_items
 from agent_baseline import PRECISIONS, load_baseline_items
+import modelarts
 
 TARGET_DTYPES = {"int4_per_token_head", "int8_per_token_head"}
 QWEN_MODEL = "Qwen3.5-35B-A3B"
@@ -75,13 +76,18 @@ def model_path(args, assets):
     if args.model_dir:
         return args.model_dir
     mount = assets.get(args.model_asset_arg) or os.environ.get(args.model_asset_arg)
+    use_modelarts = args.profile == modelarts.PROFILE
+    model_name = modelarts.MODEL_NAME if use_modelarts else QWEN_MODEL
     if mount:
         root = Path(mount)
-        for candidate in (root, root / "model" / QWEN_MODEL, root / QWEN_MODEL):
+        candidates = (root, root / "model" / model_name, root / model_name)
+        if use_modelarts:
+            candidates += (root / "downloaded_models" / model_name,)
+        for candidate in candidates:
             if (candidate / "config.json").is_file():
                 return candidate
-        raise ValueError(f"在模型资产 {root} 下找不到 {QWEN_MODEL} 的 config.json")
-    return Path(os.environ.get("MODEL", "/models/qwen"))
+        raise ValueError(f"在模型资产 {root} 下找不到 {model_name} 的 config.json")
+    return Path(os.environ.get("MODEL") or (modelarts.MODEL_DIR if use_modelarts else "/models/qwen"))
 
 
 def dataset_path(args, assets):
@@ -102,8 +108,10 @@ def dataset_path(args, assets):
                 return candidate
         raise ValueError(f"数据目录 {path} 中找不到 {default_name}、smoke.jsonl 或 dataset.zip")
     script_dir = Path(__file__).resolve().parent
-    for path in (Path("/data") / default_name, script_dir / default_name,
-                 script_dir.parent / "dataset" / default_name):
+    local_data = (script_dir / default_name, script_dir.parent / "dataset" / default_name)
+    mounted_data = (Path("/data") / default_name,)
+    candidates = local_data + mounted_data if args.profile == modelarts.PROFILE else mounted_data + local_data
+    for path in candidates:
         if path.is_file():
             return path
     raise ValueError("找不到评测集，请通过 --dataset 指定 JSONL 或 ZIP 文件")
@@ -197,7 +205,7 @@ def write_check_report(report, output_dir):
         (output_dir / "env-check.json").write_text(result + "\n", encoding="utf-8")
 
 
-def check_vllm_command(command, output_dir):
+def check_vllm_command(command, output_dir, *, runtime=None):
     checks = {}
     for name, options in (("cli_version", ["--version"]), ("serve_help", ["serve", "--help"])):
         try:
@@ -215,6 +223,7 @@ def check_vllm_command(command, output_dir):
         }
     ready = all(check["status"] == "passed" for check in checks.values())
     write_check_report({
+        **(runtime or {}),
         "vllm_cli": command[-1],
         "vllm_command": command,
         "cli_ready": ready,
@@ -299,9 +308,11 @@ def build_parser():
     parser = argparse.ArgumentParser(
         description="Run fixed-precision Agent baselines and KV routing experiments", allow_abbrev=False
     )
+    parser.add_argument("--profile", choices=(modelarts.PROFILE,),
+                        help="使用 ModelArts 910B4 / Qwen3.5-4B 的运行参数")
     parser.add_argument("--mode", choices=("check", "baseline", "4", "8", "dual", "experiment", "agent-baseline"),
-                        default=os.environ.get("MODE", "dual"))
-    parser.add_argument("--baseline-precisions", type=baseline_precisions, default="bf16,int8",
+                        default=os.environ.get("MODE"))
+    parser.add_argument("--baseline-precisions", type=baseline_precisions,
                         help="Agent 基线逐个运行的 KV 精度，逗号分隔，可加 int4")
     parser.add_argument("--baseline-repeats", type=positive_int, default=1,
                         help="每档 Agent 基线中整个评测集的重复次数")
@@ -321,8 +332,8 @@ def build_parser():
     parser.add_argument("--backend", choices=("auto", "cuda", "ascend"), default="auto")
     parser.add_argument("--tensor-parallel-size", type=positive_int, default=1)
     parser.add_argument("--max-model-len", type=positive_int,
-                        help="上下文上限，JiuwenSwarm 默认 16384，直接推理默认 4096")
-    parser.add_argument("--gpu-memory-utilization", type=float, default=0.85)
+                        help="上下文上限。直接推理默认 4096，JiuwenSwarm 默认 16384，ModelArts Agent 默认 32768")
+    parser.add_argument("--gpu-memory-utilization", type=float)
     parser.add_argument("--evaluator", choices=("direct", "jiuwenswarm"),
                         help="agent-baseline 和 experiment 默认使用 JiuwenSwarm")
     agent_runtime = parser.add_mutually_exclusive_group()
@@ -345,14 +356,39 @@ def build_parser():
 def main():
     parser = build_parser()
     args, assets = parse_task_args(parser)
+    use_modelarts = args.profile == modelarts.PROFILE
+    logical_devices = ""
+    if use_modelarts:
+        modelarts.apply_defaults(args)
+        if args.backend == "ascend":
+            try:
+                logical_devices = modelarts.configure_devices(os.environ)
+                if logical_devices and args.mode != "check":
+                    count = len(modelarts.device_ids(logical_devices))
+                    if args.tensor_parallel_size > count:
+                        parser.error(f"TP={args.tensor_parallel_size} 超过当前可见的 {count} 张逻辑 NPU")
+            except ValueError as error:
+                parser.error(str(error))
+            os.environ.setdefault("VLLM_WORKER_MULTIPROC_METHOD", "spawn")
+            os.environ.setdefault("TRANSFORMERS_VERBOSITY", "error")
+    args.mode = args.mode or "dual"
+    args.baseline_precisions = args.baseline_precisions or ["bf16", "int8"]
+    if args.gpu_memory_utilization is None:
+        args.gpu_memory_utilization = 0.85
+    agent_modes = {"experiment", "agent-baseline"}
+    evaluator = args.evaluator or ("jiuwenswarm" if args.mode in agent_modes else "direct")
     output_dir = args.output_dir or os.environ.get("OUTPUT_DIR") or os.environ.get("OUT")
+    if output_dir is None and use_modelarts:
+        output_dir = modelarts.output_dir(args.mode, evaluator)
     install_source = args.vllm_requirements or args.vllm_wheelhouse
     if install_source and args.vllm_path is not None:
         parser.error("vLLM 安装参数与 --vllm-path 只能选择一种")
-    if args.jiuwenswarm_precision_policy and (
-        args.mode != "baseline" or args.evaluator != "jiuwenswarm"
-    ):
-        parser.error("--jiuwenswarm-precision-policy 需要 --mode baseline --evaluator jiuwenswarm")
+    if args.jiuwenswarm_precision_policy:
+        single_bf16 = args.mode == "baseline" or (
+            args.mode == "agent-baseline" and args.baseline_precisions == ["bf16"]
+        )
+        if evaluator != "jiuwenswarm" or not single_bf16:
+            parser.error("--jiuwenswarm-precision-policy 需要 JiuwenSwarm 单档 BF16 基线")
     if args.mode == "agent-baseline" and args.evaluator == "direct":
         parser.error("--mode agent-baseline 使用 JiuwenSwarm 评测器")
 
@@ -380,14 +416,20 @@ def main():
     if args.mode == "check":
         output_dir = Path(output_dir) if output_dir else None
         if source is not None:
-            return check_vllm_command(command, output_dir)
+            runtime = None
+            if use_modelarts:
+                runtime = {
+                    "profile": args.profile,
+                    "benchmark_python": sys.executable,
+                    "ascend_visible_devices": os.environ.get("ASCEND_VISIBLE_DEVICES"),
+                    "logical_npu_ids": modelarts.device_ids(logical_devices) if logical_devices else None,
+                }
+            return check_vllm_command(command, output_dir, runtime=runtime)
         return check_environment(output_dir)
 
     if backend == "auto":
         backend = "ascend" if importlib.util.find_spec("vllm_ascend") else "cuda"
 
-    agent_modes = {"experiment", "agent-baseline"}
-    evaluator = args.evaluator or ("jiuwenswarm" if args.mode in agent_modes else "direct")
     max_model_len = args.max_model_len or (16384 if evaluator == "jiuwenswarm" else 4096)
     qwen35 = config.get("model_type", "").startswith("qwen3_5")
     tool_parser = args.tool_call_parser or ("qwen3_coder" if qwen35 else "")
@@ -396,6 +438,8 @@ def main():
     agent_bin_dir = args.jiuwenswarm_bin_dir
     if not agent_bin_dir and not args.jiuwenswarm_wheelhouse:
         agent_bin_dir = os.environ.get("MIXKV_AGENT_BIN_DIR")
+        if not agent_bin_dir and use_modelarts:
+            agent_bin_dir = modelarts.agent_bin_dir()
     print(
         f"mode={args.mode} evaluator={evaluator} backend={backend} TP={args.tensor_parallel_size}\n"
         f"vllm_cli={command[-1]}\n"
@@ -411,6 +455,9 @@ def main():
         OUT=output_path,
         OUTPUT_DIR=output_path,
         LOG_DIR=log_path,
+        MIXKV_PROFILE=args.profile or "",
+        MIXKV_PYTHON=sys.executable,
+        MIXKV_LOGICAL_DEVICES=logical_devices,
         MIXKV_BACKEND=backend,
         MIXKV_TP=str(args.tensor_parallel_size),
         MIXKV_MAX_LEN=str(max_model_len),

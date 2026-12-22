@@ -6,6 +6,7 @@ if [[ $# == 0 ]]; then
   set -- vllm
 fi
 vllm_command=("$@")
+worker_python=${MIXKV_PYTHON:-python3}
 export HF_HUB_OFFLINE=1 VLLM_API_KEY=local
 # 本地 vLLM 请求绕过平台 HTTP 代理。
 export no_proxy="127.0.0.1,localhost,${no_proxy:-${NO_PROXY:-}}"
@@ -32,7 +33,7 @@ fi
 
 if [[ "$MIXKV_BACKEND" == ascend ]]; then
   device_var=ASCEND_RT_VISIBLE_DEVICES
-  visible_devices=${ASCEND_RT_VISIBLE_DEVICES:-}
+  visible_devices=${ASCEND_RT_VISIBLE_DEVICES:-${MIXKV_LOGICAL_DEVICES:-}}
 else
   device_var=CUDA_VISIBLE_DEVICES
   visible_devices=${CUDA_VISIBLE_DEVICES:-0,1}
@@ -44,8 +45,9 @@ stage_results=()
 evaluate_pid=
 setup_pid=
 agent_dir=
+serve_help=
 # vLLM 和安装器各有进程组，清理时可以一并终止其工作进程。
-new_session=(python3 -c 'import os, sys; os.setsid(); os.execvp(sys.argv[1], sys.argv[1:])')
+new_session=("$worker_python" -c 'import os, sys; os.setsid(); os.execvp(sys.argv[1], sys.argv[1:])')
 
 stop_group() {
   local pid=$1 i
@@ -87,7 +89,7 @@ prepare_agent() {
   export MIXKV_AGENT_DIR
   export JIUWENSWARM_HOME="$MIXKV_AGENT_DIR" JIUWENSWARM_DATA_DIR="$MIXKV_AGENT_DIR/.jiuwenswarm"
   export JIUWENSWARM_CONFIG_DIR="$JIUWENSWARM_DATA_DIR/config"
-  "${new_session[@]}" python3 "$algorithm_dir/agent.py" "$MIXKV_AGENT_DIR" \
+  "${new_session[@]}" "$worker_python" "$algorithm_dir/agent.py" "$MIXKV_AGENT_DIR" \
     "${MIXKV_AGENT_BIN_DIR:-}" "${MIXKV_AGENT_WHEELHOUSE:-}" \
     >"$agent_dir/cli" 2>"$init_log" &
   setup_pid=$!
@@ -102,9 +104,39 @@ prepare_agent() {
   return 1
 }
 
+serve_supports() {
+  [[ "${MIXKV_PROFILE:-}" == modelarts ]] || return 0
+  grep -Eq -- "(^|[^[:alnum:]_-])$1([^[:alnum:]_-]|$)" "$serve_help"
+}
+
+read_serve_help() {
+  [[ "${MIXKV_PROFILE:-}" == modelarts && -z "$serve_help" ]] || return 0
+  serve_help="$LOG_DIR/vllm-serve-help.log"
+  if ! "$worker_python" -c '
+import subprocess
+import sys
+
+for flag in ("--help=all", "--help"):
+    try:
+        result = subprocess.run([*sys.argv[1:], "serve", flag], timeout=90,
+                                stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        print(error, flush=True)
+        continue
+    sys.stdout.buffer.write(result.stdout)
+    if result.returncode == 0:
+        break
+else:
+    raise SystemExit(1)
+' "${vllm_command[@]}" >"$serve_help" 2>&1; then
+    printf '无法探测 vLLM 可选启动参数，查看 %s\n' "$serve_help" >&2
+  fi
+}
+
 start_pool() {
   local bits=$1 group=${2:-} port model
-  port=$(python3 -c 'import socket
+  read_serve_help
+  port=$("$worker_python" -c 'import socket
 with socket.socket() as sock:
     sock.bind(("127.0.0.1", 0))
     print(sock.getsockname()[1])') || return 1
@@ -117,11 +149,19 @@ with socket.socket() as sock:
     serve_args+=(--attention-backend TRITON_ATTN)
   fi
   if [[ "${MIXKV_DISABLE_THINKING:-0}" == 1 ]]; then
-    serve_args+=(--language-model-only)
+    if serve_supports --language-model-only; then
+      serve_args+=(--language-model-only)
+    else
+      echo '当前 vLLM CLI 未列出 --language-model-only，本次按模型默认配置启动。' >&2
+    fi
   fi
   if [[ "$MIXKV_EVALUATOR" == jiuwenswarm && -n "${MIXKV_TOOL_CALL_PARSER:-}" ]]; then
-    serve_args+=(--enable-auto-tool-choice --tool-call-parser "$MIXKV_TOOL_CALL_PARSER")
-    if [[ "${MIXKV_DISABLE_THINKING:-0}" == 1 ]]; then
+    if serve_supports --enable-auto-tool-choice && serve_supports --tool-call-parser; then
+      serve_args+=(--enable-auto-tool-choice --tool-call-parser "$MIXKV_TOOL_CALL_PARSER")
+    else
+      echo '当前 vLLM CLI 未列出自动工具调用参数，工具题结果可能无法通过。' >&2
+    fi
+    if [[ "${MIXKV_DISABLE_THINKING:-0}" == 1 ]] && serve_supports --reasoning-parser; then
       serve_args+=(--reasoning-parser qwen3)
     fi
   fi
@@ -139,7 +179,7 @@ with socket.socket() as sock:
   local deadline=$((SECONDS + MIXKV_STARTUP_TIMEOUT))
   while ((SECONDS < deadline)); do
     kill -0 "$pid" 2>/dev/null || break
-    if model=$(python3 "$algorithm_dir/evaluate.py" --discover-model "$api_base" 2>/dev/null) && \
+    if model=$("$worker_python" "$algorithm_dir/evaluate.py" --discover-model "$api_base" 2>/dev/null) && \
         kill -0 "$pid" 2>/dev/null; then
       export "MIXKV_API_BASE_$bits=$api_base" "MIXKV_MODEL_$bits=$model"
       printf 'KV%s 已就绪，模型=%s，API=%s\n' "$bits" "$model" "$api_base"
@@ -186,7 +226,7 @@ run_worker() {
   local status=0
   local script=$1
   shift
-  python3 "$algorithm_dir/$script" "$DATA" "$@" &
+  "$worker_python" "$algorithm_dir/$script" "$DATA" "$@" &
   evaluate_pid=$!
   wait "$evaluate_pid" || status=$?
   evaluate_pid=

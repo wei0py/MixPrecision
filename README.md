@@ -1,6 +1,32 @@
-# 方案一在 WiseMLOps 上联调
+# MixPrecision 推理评测
 
-## 先跑 JiuwenSwarm 单精度基线
+## ModelArts 开发机
+
+在已有 CANN 9.1.0 和 Feilian 环境的开发容器内运行。入口使用 `verl910` 或当前激活的 `verl-cann91-py312` 的 Python 3.12，Feilian 从 `/home/ma-user/anaconda3/envs/feilian910` 启动，JiuwenSwarm 使用 `/home/ma-user/work/compile_vllm/jiuwenswarm-venv/bin`。默认模型是 Qwen3.5-4B，TP=1，显存利用率 0.5。
+
+```bash
+bash algorithm/run-modelarts.sh --mode check
+bash algorithm/run-modelarts.sh --mode baseline --evaluator direct
+bash algorithm/run-modelarts.sh
+```
+
+第一条检查 Feilian CLI 和逻辑卡列表，第二条使用 4096 上下文运行 12 条直推样本。第三条运行 24 条 JiuwenSwarm BF16 基线，结果写到 `mixkv/out-feilian-jiuwen/agent-baseline.*/report.md`。Agent 模式默认 32768 上下文，因为本地捕获的真实 Agent 短题请求含约 23K tokens 的系统提示、工具定义和消息。可用 `--max-model-len` 显式覆盖。需要验证精度占位接线时，在第三条命令后加 `--jiuwenswarm-precision-policy placeholder`。
+
+保留平台的 `ASCEND_VISIBLE_DEVICES`，逻辑设备数按实际分配推导。脚本会处理误复制到 `ASCEND_RT_VISIBLE_DEVICES` 的物理列表。分配到更多卡时，可显式设置 `--tensor-parallel-size`。默认只跑 BF16，后续可用 `--baseline-precisions bf16,int8` 做逐档兼容性探测。直推新结果写入 `mixkv/out-feilian-direct`，历史的 `mixkv/out-feilian` 可独立查看。
+
+使用解压后的算法包时，直接运行其中的 `bash run-modelarts.sh`。可通过 `MIXKV_MODELARTS_PYTHON` 指定入口 Python，通过 `MIXKV_CANN_ENV` 指定 CANN 9.1.0 环境脚本，也可用 `--vllm-path`、`--model-dir` 和 `--jiuwenswarm-bin-dir` 覆盖路径。
+
+JiuwenSwarm 尚未安装时，可在 ModelArts 容器内用 `verl910` 的 Python 创建独立 venv。以下示例假定 overlay wheel 已下载到开发机的 `jiuwenswarm-wheels/`。[Wheel 所在 Release](https://github.com/wei0py/MixPrecision/releases/tag/untagged-cfdbac99fcb675fc6723)
+
+```bash
+cd /home/ma-user/work/compile_vllm
+/home/ma-user/anaconda3/envs/verl910/bin/python -m venv jiuwenswarm-venv
+jiuwenswarm-venv/bin/python -m pip install 'workswarm==0.2.10'
+jiuwenswarm-venv/bin/python -m pip install --no-deps \
+  'jiuwenswarm-wheels/workswarm-0.2.10+mixprecision.1-py3-none-any.whl'
+```
+
+## WiseMLOps 单精度基线
 
 上传本分支的 `algorithm.zip`，入口选 `main.py`。作业包内置 24 条基线样本，覆盖告警分类、上下文检索、多步计算和文件工具调用。需要单独注册数据资产时可用 `dataset.zip`。选择预装了 JiuwenSwarm 的 Feilian 镜像，并挂载模型资产。下面示例用 TP=4 和镜像内的 Feilian 启动器，按实际资源和路径调整。[算法包](algorithm.zip) · [评测数据包](dataset.zip)
 

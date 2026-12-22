@@ -2,6 +2,7 @@
 
 import http.client
 import json
+import os
 import time
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -112,6 +113,10 @@ class TraceHandler(BaseHTTPRequestHandler):
 
         trace.observe_tools(payload.get("messages") or [])
         payload["temperature"] = 0
+        if self.server.disable_thinking:
+            payload["chat_template_kwargs"] = {
+                **(payload.get("chat_template_kwargs") or {}), "enable_thinking": False,
+            }
         if payload.get("stream"):
             payload["stream_options"] = {
                 **(payload.get("stream_options") or {}), "include_usage": True,
@@ -147,7 +152,9 @@ class TraceHandler(BaseHTTPRequestHandler):
 
             if response.status >= 400:
                 completion.finish("http_error")
-                self.wfile.write(response.read())
+                data = response.read()
+                completion.record["error_detail"] = data[:2048].decode("utf-8", errors="replace")
+                self.wfile.write(data)
             elif content_type.startswith("text/event-stream"):
                 self.stream_response(response, completion)
             else:
@@ -186,6 +193,9 @@ class TraceProxy:
         self.server = ThreadingHTTPServer(("127.0.0.1", 0), TraceHandler)
         self.server.target = target
         self.server.upstream_timeout = timeout
+        self.server.disable_thinking = (
+            os.environ.get("MIXKV_PROFILE") == "modelarts" and os.environ.get("MIXKV_DISABLE_THINKING") == "1"
+        )
         self.server.traces = {}
         self.thread = Thread(target=self.server.serve_forever, daemon=True)
 
