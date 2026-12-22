@@ -317,6 +317,8 @@ def build_parser():
                                help="包含已安装的 jiuwenswarm-init 和 jiuwenswarm-process 的目录")
     agent_runtime.add_argument("--jiuwenswarm-wheelhouse", type=Path,
                                help="离线安装 WorkSwarm 及其依赖的 wheels 目录或含 wheels/ 的 ZIP")
+    parser.add_argument("--jiuwenswarm-precision-policy", choices=("placeholder",),
+                        help="BF16 Agent 基线发送 Feilian 的任务级 KV 精度提示")
     parser.add_argument("--agent-timeout", type=positive_int, default=180,
                         help="每个 JiuwenSwarm 任务的超时秒数")
     parser.add_argument("--startup-timeout", type=positive_int, default=900,
@@ -334,6 +336,10 @@ def main():
     install_source = args.vllm_requirements or args.vllm_wheelhouse
     if install_source and args.vllm_path is not None:
         parser.error("vLLM 安装参数与 --vllm-path 只能选择一种")
+    if args.jiuwenswarm_precision_policy and (
+        args.mode != "baseline" or args.evaluator != "jiuwenswarm"
+    ):
+        parser.error("--jiuwenswarm-precision-policy 需要 --mode baseline --evaluator jiuwenswarm")
 
     if args.mode != "check":
         if not 0 < args.gpu_memory_utilization <= 1:
@@ -370,6 +376,9 @@ def main():
     tool_parser = args.tool_call_parser or ("qwen3_coder" if qwen35 else "")
     output_path = str(Path(output_dir or "/output").resolve())
     log_path = str(Path(args.log_dir or os.environ.get("LOG_DIR") or output_path).resolve())
+    agent_bin_dir = args.jiuwenswarm_bin_dir
+    if not agent_bin_dir and not args.jiuwenswarm_wheelhouse:
+        agent_bin_dir = os.environ.get("MIXKV_AGENT_BIN_DIR")
     print(
         f"mode={args.mode} evaluator={evaluator} backend={backend} TP={args.tensor_parallel_size}\n"
         f"vllm_cli={command[-1]}\n"
@@ -394,8 +403,9 @@ def main():
         MIXKV_EVALUATOR=evaluator,
         MIXKV_AGENT_TIMEOUT=str(args.agent_timeout),
         MIXKV_STARTUP_TIMEOUT=str(args.startup_timeout),
-        MIXKV_AGENT_BIN_DIR=str(args.jiuwenswarm_bin_dir.resolve()) if args.jiuwenswarm_bin_dir else "",
+        MIXKV_AGENT_BIN_DIR=str(Path(agent_bin_dir).resolve()) if agent_bin_dir else "",
         MIXKV_AGENT_WHEELHOUSE=str(args.jiuwenswarm_wheelhouse.resolve()) if args.jiuwenswarm_wheelhouse else "",
+        MIXKV_AGENT_PRECISION_POLICY=args.jiuwenswarm_precision_policy or "",
     )
     run_script = str(Path(__file__).resolve().with_name("run.sh"))
     os.execve("/bin/bash", ["bash", run_script, *command], env)

@@ -136,6 +136,30 @@ tar -czf qwen.tar.gz qwen
 
 ## JiuwenSwarm 评测
 
+### 在 Feilian 镜像中预装精度占位版本
+
+从同一 [GitHub Release](https://github.com/wei0py/MixPrecision/releases/tag/untagged-cfdbac99fcb675fc6723) 下载既有的 `dataset-jiuwenswarm-aarch64-py312.zip` 和新附件 `workswarm-0.2.10+mixprecision.1-py3-none-any.whl`。基础镜像使用 Linux aarch64、Python 3.12、glibc ≥ 2.35，并提供 `python3.12 -m venv`。
+
+```bash
+unzip dataset-jiuwenswarm-aarch64-py312.zip 'wheels/*' -d jiuwenswarm-offline
+cp 'workswarm-0.2.10+mixprecision.1-py3-none-any.whl' jiuwenswarm-offline/wheels/
+docker build --platform linux/arm64 -f algorithm/Dockerfile.jiuwenswarm \
+  --build-arg BASE_IMAGE="$FEILIAN_IMAGE" -t feilian-jiuwenswarm:mixprecision.1 \
+  jiuwenswarm-offline/wheels
+```
+
+`FEILIAN_IMAGE` 填实际的 Feilian 基础镜像地址。构建将 JiuwenSwarm 离线装入 `/opt/jiuwenswarm`，WiseMLOps 作业会自动使用这个环境。已有镜像构建流程也可直接在独立 venv 中通过 `pip install --no-index --find-links /path/to/wheels /path/to/wheels/workswarm-0.2.10+mixprecision.1-py3-none-any.whl` 安装。
+
+在 WiseMLOps 上传本分支的 `algorithm.zip` 后，给预装镜像的 BF16 联调任务添加以下参数。示例假定 Feilian 启动器位于 `/opt/bin/feilian-vllm`，按实际部署补充模型、数据路径和 TP。
+
+```text
+--mode baseline --backend ascend --evaluator jiuwenswarm --vllm-path /opt/bin/feilian-vllm --jiuwenswarm-precision-policy placeholder
+```
+
+`placeholder` 在每个任务的首次模型调用前按任务文本字符数粗分难度，各档均请求 BF16。Agent Core 在发给 `/v1/chat/completions` 的顶层 `agent_hint` 中携带 `task_id`、`session_id`、`difficulty`、`policy_id` 和 `requested_kv_precision`，同一任务的工具续轮复用该提示。Feilian 在服务端按实例配置执行 BF16 基线。请求级 KV dtype 调度和实机观测要由引擎接入。后续算法替换 fork 中的 `classify_precision()` 即可。[JiuwenSwarm 源码分支](https://github.com/wei0py/jiuwenswarm/tree/codex/vllm-kv-precision)
+
+### 作业内运行
+
 `--mode experiment` 默认使用 `jiuwenswarm-process` 执行每条样本。其他推理模式可加 `--evaluator jiuwenswarm`，例如先用一个 BF16 实例联调。只测模型接口时可以加 `--evaluator direct`。Agent 模式默认上下文上限为 16384，可按工具提示词长度和设备内存调整 `--max-model-len`。Qwen3.5 默认启用 `qwen3_coder` 工具调用解析器，其他模型可传 `--tool-call-parser`。
 
 作业优先使用 `PATH` 中的 `jiuwenswarm-init` 和 `jiuwenswarm-process`，也支持 `--jiuwenswarm-bin-dir /mount/agent/bin`。镜像缺少这两个命令时，作业用 Python 3.11–3.13 在临时环境安装 `workswarm==0.2.10`。离线作业可传 `--jiuwenswarm-wheelhouse /mount/agent/wheels`，该目录需有适配任务平台的 WorkSwarm 及完整依赖。

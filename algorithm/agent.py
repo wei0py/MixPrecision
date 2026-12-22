@@ -13,6 +13,7 @@ from zipfile import BadZipFile, ZipFile
 
 
 PACKAGE = "workswarm==0.2.10"
+PRECISION_PACKAGE = "workswarm==0.2.10+mixprecision.1"
 CLI_NAMES = ("jiuwenswarm-init", "jiuwenswarm-process")
 
 
@@ -48,6 +49,11 @@ def install_workswarm(work_dir, wheelhouse):
     if not (3, 11) <= sys.version_info[:2] < (3, 14):
         raise ValueError("安装 WorkSwarm 需要 Python 3.11–3.13，或传入 --jiuwenswarm-bin-dir")
     options = []
+    package = PACKAGE
+    if os.environ.get("MIXKV_AGENT_PRECISION_POLICY"):
+        if not wheelhouse:
+            raise ValueError("精度占位策略需要预装的 MixPrecision WorkSwarm 或包含修改版 wheel 的离线目录")
+        package = PRECISION_PACKAGE
     if wheelhouse:
         source = prepare_wheelhouse(Path(wheelhouse), work_dir)
         options = ["--no-index", "--find-links", str(source)]
@@ -57,7 +63,7 @@ def install_workswarm(work_dir, wheelhouse):
                    check=True, timeout=180, stdout=sys.stderr)
     bin_dir = environment / "bin"
     pip = [str(bin_dir / "python"), "-m", "pip", "--disable-pip-version-check", "--no-input"]
-    subprocess.run([*pip, "install", *options, PACKAGE], check=True, timeout=900, stdout=sys.stderr)
+    subprocess.run([*pip, "install", *options, package], check=True, timeout=900, stdout=sys.stderr)
     return bin_dir
 
 
@@ -126,6 +132,7 @@ class Agent:
         self.work_dir.mkdir(exist_ok=True)
         self.log_path = log_path
         self.output_format = "json"
+        self.precision_policy = os.environ.get("MIXKV_AGENT_PRECISION_POLICY")
 
     def diagnostics(self, pid):
         directory = Path(self.env["JIUWENSWARM_DATA_DIR"]) / "infra/logs/process_cli"
@@ -162,6 +169,8 @@ class Agent:
         flags = [self.cli, "--model", model, "--api-base", api_base,
                  "--api-key-env", "VLLM_API_KEY", "--model-provider", "OpenAI",
                  "--timeout", str(self.timeout)]
+        if self.precision_policy:
+            flags.extend(("--kv-precision-policy", self.precision_policy))
         prompt = item["prompt"]
         with self.log_path.open("a", encoding="utf-8") as log:
             print(f"sample={item['id']} api_base={api_base} model={model}", file=log, flush=True)

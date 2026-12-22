@@ -149,6 +149,9 @@ def write_report(out, data, mode, policies, probes, stages=None):
         "policies": policies,
         "probes": probes,
     }
+    precision_policy = os.environ.get("MIXKV_AGENT_PRECISION_POLICY")
+    if precision_policy:
+        report["jiuwenswarm_precision_policy"] = precision_policy
     if stages is not None:
         report["stages"] = stages
         report["status"] = (

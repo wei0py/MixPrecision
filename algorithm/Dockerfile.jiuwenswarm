@@ -1,0 +1,13 @@
+# syntax=docker/dockerfile:1
+ARG BASE_IMAGE
+FROM ${BASE_IMAGE}
+
+RUN --mount=type=bind,target=/wheelhouse,readonly \
+    python3.12 -m venv /opt/jiuwenswarm && \
+    /opt/jiuwenswarm/bin/python -m pip install --no-index --find-links=/wheelhouse \
+        /wheelhouse/workswarm-0.2.10+mixprecision.1-py3-none-any.whl && \
+    /opt/jiuwenswarm/bin/python -m pip check && \
+    test -x /opt/jiuwenswarm/bin/jiuwenswarm-init && \
+    /opt/jiuwenswarm/bin/jiuwenswarm-process --help | grep -F -- --kv-precision-policy
+
+ENV MIXKV_AGENT_BIN_DIR=/opt/jiuwenswarm/bin
