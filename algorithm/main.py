@@ -439,6 +439,8 @@ def build_parser():
     parser.add_argument("--tool-call-parser", help="Agent 使用的 vLLM 工具调用解析器")
     parser.add_argument("--output-dir", type=Path)
     parser.add_argument("--log-dir", type=Path)
+    parser.add_argument("--output-to-logs", action="store_true",
+                        help="将全部评测结果写入日志目录，未指定日志目录时使用 ./logs")
     return parser
 
 
@@ -476,8 +478,12 @@ def main():
         args.gpu_memory_utilization = 0.85
     agent_modes = {"experiment", "agent-baseline"}
     evaluator = args.evaluator or ("jiuwenswarm" if args.mode in agent_modes else "direct")
+    log_dir = args.log_dir or os.environ.get("LOG_DIR")
     output_dir = args.output_dir or os.environ.get("OUTPUT_DIR") or os.environ.get("OUT")
-    if output_dir is None and use_modelarts:
+    if args.output_to_logs:
+        log_dir = log_dir or Path("logs")
+        output_dir = log_dir
+    elif output_dir is None and use_modelarts:
         output_dir = modelarts.output_dir(args.mode, evaluator)
     install_source = args.vllm_requirements or args.vllm_wheelhouse
     if args.runtime_source == "image" and (install_source or args.vllm_asset_arg):
@@ -539,7 +545,7 @@ def main():
     qwen35 = config.get("model_type", "").startswith("qwen3_5")
     tool_parser = args.tool_call_parser or ("qwen3_coder" if qwen35 else "")
     output_path = str(Path(output_dir or "/output").resolve())
-    log_path = str(Path(args.log_dir or os.environ.get("LOG_DIR") or output_path).resolve())
+    log_path = str(Path(log_dir or output_path).resolve())
     agent_bin_dir = args.jiuwenswarm_bin_dir
     if not agent_bin_dir and not args.jiuwenswarm_wheelhouse:
         agent_bin_dir = os.environ.get("MIXKV_AGENT_BIN_DIR")

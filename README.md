@@ -43,6 +43,8 @@ mode=agent_baseline backend=ascend tensor_parallel_size=4 baseline_precisions=bf
 
 WiseMLOps 会为挂载的数据资产自动注入参数，例如 `--data_dr=/opt/huawei/dataset/data_dr`。使用内置评测集时，保留平台自动生成的挂载参数即可，入口会跳过未选用的资产。需要用 `data_dr` 作为评测集时，追加 `dataset_asset_arg=data_dr`。挂载目录中可放 `agent-baseline.jsonl`，也可用 `dataset=容器内实际文件路径` 直接指定 JSONL 或 ZIP。
 
+MTP 的启动命令填 `bash run-mtp.sh`。该入口直接把评测报告、逐题结果、探测产物和服务日志写进平台的 `LOG_DIR`。Agent 基线的报告位于 `LOG_DIR/agent-baseline.*/report.md`。可用 `log_dir` 指定日志目录。平台和 Argument 都未指定日志目录时，入口使用当前目录下的 `logs/`。
+
 需要按批次对比三档 KV 精度时，可以使用下面的参数。
 
 ```text

@@ -84,6 +84,26 @@ class ProductionArgumentTest(unittest.TestCase):
             self.assertEqual(env["MIXKV_BASELINE_PRECISIONS"], "bf16")
             self.assertEqual(env["MIXKV_MODEL_DTYPE"], "bfloat16")
 
+    def test_mtp_uses_the_platform_log_directory_for_all_results(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            model = root / "model"
+            model.mkdir()
+            (model / "config.json").write_text('{"model_type": "qwen3_5_moe"}', encoding="utf-8")
+            log = root / "platform logs"
+            output = root / "temporary output"
+            argv = [
+                "main.py", "--output-to-logs", "mode=agent_baseline", "backend=ascend",
+                "baseline_precisions=bf16", f"model_dir={model}", f"output_dir={output}", f"--LOG_DIR={log}",
+            ]
+            with patch.object(sys, "argv", argv), patch.dict(os.environ, {"OUTPUT_DIR": str(output)}, clear=True), \
+                    patch("main.os.execve") as launch:
+                main()
+
+            launch.assert_called_once()
+            env = launch.call_args.args[2]
+            self.assertEqual([env[key] for key in ("OUT", "OUTPUT_DIR", "LOG_DIR")], [str(log)] * 3)
+
     def test_parallel_tp4_uses_eight_platform_cards(self):
         args, _ = parse_task_args(build_parser(), [
             "tensor_parallel_size=4", "baseline_parallelism=2", "baseline_precisions=fp16,int8,int4",
