@@ -11,4 +11,4 @@ export VLLM_WORKER_MULTIPROC_METHOD=spawn
 echo "LD_LIBRARY_PATH=$LD_LIBRARY_PATH" >&2
 ldd /home/ma-user/anaconda3/envs/feilian910/lib/python3.12/site-packages/torch_npu/lib/libop_plugin_atb.so | grep atb >&2
 set -u
-exec /home/ma-user/anaconda3/envs/verl910/bin/python -u main.py "$@"
+exec /home/ma-user/anaconda3/envs/verl910/bin/python -u main.py --output-to-logs "$@"
