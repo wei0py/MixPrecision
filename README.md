@@ -33,7 +33,17 @@ jiuwenswarm-venv/bin/python -m pip install --no-deps \
 
 上传本分支的 `algorithm.zip`，入口选 `main.py`，分配同一容器内的 8 张 NPU，并选择预装 Feilian 和 JiuwenSwarm 的生产镜像。示例使用 `omni_rl_data_zck` 中的 Qwen3.5-35B-A3B 和包内的 24 条评测样本。[算法包](algorithm.zip)
 
-在生产作业的 **Argument** 字段粘贴这一行。字段名和模式值都用下划线，参数可写成 `name=value`，也接受 `--name_with_underscores value`。
+在生产作业的 **Argument** 字段填写下面的参数运行单档 BF16 基线。字段名和模式值都用下划线，参数可写成 `name=value`，也接受 `--name_with_underscores value`。
+
+```text
+mode=agent_baseline backend=ascend tensor_parallel_size=4 baseline_precisions=bf16 model_dtype=bfloat16 max_model_len=32768 startup_timeout=1800 jiuwenswarm_bin_dir=/opt/jiuwenswarm/bin runtime_source=image model_subpath=/downloaded_models/Qwen3.5-35B-A3B
+```
+
+`model_subpath` 按所选模型资产根目录解析，允许保留开头的 `/`。按资产内实际目录填写。已知容器内的完整路径时也可用 `model_dir`，它优先于 `model_subpath`。`runtime_source=image` 使用镜像预装的 vLLM，镜像内的 Feilian 入口可通过 `vllm_path` 指定。
+
+WiseMLOps 会为挂载的数据资产自动注入参数，例如 `--data_dr=/opt/huawei/dataset/data_dr`。使用内置评测集时，保留平台自动生成的挂载参数即可，入口会跳过未选用的资产。需要用 `data_dr` 作为评测集时，追加 `dataset_asset_arg=data_dr`。挂载目录中可放 `agent-baseline.jsonl`，也可用 `dataset=容器内实际文件路径` 直接指定 JSONL 或 ZIP。
+
+需要按批次对比三档 KV 精度时，可以使用下面的参数。
 
 ```text
 mode=agent_baseline backend=ascend tensor_parallel_size=4 baseline_parallelism=2 baseline_precisions=fp16,int8,int4 model_dtype=float16 max_model_len=32768 startup_timeout=1800 jiuwenswarm_bin_dir=/opt/jiuwenswarm/bin

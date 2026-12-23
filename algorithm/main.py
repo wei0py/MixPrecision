@@ -19,6 +19,7 @@ import modelarts
 
 TARGET_DTYPES = {"int4_per_token_head", "int8_per_token_head"}
 QWEN_MODEL = "Qwen3.5-35B-A3B"
+PLATFORM_DATASET_ROOT = Path("/opt/huawei/dataset")
 PLATFORM_ARGUMENT = re.compile(
     r"(?:--)?(ASCEND_PROCESS_LOG|OUTPUT_DIR|LOG_DIR|sys[-_][a-zA-Z0-9_-]+)(?:=(.*))?",
     re.DOTALL,
@@ -48,40 +49,70 @@ def normalize_task_args(parser, argv):
     return normalized
 
 
+def is_platform_asset(name, value):
+    if not value or not re.fullmatch(r"[a-zA-Z0-9_][a-zA-Z0-9_-]*", name):
+        return False
+    try:
+        relative = Path(value).relative_to(PLATFORM_DATASET_ROOT)
+    except ValueError:
+        return False
+    return (
+        bool(relative.parts) and ".." not in relative.parts
+        and relative.parts[0] in {name, f"{name}.zip"}
+    )
+
+
+def is_argument_boundary(token, following, asset_names):
+    if PLATFORM_ARGUMENT.fullmatch(token):
+        return True
+    if token.startswith("-"):
+        return not re.fullmatch(r"-\d+", token)
+    name, equals, value = token.partition("=")
+    return (
+        name in asset_names or is_platform_asset(name, value if equals else following)
+        or (not equals and is_platform_asset(name, os.environ.get(name)))
+    )
+
+
 def parse_task_args(parser, argv=None):
     # WiseMLOps 的资产路径既可能以命令行字段注入，也可能来自环境变量。
     args, extra = parser.parse_known_args(normalize_task_args(parser, sys.argv[1:] if argv is None else argv))
-    asset_names = {args.model_asset_arg, args.dataset_asset_arg, args.vllm_asset_arg}
+    asset_names = {args.model_asset_arg, args.dataset_asset_arg, args.vllm_asset_arg} - {None}
     assets = {}
+    ignored_assets = set()
     unknown = []
     platform_env = {}
     index = 0
     while index < len(extra):
         token = extra[index]
         index += 1
-        asset_name, equals, asset_value = token.removeprefix("--").partition("=")
+        name, equals, inline_value = token.removeprefix("--").partition("=")
         match = PLATFORM_ARGUMENT.fullmatch(token)
-        if match is None and asset_name not in asset_names:
-            unknown.append(token)
-            continue
-
-        name, value = match.groups() if match else (asset_name, asset_value if equals else None)
+        name, value = match.groups() if match else (name, inline_value if equals else None)
+        next_index = index
         if value is None and index < len(extra):
             candidate = extra[index]
-            next_name = candidate.removeprefix("--").split("=", 1)[0]
-            if next_name not in asset_names and not PLATFORM_ARGUMENT.fullmatch(candidate) and (
-                not candidate.startswith("-") or re.fullmatch(r"-\d+", candidate)
-            ):
+            following = extra[index + 1] if index + 1 < len(extra) else None
+            if not is_argument_boundary(candidate, following, asset_names):
                 value = candidate
-                index += 1
+                next_index += 1
+        mount = value or os.environ.get(name)
+        if not match and name not in asset_names and not is_platform_asset(name, mount):
+            unknown.append(token)
+            continue
+        index = next_index
         if name in {"ASCEND_PROCESS_LOG", "OUTPUT_DIR", "LOG_DIR"} and value is not None:
             platform_env[name] = value
         elif name in asset_names:
-            assets[name] = value or os.environ.get(name)
+            assets[name] = mount
+        elif not match:
+            ignored_assets.add(name)
 
     if unknown:
         parser.error(f"unrecognized arguments: {' '.join(unknown)}")
     os.environ.update(platform_env)
+    if ignored_assets:
+        print(f"未使用的数据资产参数 {', '.join(sorted(ignored_assets))}", flush=True)
     return args, assets
 
 
@@ -89,6 +120,16 @@ def model_path(args, assets):
     if args.model_dir:
         return args.model_dir
     mount = assets.get(args.model_asset_arg) or os.environ.get(args.model_asset_arg)
+    if args.model_subpath is not None:
+        if not mount:
+            raise ValueError(f"model_subpath 需要模型资产挂载路径：{args.model_asset_arg}")
+        subpath = Path(args.model_subpath.lstrip("/"))
+        if ".." in subpath.parts:
+            raise ValueError("model_subpath 必须位于模型资产内，不能包含 ..")
+        model = Path(mount) / subpath
+        if not (model / "config.json").is_file():
+            raise ValueError(f"模型目录中找不到 config.json：{model}")
+        return model
     use_modelarts = args.profile == modelarts.PROFILE
     model_name = modelarts.MODEL_NAME if use_modelarts else QWEN_MODEL
     if mount:
@@ -365,7 +406,10 @@ def build_parser():
     parser.add_argument("--dataset", type=Path)
     parser.add_argument("--model-asset-arg", default="omni_rl_data_zck",
                         help="WiseMLOps 注入的模型资产参数名")
+    parser.add_argument("--model-subpath", help="相对于模型资产根目录的模型路径，允许前导 /")
     parser.add_argument("--dataset-asset-arg", help="WiseMLOps 注入的评测资产参数名")
+    parser.add_argument("--runtime-source", choices=("image",),
+                        help="使用镜像预装的 vLLM，可用 --vllm-path 指定镜像内入口")
     parser.add_argument("--vllm-path", type=Path,
                         help="vLLM 可执行文件或已安装 vLLM 的 Python 环境目录")
     parser.add_argument("--vllm-asset-arg", help="WiseMLOps 注入的 vLLM 运行环境资产参数名")
@@ -436,6 +480,8 @@ def main():
     if output_dir is None and use_modelarts:
         output_dir = modelarts.output_dir(args.mode, evaluator)
     install_source = args.vllm_requirements or args.vllm_wheelhouse
+    if args.runtime_source == "image" and (install_source or args.vllm_asset_arg):
+        parser.error("runtime_source=image 时请省略 vLLM 安装和运行环境资产参数")
     if install_source and args.vllm_path is not None:
         parser.error("vLLM 安装参数与 --vllm-path 只能选择一种")
     if args.jiuwenswarm_precision_policy:
