@@ -1,0 +1,1481 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Harness 任务难度与按需降精度 · 通俗解读版</title>
+<style>
+  :root {
+    color-scheme: light;
+    --paper: #f3eee4;
+    --sand: #faf7f1;
+    --ink: #1c1915;
+    --ink-soft: #4a433a;
+    --line: #cfc6b6;
+    --line-soft: #e3dbcc;
+    --cinnabar: #b8431f;
+    --cinnabar-soft: #f8e8e0;
+    --pine: #1d3c36;
+    --pine-2: #2f5c52;
+    --pine-soft: #e0ece8;
+    --gold: #7a6420;
+    --gold-soft: #f1ead2;
+    --shadow: 0 18px 40px rgba(28, 25, 21, 0.08);
+    --serif: "Noto Serif SC", "Songti SC", "STSong", "SimSun", Georgia, serif;
+    --sans: "Noto Sans SC", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+    --mono: "IBM Plex Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+    --radius: 10px;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    color: var(--ink);
+    background:
+      radial-gradient(1200px 500px at 100% -10%, rgba(184, 67, 31, 0.08), transparent 55%),
+      linear-gradient(180deg, #f7f3eb 0%, var(--paper) 220px);
+    font-family: var(--sans);
+    font-size: 16.5px;
+    line-height: 1.78;
+    -webkit-font-smoothing: antialiased;
+  }
+  a { color: var(--cinnabar); text-underline-offset: 3px; }
+  a:hover { text-decoration-thickness: 2px; }
+  :focus-visible { outline: 2px solid var(--cinnabar); outline-offset: .2rem; border-radius: 3px; }
+  strong { color: var(--ink); }
+  .wrap {
+    width: min(1180px, calc(100% - 32px));
+    margin: 0 auto;
+    display: grid;
+    grid-template-columns: 210px minmax(0, 1fr);
+    gap: 48px;
+    padding: 36px 0 80px;
+  }
+
+  /* ---------- Header ---------- */
+  header.mast {
+    grid-column: 1 / -1;
+    padding: 12px 0 8px;
+    border-bottom: 1px solid var(--ink);
+  }
+  .kicker {
+    font-family: var(--serif);
+    font-style: italic;
+    letter-spacing: 0.06em;
+    color: var(--cinnabar);
+    margin: 0 0 10px;
+    font-size: 14px;
+  }
+  header.mast h1 {
+    font-family: var(--serif);
+    font-weight: 700;
+    font-size: clamp(32px, 4.4vw, 52px);
+    line-height: 1.18;
+    letter-spacing: -0.03em;
+    margin: 0 0 16px;
+    overflow-wrap: anywhere;
+  }
+  .lede {
+    max-width: 78ch;
+    font-size: 18px;
+    color: var(--ink-soft);
+    margin: 0 0 18px;
+  }
+  .meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px 18px;
+    font-size: 13px;
+    color: var(--ink-soft);
+    padding-bottom: 18px;
+  }
+  .meta span { border-bottom: 1px solid var(--line); }
+  .readme {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 12px;
+    margin: 14px 0 0;
+    padding: 0;
+    list-style: none;
+  }
+  .readme li {
+    background: var(--sand);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 12px 14px;
+    font-size: 14px;
+    color: var(--ink-soft);
+    line-height: 1.6;
+  }
+  .readme b { display: block; color: var(--ink); font-family: var(--serif); font-size: 15px; margin-bottom: 2px; }
+
+  /* ---------- TOC ---------- */
+  nav.toc {
+    position: sticky;
+    top: 24px;
+    align-self: start;
+    grid-column: 1;
+    grid-row: 3;
+    padding-top: 8px;
+    max-height: calc(100vh - 48px);
+    overflow: auto;
+  }
+  nav.toc .toc-title {
+    display: block;
+    margin: 0 0 12px;
+    font-family: var(--serif);
+    font-size: 13px;
+    letter-spacing: 0.14em;
+    color: var(--cinnabar);
+    font-weight: 600;
+  }
+  nav.toc ol { list-style: none; padding: 0; margin: 0; counter-reset: toc; }
+  nav.toc a {
+    display: block;
+    color: var(--ink-soft);
+    text-decoration: none;
+    font-size: 14px;
+    line-height: 1.45;
+    padding: 7px 0 7px 12px;
+    border-left: 2px solid var(--line);
+    transition: color .15s ease, border-color .15s ease;
+  }
+  nav.toc a::before {
+    counter-increment: toc;
+    content: counter(toc, decimal-leading-zero) "  ";
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--line);
+    margin-right: 2px;
+  }
+  nav.toc a:hover, nav.toc a:focus-visible, nav.toc a.active {
+    color: var(--ink);
+    border-left-color: var(--cinnabar);
+  }
+  nav.toc a.active::before { color: var(--cinnabar); }
+
+  main { min-width: 0; grid-column: 2; grid-row: 3; }
+  section { padding: 42px 0 8px; scroll-margin-top: 16px; overflow-wrap: anywhere; }
+
+  /* ---------- Typography ---------- */
+  h2, h3, h4 { font-family: var(--serif); line-height: 1.3; }
+  h2 {
+    font-size: 30px;
+    margin: 0 0 14px;
+    letter-spacing: -0.02em;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--line);
+  }
+  h2 .no {
+    font-family: var(--mono);
+    font-size: 15px;
+    color: var(--cinnabar);
+    vertical-align: middle;
+    margin-right: 10px;
+    letter-spacing: 0.04em;
+  }
+  h3 { font-size: 21px; margin: 30px 0 10px; }
+  h4 { font-size: 17px; margin: 20px 0 6px; }
+  p { margin: 0 0 14px; }
+  main > section > ul, main > section > ol { padding-left: 1.35em; }
+  main li + li { margin-top: .5rem; }
+  main li::marker { color: var(--cinnabar); font-weight: 700; }
+  code {
+    font-family: var(--mono);
+    font-size: 0.86em;
+    background: #ece3d4;
+    padding: 0.1em 0.35em;
+    border-radius: 3px;
+    overflow-wrap: anywhere;
+  }
+  pre {
+    background: var(--ink);
+    color: #efe8dc;
+    padding: 16px 18px;
+    border-radius: var(--radius);
+    overflow-x: auto;
+    font: 13px/1.65 var(--mono);
+    margin: 14px 0 18px;
+  }
+  pre code { background: transparent; padding: 0; font-size: inherit; color: inherit; }
+  .small { font-size: 14px; color: var(--ink-soft); }
+
+  /* ---------- Accent helpers ---------- */
+  .a { --accent: var(--cinnabar); --accent-soft: var(--cinnabar-soft); }
+  .b { --accent: var(--pine-2); --accent-soft: var(--pine-soft); }
+  .c { --accent: var(--gold); --accent-soft: var(--gold-soft); }
+
+  .badge {
+    display: inline-block;
+    font: 600 11.5px/1 var(--sans);
+    letter-spacing: .06em;
+    padding: 4px 9px;
+    border-radius: 999px;
+    background: var(--accent-soft, var(--cinnabar-soft));
+    color: var(--accent, var(--cinnabar));
+    vertical-align: middle;
+    white-space: nowrap;
+  }
+  .badge.plain { background: #ece4d6; color: var(--ink-soft); }
+  .badge.ok { background: var(--pine-soft); color: var(--pine); }
+  .badge.bad { background: var(--cinnabar-soft); color: var(--cinnabar); }
+
+  /* ---------- Cards ---------- */
+  .cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+    gap: 16px;
+    margin: 18px 0 12px;
+  }
+  .card {
+    background: var(--sand);
+    border: 1px solid var(--line);
+    border-top: 3px solid var(--accent, var(--cinnabar));
+    border-radius: var(--radius);
+    padding: 18px 18px 16px;
+    box-shadow: 0 6px 18px rgba(28, 25, 21, 0.04);
+  }
+  .card h3 { margin: 8px 0 8px; font-size: 19px; }
+  .card p { font-size: 14.8px; color: var(--ink-soft); margin: 0 0 8px; }
+  .card p:last-child { margin-bottom: 0; }
+  .card ul { margin: 6px 0 0; padding-left: 1.2em; font-size: 14.5px; color: var(--ink-soft); }
+
+  /* ---------- Callouts ---------- */
+  .callout {
+    background: var(--sand);
+    border: 1px solid var(--line-soft);
+    border-left: 4px solid var(--accent, var(--cinnabar));
+    border-radius: 0 10px 10px 0;
+    padding: 14px 18px;
+    margin: 16px 0;
+  }
+  .callout .label {
+    display: block;
+    font: 600 12px/1 var(--sans);
+    letter-spacing: .12em;
+    color: var(--accent, var(--cinnabar));
+    margin-bottom: 8px;
+  }
+  .callout p:last-child, .callout ul:last-child { margin-bottom: 0; }
+  .callout.analogy { background: #fbf7ef; }
+  .callout.warn { --accent: var(--gold); background: #fbf6e6; }
+
+  /* ---------- Layered pipeline diagram ---------- */
+  .stages { display: grid; margin: 18px 0 14px; }
+  .stage {
+    background: var(--sand);
+    border: 1px solid var(--line);
+    border-left: 4px solid var(--accent, var(--line));
+    border-radius: 12px;
+    padding: 13px 18px;
+  }
+  .stage .ptag {
+    font: 600 11.5px/1 var(--sans);
+    letter-spacing: .12em;
+    color: var(--accent, var(--ink-soft));
+  }
+  .stage h4 { margin: 5px 0 4px; font-size: 18px; }
+  .stage p { margin: 0; font-size: 14.8px; color: var(--ink-soft); }
+  .stage.in { --accent: var(--ink-soft); }
+  .stage.h { --accent: var(--cinnabar); background: #fbf3ee; }
+  .stage.s { --accent: var(--pine-2); background: #f1f6f4; }
+  .arrow { text-align: center; color: var(--line); font-size: 20px; line-height: 1; padding: 6px 0; }
+  .pools { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .pool {
+    border-radius: 12px;
+    padding: 13px 15px;
+    font-size: 13.8px;
+    line-height: 1.6;
+    border: 1px solid var(--line);
+    background: var(--sand);
+  }
+  .pool strong { display: block; font-family: var(--serif); font-size: 16.5px; margin-bottom: 3px; }
+  .pool span { color: var(--ink-soft); }
+  .pool.base { border-top: 3px solid var(--ink-soft); }
+  .pool.kvc { border-top: 3px solid var(--cinnabar); background: #fbf1ec; }
+  .pool.wac { border-top: 3px solid var(--pine-2); background: #eef5f2; }
+
+  /* ---------- Glossary cards ---------- */
+  .terms {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+    gap: 14px;
+    margin: 18px 0 12px;
+  }
+  .term {
+    background: var(--sand);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 15px 17px;
+  }
+  .term h4 {
+    margin: 0 0 6px;
+    font-size: 17px;
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .term h4 code { background: #ece3d4; font-family: var(--mono); font-size: 12.5px; padding: 2px 6px; border-radius: 4px; }
+  .term p { margin: 0; font-size: 14.5px; color: var(--ink-soft); line-height: 1.7; }
+
+  /* ---------- Tables ---------- */
+  .table-wrap {
+    overflow-x: auto;
+    margin: 16px 0 20px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--sand);
+    -webkit-overflow-scrolling: touch;
+  }
+  table { width: 100%; border-collapse: collapse; font-size: 14.5px; line-height: 1.65; }
+  thead th {
+    text-align: left;
+    font: 600 12.5px/1.4 var(--sans);
+    letter-spacing: .08em;
+    color: var(--ink-soft);
+    background: #ece4d6;
+    padding: 11px 14px;
+    border-bottom: 1px solid var(--line);
+    white-space: nowrap;
+  }
+  tbody td {
+    padding: 12px 14px;
+    vertical-align: top;
+    border-bottom: 1px solid var(--line-soft);
+  }
+  tbody tr:last-child td { border-bottom: 0; }
+  tbody tr:hover { background: #f6f0e5; }
+  td strong { font-weight: 600; }
+  table.compact { min-width: 560px; }
+  table.wide { min-width: 760px; }
+  .nowrap { white-space: nowrap; }
+
+  /* ---------- Calculator ---------- */
+  .calc {
+    background: var(--sand);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 20px 22px 18px;
+    margin: 22px 0;
+    box-shadow: var(--shadow);
+  }
+  .calc-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px 20px; flex-wrap: wrap; }
+  .calc-head h3 { margin: 4px 0 0; font-size: 20px; }
+  .calc-head .label {
+    font: 600 12px/1 var(--sans);
+    letter-spacing: .14em;
+    color: var(--cinnabar);
+  }
+  .calc-head .hint { font-size: 12.5px; color: var(--ink-soft); }
+  .calc-controls { display: grid; gap: 14px; margin-top: 16px; }
+  .range-row { display: flex; align-items: center; gap: 8px 14px; flex-wrap: wrap; font-size: 14.5px; }
+  .range-row > label { font-weight: 600; min-width: 168px; }
+  input[type="range"] {
+    flex: 1 1 220px;
+    min-width: 160px;
+    accent-color: var(--cinnabar);
+    height: 28px;
+    cursor: pointer;
+  }
+  .range-row output {
+    font-family: var(--mono);
+    font-size: 14px;
+    min-width: 92px;
+    text-align: right;
+    font-weight: 600;
+  }
+  .stats {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+    gap: 12px;
+    margin-top: 18px;
+  }
+  .stat {
+    background: #fff;
+    border: 1px solid var(--line-soft);
+    border-radius: 10px;
+    padding: 12px 14px;
+  }
+  .stat .k { font-size: 12px; letter-spacing: .04em; color: var(--ink-soft); }
+  .stat .v { font-family: var(--serif); font-size: 26px; font-weight: 700; line-height: 1.25; margin-top: 3px; }
+  .stat .v.ok { color: var(--pine-2); }
+  .stat .v.bad { color: var(--cinnabar); }
+  .stat .s { font-size: 12.5px; color: var(--ink-soft); margin-top: 2px; line-height: 1.5; }
+  .calc-note { margin: 14px 0 0; font-size: 13px; color: var(--ink-soft); line-height: 1.65; }
+
+  /* ---------- Flow steps ---------- */
+  .flow { display: grid; gap: 14px; margin: 18px 0; }
+  .flow-item {
+    display: grid;
+    grid-template-columns: 44px 1fr;
+    gap: 14px;
+    background: var(--sand);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 15px 18px;
+  }
+  .flow-item .fnum {
+    width: 34px; height: 34px;
+    border-radius: 50%;
+    background: var(--accent-soft, var(--cinnabar-soft));
+    color: var(--accent, var(--cinnabar));
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font: 700 14px/1 var(--mono);
+  }
+  .flow-item h4 { margin: 4px 0 6px; font-size: 18px; }
+  .flow-item p { font-size: 14.8px; color: var(--ink-soft); margin: 0 0 8px; }
+  .flow-item p:last-child { margin-bottom: 0; }
+  .flow-item ul { margin: 6px 0 0; padding-left: 1.25em; font-size: 14.5px; color: var(--ink-soft); }
+
+  /* ---------- FAQ ---------- */
+  details.faq {
+    background: var(--sand);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    margin: 10px 0;
+  }
+  details.faq summary {
+    cursor: pointer;
+    list-style: none;
+    padding: 14px 18px;
+    font-family: var(--serif);
+    font-weight: 700;
+    font-size: 17px;
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+    align-items: center;
+  }
+  details.faq summary::-webkit-details-marker { display: none; }
+  details.faq summary::after {
+    content: "+";
+    font: 400 22px/1 var(--sans);
+    color: var(--cinnabar);
+    flex: none;
+  }
+  details.faq[open] summary::after { content: "−"; }
+  details.faq[open] summary { border-bottom: 1px solid var(--line-soft); }
+  details.faq .body { padding: 12px 18px 16px; }
+  details.faq .body p { margin: 0 0 10px; font-size: 15px; color: var(--ink-soft); }
+  details.faq .body p:last-child { margin-bottom: 0; }
+
+  /* ---------- Key numbers ---------- */
+  .numbers {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(168px, 1fr));
+    gap: 12px;
+    margin: 16px 0 8px;
+  }
+  .num-card {
+    background: var(--sand);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 14px 15px;
+  }
+  .num-card .v { font-family: var(--serif); font-weight: 700; font-size: 23px; line-height: 1.25; color: var(--accent, var(--cinnabar)); }
+  .num-card .k { font-size: 13px; color: var(--ink-soft); margin-top: 3px; line-height: 1.55; }
+
+  /* ---------- Source files ---------- */
+  .sources { list-style: none; padding: 0; margin: 14px 0; display: grid; gap: 10px; }
+  .sources li {
+    margin: 0 !important;
+    background: var(--sand);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 12px 16px;
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    font-size: 15px;
+  }
+  .sources a { font-weight: 600; text-decoration: none; border-bottom: 1px solid var(--cinnabar); }
+  .sources span { color: var(--ink-soft); font-size: 13.5px; }
+
+  footer.end {
+    grid-column: 1 / -1;
+    margin-top: 28px;
+    padding-top: 16px;
+    border-top: 1px solid var(--line);
+    font-size: 13px;
+    color: var(--ink-soft);
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  /* ---------- Responsive ---------- */
+  @media (max-width: 920px) {
+    .wrap { grid-template-columns: 1fr; gap: 18px; padding: 20px 0 60px; }
+    header.mast, .readme, footer.end { grid-column: 1; }
+    nav.toc {
+      position: static;
+      grid-column: 1;
+      grid-row: auto;
+      max-height: none;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: var(--sand);
+      padding: 12px 14px;
+    }
+    nav.toc .toc-title { margin-bottom: 8px; }
+    nav.toc ol { display: flex; flex-wrap: wrap; gap: 6px; }
+    nav.toc a {
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      padding: 5px 10px;
+      font-size: 13px;
+    }
+    nav.toc a.active { border-color: var(--cinnabar); }
+    main { grid-column: 1; grid-row: auto; }
+    section { padding-top: 34px; }
+  }
+  @media (max-width: 640px) {
+    .pools { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 560px) {
+    body { font-size: 16px; }
+    h2 { font-size: 25px; }
+    .flow-item { grid-template-columns: 1fr; gap: 8px; }
+    .range-row > label { min-width: 100%; }
+    .calc { padding: 16px 14px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    nav.toc a { transition: none; }
+  }
+  @media print {
+    body { background: #fff; }
+    .wrap { display: block; width: 100%; padding: 0; }
+    nav.toc { display: none; }
+    .calc { box-shadow: none; break-inside: avoid; }
+    .card, .term, .flow-item, .table-wrap, details.faq, .stages { break-inside: avoid; }
+    details.faq { display: block; }
+    details.faq summary::after { display: none; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="mast">
+    <p class="kicker">调研报告 + 原型设计 · 通俗解读版</p>
+    <h1>Harness 任务难度<br>与按需降精度</h1>
+    <p class="lede">一份关于「Agent 的推理精度能不能按需降低」的调研。原文两份文档——《调研报告》和《原型与实验设计》——这里合成一篇更直白的说明：<strong>谁来判断、凭什么判断、服务器什么时候才真的降、以及怎么证明这套判断有用</strong>。所有数字和结论都来自原文，没有新增事实。</p>
+    <div class="meta">
+      <span>2026-12-18</span>
+      <span>多轮工具调用 Agent</span>
+      <span>昇腾与 MindAgent-Boost</span>
+      <span>性质：源码 + 论文调研；阈值与收益待目标 NPU 复核</span>
+    </div>
+  </header>
+
+  <ul class="readme" aria-label="阅读路线">
+    <li><b>只有 3 分钟</b>看第 1 节「一分钟看懂」，再看第 3 节四个例子，第 11 节常见疑问。</li>
+    <li><b>想搞懂方案</b>按顺序读第 2–8 节，概念都在第 2 节解释过。</li>
+    <li><b>要落地或评审</b>直接看第 9–10 节：代码接线、对照实验与验收门槛。</li>
+  </ul>
+
+  <nav class="toc" aria-label="目录">
+    <span class="toc-title">目录</span>
+    <ol>
+      <li><a href="#tldr">一分钟看懂</a></li>
+      <li><a href="#concepts">先懂 9 个词</a></li>
+      <li><a href="#example">同一输入，四种结局</a></li>
+      <li><a href="#pipeline">两层判断：能不能 vs 降不降</a></li>
+      <li><a href="#harness">Harness 怎么判难度</a></li>
+      <li><a href="#risk">放行规则与误放风险</a></li>
+      <li><a href="#server">服务端怎么选动作</a></li>
+      <li><a href="#papers">公开研究与可迁移做法</a></li>
+      <li><a href="#code">原型怎么接进代码</a></li>
+      <li><a href="#proof">怎么证明「判难有用」</a></li>
+      <li><a href="#faq">常见疑问</a></li>
+      <li><a href="#reference">数字速查与原文</a></li>
+    </ol>
+  </nav>
+
+  <main>
+
+    <!-- ==================== 1 ==================== -->
+    <section id="tldr">
+      <h2><span class="no">01</span>一分钟看懂：把判断拆成两层</h2>
+      <p>这份调研要解决一个问题：<strong>Agent 跑在昇腾上，能不能对「简单的任务」用低精度推理省资源，对「关键的任务」保持高精度保准确？</strong>原方案的核心设计是把决定权拆给两层：</p>
+
+      <div class="cards">
+        <article class="card a">
+          <span class="badge">第一层 · Harness 判断「能不能」</span>
+          <h3>看任务难度 + 降精度后的失败风险</h3>
+          <p>每个任务只有两种判定：<strong>允许降精度</strong> 或 <strong>不允许降精度</strong>。判断依据是任务结构、工具权限、执行进度，以及离线配对实验里「基准能成功、降精度会失败」的概率。</p>
+          <p>Harness 的授权判断<strong>与集群当前忙不忙无关</strong>。允许 ≠ 立刻降精度——资源充裕时，允许的任务也走基准精度。</p>
+        </article>
+        <article class="card b">
+          <span class="badge">第二层 · 服务端决定「降不降」</span>
+          <h3>看当前瓶颈 + 预计净收益</h3>
+          <p>算力紧张时，调度器才在<strong>已经验证过的配置</strong>里选一种：KV 降精度（如低精度 KV 缓存）或权重与激活降精度（如 W8A8）。</p>
+          <p>前提是：动作能缓解当前瓶颈、目标池有容量、预计完工时间比基准至少少 10%。满足不了就留在基准池排队。</p>
+        </article>
+        <article class="card c">
+          <span class="badge">最值得验证的问题</span>
+          <h3>Harness 的「理解」值多少？</h3>
+          <p>在<strong>相同 NPU 数量、相同任务成功率要求</strong>下，Harness 对任务语义、工具权限和执行进度的了解，能否比「只看输入长度、KV 占用或排队时间」带来更多<strong>按时成功完成的任务</strong>？</p>
+          <p>这就是第 10 节对照实验要回答的问题。</p>
+        </article>
+      </div>
+
+      <div class="callout">
+        <span class="label">几个容易被忽略的边界</span>
+        <ul>
+          <li><strong>首版不叠加两种量化：</strong>一个请求不会同时开 KV 降精度和 W/A 降精度，以控制联合误差。</li>
+          <li><strong>只在提交前决定：</strong>每个模型请求在提交前定好精度，流式生成过程中固定实例；压力解除后，新请求恢复基准。</li>
+          <li><strong>上线初期保护优先：</strong>缺少样本的类别一律进入保护组，只走基准池。</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- ==================== 2 ==================== -->
+    <section id="concepts">
+      <h2><span class="no">02</span>先懂 9 个词，后面就不难了</h2>
+      <p>这份调研混用了「任务侧」和「服务端」两套词汇，先把它们分清，后面的表和图就都好读了。</p>
+
+      <div class="terms">
+        <div class="term">
+          <h4>Harness <code>工头 / 领班</code></h4>
+          <p>包在模型外面的任务执行框架。它知道任务模板、工具白名单、哪些操作只读或可写、用什么校验器、执行到了哪一步。可以把它想成<strong>工地领班</strong>：知道哪道工序能省料、哪道不能；模型只是按指令干活的工人。</p>
+        </div>
+        <div class="term">
+          <h4>基准精度 vs 降精度 <code>正常档 / 省料档</code></h4>
+          <p><strong>基准</strong>是服务承诺的正常精度（受控实验用 BF16 权重 + 激活 + BF16 KV；生产若已用 W8A8，就以该服务承诺为基准）。<strong>降精度</strong>有两条路：低精度 KV（如 KV 缓存 INT8），或低精度权重与激活（如 W8A8）。</p>
+        </div>
+        <div class="term">
+          <h4>保护组 / 保护请求 <code>免降级名单</code></h4>
+          <p>被判「不允许降精度」的任务。它们在任何压力下都只走基准池；繁忙时排队，或按原来的限流规则处理。</p>
+        </div>
+        <div class="term">
+          <h4>二元判定 <code>只答行不行</code></h4>
+          <p>Harness 对每个任务只输出 <code>ALLOW</code>（允许）或 <code>DENY</code>（不允许），不做连续打分。至于「允许后用哪种低精度配置」，由可信调度器查同一版本的策略表。允许只是一种资格。</p>
+        </div>
+        <div class="term">
+          <h4>影子判定 <code>旁边打分</code></h4>
+          <p>Harness 先在旁边模拟判断、记录结果，但不影响真实调度。用途是零风险地积累配对标签，验证它判得准不准；数据不足时也靠它继续收集样本。</p>
+        </div>
+        <div class="term">
+          <h4>基准池 / 低精度池 <code>两类工位</code></h4>
+          <p>预先热启动好的实例池，共享固定的总卡数。基准池跑正常精度，低精度池跑已验证的低精度配置。任务被路由到哪一类池，取决于它的判定、当前压力和预计净收益。</p>
+        </div>
+        <div class="term">
+          <h4>误放率与 Clopper–Pearson 上界 <code>保守的风险估计</code></h4>
+          <p><strong>误放</strong> = 基准精度能成功的任务，被允许降精度后却失败了。用小样本的失败比例估风险太乐观，所以用一个统计<b>上界</b>来保守估计「真实风险最高可能有多少」，目标 ≤ 1%。</p>
+        </div>
+        <div class="term">
+          <h4>净收益 <code>值不值得切</code></h4>
+          <p>切换到低精度池的预计完工时间（等待 + 预填充 + 解码 + 传输与切换），要比留在基准池至少少 10%，而且确实能缓解当前瓶颈，才值得切。</p>
+        </div>
+        <div class="term">
+          <h4>主指标 <code>把快和准绑一起</code></h4>
+          <p><strong>每张卡每分钟「在服务时限内完成且最终状态正确」的任务数。</strong>只看速度会被「靠重试蒙对」骗到，只看准确率又看不出压力下的效率，所以合成一个数。</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 3 ==================== -->
+    <section id="example">
+      <h2><span class="no">03</span>同一类输入，Harness 看到的四种结局</h2>
+      <p>为什么不能只看输入长度？下面四个例子全部来自原文（<strong>都是待测例子</strong>，不是已定规则），正好说明了 Harness 能看到、而长度 / KV 占用看不到的难度差异：</p>
+
+      <div class="table-wrap">
+        <table class="wide">
+          <thead>
+            <tr><th>同一类输入</th><th>Harness 能看到的难度差异</th><th>建议判定</th><th>资源紧张时的行为</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>对监控日志做粗分类</strong></td>
+              <td>标签固定、结果可复核，没有下游自动操作</td>
+              <td><span class="badge ok">经离线验证后允许</span></td>
+              <td>KV 受限时可用低精度 KV；预填充受限时可用低精度 W/A；<strong>分别要求该类通过对应验证</strong></td>
+            </tr>
+            <tr>
+              <td><strong>根据相同日志确定故障根因并生成修复操作</strong></td>
+              <td>跨组件推理、关键参数依赖、操作有副作用</td>
+              <td><span class="badge bad">不允许</span></td>
+              <td>基准池排队，或按原服务策略限流</td>
+            </tr>
+            <tr>
+              <td><strong>从短请求中抽取订单号并执行退款</strong></td>
+              <td>输入很短，但<strong>单个数字错误就会改变执行对象</strong></td>
+              <td><span class="badge bad">不允许</span></td>
+              <td>基准精度，沿用工具校验</td>
+            </tr>
+            <tr>
+              <td><strong>对长检索结果按主题分组</strong></td>
+              <td>可重复、可校验，但可能需要精确跨段引用</td>
+              <td><span class="badge">仅在验证过的上下文长度和用途内允许</span></td>
+              <td>若只有 W/A 通过验证、而当前只缺 KV 空间，<strong>仍保持基准</strong></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout analogy">
+        <span class="label">从这张表读出三件事</span>
+        <ul>
+          <li><strong>输入长度 ≠ 难度。</strong>「抽订单号退款」输入很短，却因为一个数字错就退错人而不允许；「长检索结果按主题分组」输入很长，反而在验证过的范围里可以允许。</li>
+          <li><strong>「允许」是分配置、分范围的。</strong>一个任务可能只通过了 KV 路线的验证，那就只在 KV 紧张时降；当前缺的是 KV 空间而它只过了 W/A 验证，也得留在基准。</li>
+          <li><strong>没有把握就保护。</strong>上线初期缺少样本的类别进入保护组。</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- ==================== 4 ==================== -->
+    <section id="pipeline">
+      <h2><span class="no">04</span>两层判断：Harness 管「能不能」，服务端管「降不降」</h2>
+      <p>这是整个方案最核心的结构。把「任务该不该省」和「服务器现在有没有必要省」拆开，各自独立判断，互不干扰。</p>
+
+      <div class="stages" aria-label="两层判断流程示意图">
+        <div class="stage in">
+          <span class="ptag">输入</span>
+          <h4>一个 Agent 任务请求</h4>
+          <p>任务结构、工具白名单、读写权限、校验器、执行进度，加上 <code>task_id</code> 和 <code>revision</code> 等策略字段</p>
+        </div>
+        <div class="arrow" aria-hidden="true">↓</div>
+        <div class="stage h">
+          <span class="ptag">第一层 · Harness 判定器</span>
+          <h4>这个任务「能不能」降精度？</h4>
+          <p>只看任务难度和已验证的失败风险，输出二元许可 <code>ALLOW</code> / <code>DENY</code>。<strong>与集群当前忙不忙无关。</strong></p>
+        </div>
+        <div class="arrow" aria-hidden="true">↓</div>
+        <div class="stage s">
+          <span class="ptag">第二层 · 服务端调度</span>
+          <h4>现在「降不降」、降哪一种？</h4>
+          <p>看当前瓶颈、压力是否持续、目标池有没有容量、预计净收益是否 ≥ 10%。资源不紧张时，<strong>允许降的任务也走基准池</strong>。</p>
+        </div>
+        <div class="arrow" aria-hidden="true">↓</div>
+        <div class="pools">
+          <div class="pool base"><strong>基准池</strong><span>DENY 的唯一去处；也是 ALLOW 在低压、无合格候选、目标池饱和或切换不划算时的去处</span></div>
+          <div class="pool kvc"><strong>低精度 KV 池</strong><span>KV 紧张，且该任务的 KV 降精度已通过质量与性能验证</span></div>
+          <div class="pool wac"><strong>低精度 W/A 池</strong><span>计算或权重带宽紧张，且该任务的 W/A 降精度已通过质量与性能验证</span></div>
+        </div>
+      </div>
+
+      <h3>调度器的完整决策表</h3>
+      <div class="table-wrap">
+        <table class="wide">
+          <thead>
+            <tr><th>任务判定</th><th>压力</th><th>有效候选</th><th>动作</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>不允许</strong>、未标记、过期或不可信</td>
+              <td>任意</td><td>任意</td>
+              <td>只走基准池；繁忙时排队或遵循原限流规则</td>
+            </tr>
+            <tr>
+              <td>允许</td><td>正常</td><td>任意</td>
+              <td>基准池</td>
+            </tr>
+            <tr>
+              <td>允许</td><td>KV 紧张</td><td>KV 通过质量及性能验证</td>
+              <td>低精度 KV 池</td>
+            </tr>
+            <tr>
+              <td>允许</td><td>计算或权重带宽紧张</td><td>W/A 通过质量及性能验证</td>
+              <td>低精度 W/A 池</td>
+            </tr>
+            <tr>
+              <td>允许</td><td>两者均紧张</td><td>两种都通过</td>
+              <td>选择预计完工时间最短、且有净收益的一种</td>
+            </tr>
+            <tr>
+              <td>允许</td><td>任意</td><td>无合格候选、目标池饱和或切换成本过大</td>
+              <td>基准池</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <ul>
+        <li><strong>提交前定精度，生成中不换池：</strong>每个模型请求在提交前决定精度，流式生成期间固定实例。</li>
+        <li><strong>压力解除，新请求回基准：</strong>但单次请求内部允许把已经开始的推理做完，不中途打断。</li>
+        <li><strong>首版不叠加两种量化：</strong>KV 和 W/A 不一起降，控制联合误差。</li>
+        <li><strong>两层的节奏不同：</strong>Harness 的授权看任务本身，服务端的动作看集群压力和净收益——分开之后，任务判断的正确性可以用离线数据单独验证。</li>
+      </ul>
+    </section>
+
+    <!-- ==================== 5 ==================== -->
+    <section id="harness">
+      <h2><span class="no">05</span>Harness 怎么判断难度：先划保护线，再数失败率</h2>
+      <p>原则是：<strong>先用可解释的规则建立保护边界，再用配对数据判断同等难度下任务对两种降精度方式的敏感性。</strong>四步走：</p>
+
+      <div class="flow">
+        <div class="flow-item a">
+          <span class="fnum">1</span>
+          <div>
+            <h4>评估任务结构</h4>
+            <p>从可信工作流里读取：任务类型、依赖深度、候选工具数、参数约束、精确引用需求、可用校验器、可逆性。运行中再补充：工具失败、重试、计划修订、上下文来源与长度。</p>
+            <p class="small">记住：长输入可能只是重复文本，短输入也可能要求精确计算——结构比长度更能说明难度。</p>
+          </div>
+        </div>
+        <div class="flow-item c">
+          <span class="fnum">2</span>
+          <div>
+            <h4>先保护，再考虑放行</h4>
+            <p>以下情况直接判为<strong>不允许</strong>：关键写操作、未经校验的精确参数、复杂多步依赖、未识别任务、已有异常重试。</p>
+            <ul>
+              <li>任务包含关键后续动作时，<strong>从起点就保护</strong>，避免早期的小误差进入后续状态；</li>
+              <li>只有可以独立验证、且与关键操作隔离的子任务，才能单独申请放行。</li>
+            </ul>
+          </div>
+        </div>
+        <div class="flow-item b">
+          <span class="fnum">3</span>
+          <div>
+            <h4>按配置估计「新增失败」</h4>
+            <p>同一个任务分别用基准、低精度 KV、低精度 W/A 跑完整轨迹，记录「<strong>基准成功、该配置失败</strong>」的事件，对每个任务类别和候选配置估计这个概率。</p>
+            <p>同时要做两件事：控制误放率；检查「两边都失败」的任务，避免把<strong>本来就没有解题能力</strong>的类别误认成简单。</p>
+          </div>
+        </div>
+        <div class="flow-item a">
+          <span class="fnum">4</span>
+          <div>
+            <h4>输出二元判定</h4>
+            <p>至少有一种已验证的低精度配置、且通过保护规则时，才判允许（可用配置集合只约束执行方式）；否则不允许。</p>
+            <p>任务执行中变复杂了，<strong>立即收紧</strong>，后续调用使用基准；Harness 的授权判断与集群繁忙程度独立。</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="callout">
+        <span class="label">首版到后续的演进</span>
+        <ul>
+          <li><strong>首版：</strong>用任务模板 + 验证数据<strong>查表</strong>——可解释、好审计、延迟低。</li>
+          <li><strong>样本积累后：</strong>比较逻辑回归、梯度提升树（GBDT）和轻量文本分类器；按「相同误放率下的放行覆盖率、分类延迟、闭环成功任务吞吐」三个标准选型。</li>
+          <li><strong>为什么不用大模型判难：</strong>把请求内容交给额外大模型会增加高压时的推理成本，本身就和「减压」矛盾，所以列为离线对照。</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- ==================== 6 ==================== -->
+    <section id="risk">
+      <h2><span class="no">06</span>放行规则：误放风险上界不超过 1%</h2>
+      <p>「允许降精度」不能靠感觉，要用统计说话。对每个「任务类型 × 模型配置」组合，在独立校准集上统计两个数：</p>
+      <ul>
+        <li><strong>n</strong>：基准精度下成功的样本数；</li>
+        <li><strong>k</strong>：这 n 个样本里，换成低精度后失败的个数。</li>
+      </ul>
+      <p>用 <strong>单侧 95% Clopper–Pearson 上界</strong>衡量误放风险，原型目标为<strong>上界不超过 1%</strong>。原文给的例子：n = 300 且 k = 0 时，上界为 1 − 0.05<sup>1/300</sup> ≈ <strong>0.994%</strong>，刚好达标；只要失败 1 次就不达标了。</p>
+
+      <div class="calc" aria-labelledby="riskcalc-title">
+        <div class="calc-head">
+          <div>
+            <span class="label">交互估算</span>
+            <h3 id="riskcalc-title">样本够不够、失败几次还能放行？</h3>
+          </div>
+          <span class="hint">单侧 95% Clopper–Pearson 上界 · 目标 ≤ 1%</span>
+        </div>
+        <div class="calc-controls">
+          <div class="range-row">
+            <label for="riskN">基准成功样本数 n</label>
+            <input type="range" id="riskN" min="30" max="1000" step="10" value="300">
+            <output id="riskNOut" for="riskN">300</output>
+          </div>
+          <div class="range-row">
+            <label for="riskK">其中降精度后失败数 k</label>
+            <input type="range" id="riskK" min="0" max="15" step="1" value="0">
+            <output id="riskKOut" for="riskK">0</output>
+          </div>
+        </div>
+        <div class="stats" aria-live="polite">
+          <div class="stat"><div class="k">误放风险上界</div><div class="v" id="riskOut">—</div><div class="s">单侧 95% 置信上界</div></div>
+          <div class="stat"><div class="k">对照 1% 目标</div><div class="v" id="riskVerdict">—</div><div class="s" id="riskVerdictNote">—</div></div>
+          <div class="stat"><div class="k">该 n 下最多容忍</div><div class="v" id="riskKmax">—</div><div class="s">仍满足上界 ≤ 1% 的最大 k</div></div>
+        </div>
+        <p class="calc-note" id="riskNote">—</p>
+      </div>
+
+      <div class="callout warn">
+        <span class="label">统计上的几个讲究</span>
+        <ul>
+          <li><strong>重复采样不算独立任务。</strong>同一个任务跑多次，不能当成多个独立样本计入 n。</li>
+          <li><strong>多类别筛选后要复核。</strong>在多个类别里挑「好看」的结果，需要用独立盲测集复核总体和重点类别的误放率。</li>
+          <li><strong>以下情况一律保护：</strong>样本不足、基准成功率低于该业务的质量门槛、模型版本或上下文长度档未被覆盖。</li>
+          <li><strong>阈值是工程假设。</strong>1% 的风险阈值和后面的压力阈值都是待校准的待验证参数。</li>
+        </ul>
+      </div>
+
+      <h3>这些 n 和 k 从哪来：离线配对实验</h3>
+      <ul>
+        <li><strong>三次独立闭环：</strong>对每类任务，从相同的初始工具快照、模板、采样设置和随机种子出发，分别用基准、KV 降精度、W/A 降精度运行三次独立闭环，<strong>允许后续轨迹分叉</strong>。固定回放另外测系统成本。</li>
+        <li><strong>记录清单：</strong>任务模板版本、源模型、制品 hash、上下文长度档、验证器版本、任务是否成功、工具参数和额外重试。</li>
+        <li><strong>数据集隔离：</strong>按任务族、时间与用户会话分隔训练集、校准集和盲测集。</li>
+        <li><strong>只用当时已知的特征：</strong>判定时还不知道的结果，不能拿来当特征。</li>
+      </ul>
+    </section>
+
+    <!-- ==================== 7 ==================== -->
+    <section id="server">
+      <h2><span class="no">07</span>服务端怎么选动作：看瓶颈，算净收益</h2>
+      <p>Harness 说「允许」之后，轮到服务端回答「现在值不值得降」。第一步是识别到底是什么在卡住。</p>
+
+      <h3>四种瓶颈，四种动作</h3>
+      <div class="table-wrap">
+        <table class="wide">
+          <thead>
+            <tr><th>实际瓶颈</th><th>优先尝试</th><th>需要核实的条件</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>HBM 里 KV 不够</strong>：长上下文排队、抢占或重算</td>
+              <td>路由到已验证的低精度 KV 实例</td>
+              <td>同一模型、KV dtype、Attention 后端和缓存布局要匹配。新请求分流只能缓解后续增长，<strong>已经占掉的 HBM 要靠任务完成或专门迁移来释放</strong></td>
+            </tr>
+            <tr>
+              <td><strong>预填充计算或解码权重读取受限</strong></td>
+              <td>同源的低精度 W/A 实例</td>
+              <td>同批量与长度下服务时间确实下降，扣除前缀重建和排队成本。动态 A8 的 scale 是按输入计算的；位宽切换还需要制品和引擎支持</td>
+            </tr>
+            <tr>
+              <td><strong>CPU 备份空间不足，或跨节点 KV 传输占主导</strong></td>
+              <td>分别测试冷块压缩、发送端压缩、接收端解码</td>
+              <td>给有损缓存标记来源，保护任务不得复用。只在 CPU 编码再还原的方案，经过 NPU 链路时仍是原格式（这点和上一份「冷 KV 原型」一致）</td>
+            </tr>
+            <tr>
+              <td><strong>工具服务慢、网络错误，或压力信号失效</strong></td>
+              <td><strong>基准精度</strong></td>
+              <td>推理侧降精度消除不了外部等待，按原故障与限流策略处理</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>怎么判定「压力大」：带迟滞的阈值</h3>
+      <p>每秒采样一次，取最近 10 秒的滚动窗口，KV 压力和计算压力分别维护。进入和退出用不对称的次数要求（进得快、出得慢），避免在阈值附近来回抖动——像空调的回差控制。</p>
+      <div class="table-wrap">
+        <table class="wide">
+          <thead>
+            <tr><th>压力类型</th><th>进入高压：连续 3 次满足</th><th>退出高压：连续 10 次满足</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>KV 压力</strong></td>
+              <td>存在等待请求，并且满足其一：可立即分配的 KV 块 <strong>&lt; 10%</strong>；或持续发生 KV 抢占。</td>
+              <td>可用 KV 块 <strong>&gt; 20%</strong> 且没有抢占。</td>
+            </tr>
+            <tr>
+              <td><strong>计算压力</strong></td>
+              <td>存在排队，并且同时满足：排队 P95 超过该业务 TTFT 预算的 <strong>30%</strong>；预填充或解码吞吐达到同负载形态压测稳定上限的 <strong>90%</strong>。</td>
+              <td>队列为空，或排队 P95 低于 TTFT 预算的 <strong>15%</strong>。</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <ul>
+        <li>「可立即分配的 KV 块」包含可以立刻回收的缓存块。</li>
+        <li><strong>这些情况一律不触发新降级：</strong>采样超时、统计不足、外部工具等待。</li>
+      </ul>
+
+      <h3>怎么算「净收益」</h3>
+      <ul>
+        <li><strong>离线先测好：</strong>每个配置在不同未命中输入长度、预计输出长度、batch 和上下文档位下的耗时。</li>
+        <li><strong>预计完工时间</strong> = 目标池等待时间 + 未命中前缀的预填充 + 预计解码 + 传输与切换，取整条关键路径。已有前缀的重建计入未命中输入，避免重复记账。</li>
+        <li><strong>切换门槛：</strong>只有「动作能缓解当前瓶颈 + 目标池有容量 + 预计时间比基准少至少 10%」时才切。</li>
+        <li><strong>并列怎么选：</strong>优先风险上界更低的，再优先已有兼容缓存的。</li>
+        <li><strong>资源划分：</strong>按固定总卡数分池，各池保持热启动。如果额外副本挤占了基准容量、导致高难任务变慢，就调整池比例，并用同卡数对照复测。</li>
+      </ul>
+
+      <h3>缓存和任务状态怎么恢复</h3>
+      <div class="callout warn">
+        <span class="label">从低精度回到基准时最容易踩的坑</span>
+        <ul>
+          <li><strong>缓存键隔离：</strong>按模型制品、精度、KV 布局和租户隔离。低精度 KV 即使还原成 BF16 也还带着量化误差——<strong>还原 ≠ 干净</strong>；W/A 量化产出的 KV 同样要隔离。</li>
+          <li><strong>回基准只接兼容前缀：</strong>只使用兼容的基准前缀，其余部分按原始 token 重算。</li>
+          <li><strong>语义被改了要回检查点：</strong>如果低精度步骤已经改变了任务语义，回到最后可信的检查点，重新验证中间结论。</li>
+          <li><strong>副作用动作禁止自动重放：</strong>已执行的工具读取可以用已记录的结果，但写操作之类的副作用动作不能自动重做。</li>
+          <li><strong>对不齐就重来：</strong>新旧前缀不能安全对齐时，从可信输入重新推理。回退成本计入任务时延。</li>
+        </ul>
+      </div>
+
+      <h3>基准由部署约定，以及首批验证顺序</h3>
+      <ul>
+        <li><strong>受控实验基线：</strong>对受控 GQA 模型，计划先对比「BF16 权重与激活 + BF16 KV」「同权重 + 低精度 KV」「W8A8 + BF16 KV」。</li>
+        <li><strong>生产已有 W8A8 时：</strong>保护组保持该服务承诺的基准；W4A8 要针对同源制品重新验收；如果业务要求保护组必须是 BF16，需要单独预留 BF16 能力。配置可用性以具体模型和芯片为准。</li>
+        <li><strong>首批验证顺序：</strong>① 先让 Harness 在现有轨迹上做<strong>影子判定</strong>，收集配对标签；② 在 A3 上用同源 Qwen3-8B 验证 BF16 与 W8A8 两个池，确认可用组合后开展压力分流；③ KV 路线并行验证低精度缓存的质量和实际占用字节，等同模型的原生 C8 路径实测可用后再接入；④ 官方 GLM-5.2 A3 的 W8A8C8 示例可用于验证 C8 部署机制，但<strong>跨模型跑分不能用于单项归因</strong>。</li>
+        <li><strong>分工：</strong>MindIE-Motor 负责请求调度，实际算子由镜像内的引擎执行。</li>
+      </ul>
+    </section>
+
+    <!-- ==================== 8 ==================== -->
+    <section id="papers">
+      <h2><span class="no">08</span>公开研究与可迁移的做法</h2>
+      <p>调研参考的工作覆盖了三个环节：<strong>请求路由</strong>、<strong>Agent 量化</strong>、<strong>服务端自适应</strong>。表格保留了原文的结果和启示。</p>
+
+      <div class="table-wrap">
+        <table class="wide">
+          <thead>
+            <tr><th>工作</th><th>研究对象与结果</th><th>对本方案的启示</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>RouteLLM</strong><br><a href="https://arxiv.org/abs/2406.18665" target="_blank" rel="noopener">原文</a><br><span class="badge plain">请求路由</span></td>
+              <td>用偏好数据训练路由器，预测一个请求更适合强模型还是弱模型。</td>
+              <td>可以把「同一输入在不同配置下的结果差异」当作监督信号。本方案用的是同一模型不同精度的最终任务结果，<strong>需要自建标签</strong>。</td>
+            </tr>
+            <tr>
+              <td><strong>TriAxialKV</strong><br><a href="https://arxiv.org/abs/2605.17170" target="_blank" rel="noopener">原文</a><br><span class="badge plain">Agent 量化</span></td>
+              <td>Agent 的 KV 量化按<strong>时间、模态、语义角色</strong>分组校准。在 Qwen3-VL-32B-Thinking、OSWorld 和自研 Triton 内核上，论文报告容量是 SGLang BF16 KV 的 4.5 倍、端到端吞吐提高 30%、准确率持平。</td>
+              <td>历史工具输出和当前动作参数可以有不同敏感性。首版用这类信息做<strong>任务特征</strong>，以后有合适算子再做细粒度保护。</td>
+            </tr>
+            <tr>
+              <td><strong>Mix-Quant</strong><br><a href="https://arxiv.org/abs/2605.20315" target="_blank" rel="noopener">原文</a><br><span class="badge plain">Agent 量化</span></td>
+              <td>Agent 预填充用 NVFP4、解码保留 BF16，论文报告预填充最高约 3 倍加速。</td>
+              <td>区分「长工具返回后的预填充」和「生成结构化参数的解码」。单阶段加速不能直接推算昇腾的闭环收益；跨阶段传递的 KV 也要做质量验证。</td>
+            </tr>
+            <tr>
+              <td><strong>KVServe</strong><br><a href="https://arxiv.org/abs/2605.13734" target="_blank" rel="noopener">原文</a><br><span class="badge plain">服务端自适应</span></td>
+              <td>分离式服务根据工作负载、带宽和 SLO，从<strong>离线测好的</strong> KV 通信压缩配置里在线选择。</td>
+              <td>先离线测量质量、容量和时延曲线。传输瓶颈要单独核算编解码和链路收益，<strong>别把 CPU 存储压缩算成 HBM 计算加速</strong>。</td>
+            </tr>
+            <tr>
+              <td><strong>FineServe</strong> 与 <strong>QServe</strong><br><a href="https://arxiv.org/abs/2509.06261" target="_blank" rel="noopener">FineServe</a> · <a href="https://arxiv.org/abs/2405.04532" target="_blank" rel="noopener">QServe</a><br><span class="badge plain">服务端自适应</span></td>
+              <td>FineServe 研究异构精度服务中的 KV 内存组织和两层调度；QServe 围绕 GPU 的 W4A8KV4 做算法与内核协同设计。</td>
+              <td>权重精度往往和制品、实例、内核绑定。优先在<strong>预加载的兼容池</strong>之间路由，并把池间切换、驻留内存和空闲资源都算进成本。</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout warn">
+        <span class="label">这些论文不能直接替我们回答的问题</span>
+        <p>上面三个环节都有参考，但<strong>仍需在本地验证</strong>的是：任务授权能否稳定预测量化造成的新增失败，以及这种判断和系统压力联合使用后的收益。另外，论文里的 GPU 数字仅作实验背景，不能直接当作昇腾上的预期结果。</p>
+      </div>
+    </section>
+
+    <!-- ==================== 9 ==================== -->
+    <section id="code">
+      <h2><span class="no">09</span>原型怎么接进现有代码</h2>
+      <p>下面这些字段、阈值和部署池都是<strong>原型提案</strong>；接线位置来自对现有源码的检查，确认了「可以扩展的地方」，但完整的策略透传和执行仍需实现与联调。</p>
+
+      <h3>四个接线位置</h3>
+      <div class="table-wrap">
+        <table class="wide">
+          <thead>
+            <tr><th>位置</th><th>现状</th><th>原型改动</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>DSH Harness</strong></td>
+              <td>Messages 扩展能拿到 session、purpose 等事实；<code>buildAgentHint</code> 对后台 purpose 和无会话请求省略 hint；Chat 适配器也有一条组包路径。</td>
+              <td>从任务规划和工具执行上下文收集可信特征，调用判定器，在<strong>两条普通请求路径</strong>注入同一份策略。后台请求首版保持保护；以后若要让标题生成等后台任务降精度，给它们独立的任务身份和授权通道</td>
+            </tr>
+            <tr>
+              <td><strong>AIGW / IntelliRouter</strong></td>
+              <td><code>forwardToScheduler</code> 把归一化请求体送入 Scheduler；OpenAI 解析入口接收 <code>agent_hint</code>。</td>
+              <td>在规范化前后做字段往返测试。在真正选择后端的调度器里增加<strong>精度候选过滤</strong>，并且优先于会话亲和性排序——否则受保护的请求可能被已有缓存吸回低精度池</td>
+            </tr>
+            <tr>
+              <td><strong>AgentSched / Motor</strong></td>
+              <td>AgentSched 对未知字段有 <code>raw_extra</code> 容器；Motor 部署走自己的调度与引擎配置。</td>
+              <td>增加显式字段解析、真实性校验和服务实例能力登记。若最终选择由 Motor 做，按 profile 约束候选实例，并校验网关和 Motor <strong>两跳落点一致</strong></td>
+            </tr>
+            <tr>
+              <td><strong>vLLM-Ascend worker</strong></td>
+              <td>量化制品、KV 格式与模型后端相关。</td>
+              <td>启动时登记模型 revision、W/A、实际 KV group dtype、可用容量和支持的模板。运行时对比调度决策与实际执行配置，<strong>错配的请求退回基准重派</strong></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>判定器的核心逻辑（伪代码）</h3>
+      <pre><code>classify(task, features, validated_profiles):
+    if task.protected or unknown(features) or high_consequence(features):
+        return DENY, []
+    candidates = validated_profiles.lookup(task.type, model_version, length_bucket)
+    candidates = filter_by_verified_risk_and_tool_scope(candidates, features)
+    return (ALLOW, candidates) if candidates else (DENY, [])</code></pre>
+      <p class="small">白话：只要任务被保护、特征未知或后果严重，直接 <code>DENY</code>。否则按「任务类型 × 模型版本 × 长度档」查出已验证过的配置，再用风险上界和工具范围过滤；有剩余候选才 <code>ALLOW</code> 并带上候选列表，没有就 <code>DENY</code>。输出只是二元许可；具体可用哪些配置，由可信调度器查同一版本的策略表。</p>
+
+      <h3>请求里长什么样（拟扩展的 <code>agent_hint</code>）</h3>
+      <pre><code>{
+  "agent_hint": {
+    "session_id": "s-17",
+    "precision_policy": {
+      "task_id": "t-42",
+      "revision": 3,
+      "allow_downgrade": true,
+      "allowed_profiles": ["kv_int8", "wa_w8a8"],
+      "policy_version": "v1"
+    }
+  }
+}</code></pre>
+      <p class="small">其中 <code>kv_int8</code>、<code>wa_w8a8</code> 这类配置标识都指向服务端已注册的制品，不是客户端随便写的名字。</p>
+
+      <h3>任务身份与「收紧」规则</h3>
+      <ul>
+        <li><code>task_id</code> 由 Harness 生成，跨该任务的所有模型轮次和工具轮次保持一致；同一会话里来了新任务要重新判断。</li>
+        <li>子任务继承父任务的保护限制。</li>
+        <li>未知父任务、并行分支合并、上下文来源不明确时，一律执行保护。</li>
+        <li>一个任务可以从允许转为不允许；<strong>收紧后，本任务保持保护</strong>，防止在重试中反复切换。</li>
+      </ul>
+
+      <h3>授权安全：谁能说了算</h3>
+      <ul>
+        <li>只采信<strong>经过认证的 Harness 或受信网关</strong>附加的授权；服务端取「许可」和「注册表」的交集；<strong>拒绝用户文本直接影响授权</strong>（提示注入防线）。</li>
+        <li>按租户、会话和任务维护最新 <code>revision</code>；旧版本乱序、缺失、无效或冲突，一律回基准。</li>
+        <li>调度重试、超时重发、故障转移同样执行许可检查，不能绕过。</li>
+        <li>对外保持逻辑模型名，实际用了哪个制品写入内部追踪。</li>
+      </ul>
+
+      <h3>一次任务如何执行（走一遍例子）</h3>
+      <div class="callout analogy">
+        <span class="label">例：把检索结果归入预定义类别</span>
+        <ol>
+          <li>Harness 从任务模板拿到工具白名单、只读属性和验证器；如果该类已验证允许低精度 KV 和 W/A，普通请求就带上允许标记。</li>
+          <li>低压时，调度到基准实例。</li>
+          <li>队列积压、且预填充时间占主导时，可以把<strong>新的合格任务</strong>送进 W8A8 池。</li>
+          <li>如果下一轮任务变成「需要核对具体金额并执行写入」，Harness <strong>立即收紧许可</strong>：停止沿用低精度缓存，从可信输入重建必要上下文，并重新验证之前提取的字段。</li>
+        </ol>
+      </div>
+    </section>
+
+    <!-- ==================== 10 ==================== -->
+    <section id="proof">
+      <h2><span class="no">10</span>怎么证明「判难有用」</h2>
+      <p>实验设计的原则：<strong>相同总卡数、同一任务序列、相同工具延迟轨迹</strong>，只改变一个变量，看增益到底来自哪里。</p>
+
+      <h3>五组对照，每组回答一个问题</h3>
+      <div class="table-wrap">
+        <table class="wide">
+          <thead>
+            <tr><th>对照</th><th>回答的问题</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>全部基准精度，所有卡服务基准</td>
+              <td>分池 + 量化方案合起来，能否增加成功吞吐？（衡量整体投入价值）</td>
+            </tr>
+            <tr>
+              <td>同样分池，只用固定白名单 + 压力触发</td>
+              <td>引入任务难度和量化风险判断，到底值多少？</td>
+            </tr>
+            <tr>
+              <td>同样分池，仅按长度判别，保持相同放行率</td>
+              <td>语义和工具信息，是否比「看长度」提供额外价值？</td>
+            </tr>
+            <tr>
+              <td>判难后总是采用可用低精度（仅离线回放）</td>
+              <td>压力触发能否减少低压期不必要的质量损失？</td>
+            </tr>
+            <tr>
+              <td>判难 + 压力，依次只开 KV、只开 W/A、按瓶颈二选一</td>
+              <td>各动作的贡献分别是多少，误选的代价有多大？</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="small">单池基准衡量整体投入价值；双池实验保持池比例一致，用来隔离「任务判定」本身带来的收益。</p>
+
+      <h3>任务集与必须覆盖的场景</h3>
+      <ul>
+        <li><strong>任务检查：</strong>用 <a href="https://openreview.net/pdf/d52a12bb32128210600246f8979d90b892505cca.pdf" target="_blank" rel="noopener">BFCL</a> 检查工具与参数，用 <a href="https://arxiv.org/abs/2406.12045" target="_blank" rel="noopener">τ-bench</a> 和本地工作流检查最终状态。任务要<strong>混合简单和复杂</strong>。</li>
+        <li><strong>压力阶段：</strong>依次覆盖低压、突发高压、持续 KV 高压、计算高压、恢复段。</li>
+        <li><strong>必须单测的异常路径：</strong>后台请求无 hint、低精度历史转为保护、会话并发、状态过期、重试转发、目标池故障、跨池缓存误命中。</li>
+      </ul>
+
+      <h3>指标与验收门槛</h3>
+      <div class="cards">
+        <article class="card a">
+          <span class="badge">主指标</span>
+          <h3>每卡每分钟按时成功任务数</h3>
+          <p>在服务时限内完成、且最终状态正确的任务数，按每张卡每分钟计。同时同步报告：允许率、实际降精度率、「基准成功而量化失败」的比例、分类开销、各池排队 P95、TTFT、TPOT、总任务耗时、前缀重算、高难任务成功率。</p>
+        </article>
+        <article class="card b">
+          <span class="badge">可追溯日志</span>
+          <h3>按 task_id + revision 串起来</h3>
+          <p>每个任务从判定原因、压力快照、选择了什么、实际执行的精度，到缓存来源、回退原因，全部能按 <code>task_id</code> 和 <code>revision</code> 串成一条链路。</p>
+        </article>
+        <article class="card c">
+          <span class="badge">兜底策略</span>
+          <h3>数据不足就继续影子判定</h3>
+          <p>不勉强上线；开关关闭后，新请求全部回基准，对低精度来源的历史执行重建。</p>
+        </article>
+      </div>
+
+      <div class="callout">
+        <span class="label">建议验收门槛</span>
+        <ul>
+          <li><strong>零误降：</strong>保护请求被误降级的次数 = 0；低压期新增降级次数 = 0。</li>
+          <li><strong>成功率：</strong>所有任务成功率相对基准的单侧 95% 置信下界不低于 <strong>−1 个百分点</strong>。</li>
+          <li><strong>保护不拖慢：</strong>受保护任务的 P95 增幅不超过 <strong>5%</strong>。</li>
+          <li><strong>高压收益：</strong>预先指定高压档的按时成功吞吐，较同卡基准提升至少 <strong>10%</strong>。</li>
+          <li><strong>归因清楚：</strong>独立报告相对「同池白名单策略」的增益。</li>
+        </ul>
+      </div>
+
+      <div class="callout warn">
+        <span class="label">证据边界</span>
+        <p>本次是<strong>源码与论文调研</strong>。文中的阈值、实例数量、制品支持和吞吐收益，都需要用目标 NPU、目标镜像和真实业务轨迹复核。</p>
+      </div>
+    </section>
+
+    <!-- ==================== 11 ==================== -->
+    <section id="faq">
+      <h2><span class="no">11</span>常见疑问（读原文时最容易卡住的地方）</h2>
+
+      <details class="faq" open>
+        <summary>Harness 判了「允许」，是不是马上就降精度了？</summary>
+        <div class="body">
+          <p>不是。允许只是一种<strong>资格</strong>。资源充裕（压力正常）时，允许的任务照样走基准精度。只有服务端检测到对应瓶颈（KV 紧张或计算 / 权重带宽紧张）、目标池有空位、预计完工时间比基准至少少 10% 时，才会把<strong>新的合格请求</strong>送到低精度池。已经开始的请求不会被中途换池。</p>
+        </div>
+      </details>
+
+      <details class="faq">
+        <summary>为什么不干脆按输入长度、KV 占用或排队时间来降精度？</summary>
+        <div class="body">
+          <p>因为长度不等于难度。「从短请求里抽订单号并执行退款」输入很短，但错一个数字就退错人；「对长检索结果按主题分组」输入很长，却可重复、可校验，在验证过的范围里可以允许。这正是调研要验证的核心问题：在相同 NPU 数量和成功率要求下，Harness 对任务语义、工具权限和执行进度的了解，能否比单看长度 / KV 占用 / 排队时间带来更多按时成功完成的任务。<strong>实验里专门设了一组「仅按长度判别、保持相同放行率」的对照来量化这个差异。</strong></p>
+        </div>
+      </details>
+
+      <details class="faq">
+        <summary>为什么每个任务只给「允许 / 不允许」两种判定，不搞连续打分或多级精度？</summary>
+        <div class="body">
+          <p>二元判定简单、可审计、好和统计上的误放率对应：每个「任务类型 × 配置」组合就是一个通过 / 不通过的检验，风险上界是否 ≤ 1% 一目了然。具体允许哪几种低精度配置由候选集合表达，由可信调度器查同一版本的策略表。首版也不叠加两种量化，就是为了把误差和归因都控制住。</p>
+        </div>
+      </details>
+
+      <details class="faq">
+        <summary>误放率为什么用「上界」，而不是直接看失败比例 k/n？</summary>
+        <div class="body">
+          <p>因为样本少的时候，失败比例会严重低估风险。比如 n = 300、k = 0，看起来「零失败」，但 300 个样本一次不失败，并不能证明真实失败率就是 0。单侧 95% Clopper–Pearson 上界给出的是保守估计：n = 300、k = 0 时上界约 0.994%，刚过 1% 门槛；如果失败 1 次，上界就明显超过 1%。所以这个规则会逼着你把样本量攒够。另外，同一个任务重复跑多次不算独立样本。</p>
+        </div>
+      </details>
+
+      <details class="faq">
+        <summary>为什么不用另一个大模型来判断任务难不难？</summary>
+        <div class="body">
+          <p>增加一次大模型推理，本身就会在高压时加重负担，事与愿违。所以方案首版用「任务模板 + 验证数据」查表，后续比较逻辑回归、梯度提升树和轻量文本分类器；把请求内容交给额外大模型判难列为<strong>离线对照</strong>。</p>
+        </div>
+      </details>
+
+      <details class="faq">
+        <summary>任务跑着跑着变复杂了，或者需要副作用操作了，怎么办？</summary>
+        <div class="body">
+          <p>Harness 立即收紧许可：后续调用改用基准精度；收紧后本任务保持保护，防止重试时来回切。已经用低精度处理过的上下文不能直接信：回到最后可信检查点，从可信输入重建必要上下文，重新验证中间结论。已执行的工具读取可使用记录结果；<strong>有副作用的动作禁止自动重放</strong>。回退成本计入任务时延。</p>
+        </div>
+      </details>
+
+      <details class="faq">
+        <summary>低精度跑出来的 KV 缓存，保护任务能接着用吗？</summary>
+        <div class="body">
+          <p>不能随便用。缓存键按模型制品、精度、KV 布局和租户隔离。低精度 KV 即使还原成 BF16 也仍带量化误差，W/A 量化产出的 KV 同样要隔离。切回基准时只用兼容的基准前缀，其余按原始 token 重算；新旧前缀无法安全对齐，就从可信输入重新推理。</p>
+        </div>
+      </details>
+
+      <details class="faq">
+        <summary>工具服务慢、网络卡，降精度能帮上忙吗？</summary>
+        <div class="body">
+          <p>帮不上。工具服务慢、网络错误或压力信号失效时，瓶颈在推理之外，降精度消除不了外部等待，这类情况一律保持基准精度，按原故障和限流策略处理。同理，采样超时、统计不足、外部工具等待都不会触发新的降级。</p>
+        </div>
+      </details>
+
+      <details class="faq">
+        <summary>首批落地具体先做什么？</summary>
+        <div class="body">
+          <p>三步并行：① 先让 Harness 在现有轨迹上做<strong>影子判定</strong>，只记录不生效，收集配对标签；② 在 A3 上用同源 Qwen3-8B 验证 BF16 和 W8A8 两个池，确认可用组合后再做压力分流；③ KV 路线并行验证低精度缓存的质量和实际占用字节，等同模型的原生 C8 路径实测可用后再接入。官方 GLM-5.2 的 W8A8C8 示例可用来验证 C8 部署机制，但跨模型跑分不能用于单项归因。</p>
+        </div>
+      </details>
+    </section>
+
+    <!-- ==================== 12 ==================== -->
+    <section id="reference">
+      <h2><span class="no">12</span>数字速查与原文</h2>
+
+      <div class="numbers">
+        <div class="num-card"><div class="v">≤ 1%</div><div class="k">误放风险上界（单侧 95% Clopper–Pearson）</div></div>
+        <div class="num-card"><div class="v">0.994%</div><div class="k">n=300、k=0 时的风险上界；失败 1 次即超标</div></div>
+        <div class="num-card"><div class="v">≤ 10%</div><div class="k">预计完工时间比基准少的门槛，才值得切换</div></div>
+        <div class="num-card"><div class="v">10 秒</div><div class="k">压力采样滚动窗口；每秒采样一次</div></div>
+        <div class="num-card"><div class="v">3 进 / 10 出</div><div class="k">连续 3 次满足进入高压，连续 10 次满足退出</div></div>
+        <div class="num-card"><div class="v">&lt; 10% / &gt; 20%</div><div class="k">KV 高压：可分配块低于 10% 进入，高于 20% 退出</div></div>
+        <div class="num-card"><div class="v">30% / 15%</div><div class="k">计算压力：排队 P95 超 TTFT 预算 30% 进入，低于 15% 退出</div></div>
+        <div class="num-card"><div class="v">90%</div><div class="k">吞吐达到同负载形态压测稳定上限的比例（计算高压条件）</div></div>
+        <div class="num-card"><div class="v">3 次</div><div class="k">每类任务 × 每个配置的独立闭环次数（基准 / KV / W-A）</div></div>
+        <div class="num-card"><div class="v">= 0</div><div class="k">验收：保护请求误降级、低压新降级次数</div></div>
+        <div class="num-card"><div class="v">−1 pp</div><div class="k">验收：任务成功率相对基准的单侧 95% 下界</div></div>
+        <div class="num-card"><div class="v">≤ 5% / ≥ 10%</div><div class="k">验收：受保护任务 P95 增幅上限 / 高压档吞吐提升下限</div></div>
+      </div>
+
+      <h3>原文文件（同目录）</h3>
+      <ul class="sources">
+        <li><a href="调研报告.md">调研报告.md</a><span>选题结论、任务难度例子、公开研究、Harness 判难四步、服务端动作与首批验证顺序</span></li>
+        <li><a href="原型与实验设计.md">原型与实验设计.md</a><span>执行流程与决策表、判定器与标签、代码接线、压力与净收益、对照实验与验收门槛</span></li>
+      </ul>
+
+      <div class="callout warn">
+        <span class="label">证据边界</span>
+        <p>本次为<strong>源码与论文调研</strong>，文中的字段、阈值、判定规则和部署池均为原型提案。阈值、实例数量、制品支持和吞吐收益需要目标 NPU、镜像及业务轨迹复核；论文里的 GPU 数字仅作实验背景。</p>
+      </div>
+    </section>
+
+  </main>
+
+  <footer class="end">
+    <span>整理自 2026-12-18《Harness 任务难度与按需降精度》两份文档 · 结论与数字均未改动</span>
+    <span>交互估算器按 Clopper–Pearson 单侧 95% 上界实时计算，仅作直观示意</span>
+  </footer>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  /* ---------- TOC active highlighting ---------- */
+  var tocLinks = Array.prototype.slice.call(document.querySelectorAll('nav.toc a'));
+  var targets = tocLinks
+    .map(function (a) { return document.querySelector(a.getAttribute('href')); })
+    .filter(Boolean);
+
+  function setActive(id) {
+    tocLinks.forEach(function (a) {
+      var on = a.getAttribute('href') === '#' + id;
+      a.classList.toggle('active', on);
+      if (on) { a.setAttribute('aria-current', 'true'); }
+      else { a.removeAttribute('aria-current'); }
+    });
+  }
+
+  if ('IntersectionObserver' in window && targets.length) {
+    var visible = new Map();
+    var obs = new IntersectionObserver(function (entries) {
+      entries.forEach(function (e) {
+        if (e.isIntersecting) { visible.set(e.target.id, e.boundingClientRect.top); }
+        else { visible.delete(e.target.id); }
+      });
+      if (visible.size) {
+        var best = null, bestTop = Infinity;
+        visible.forEach(function (top, id) {
+          if (top < bestTop) { bestTop = top; best = id; }
+        });
+        if (best) setActive(best);
+      }
+    }, { rootMargin: '-12% 0px -65% 0px', threshold: 0 });
+    targets.forEach(function (t) { obs.observe(t); });
+  }
+
+  /* ---------- Clopper–Pearson one-sided upper bound ---------- */
+  var LANCZOS = [
+    0.99999999999980993, 676.5203681218851, -1259.1392167224028,
+    771.32342877765313, -176.61502916214059, 12.507343278686905,
+    -0.13857109526572012, 9.9843695780195716e-6, 1.5056327351493116e-7
+  ];
+  function lgamma(z) {
+    if (z < 0.5) return Math.log(Math.PI / Math.sin(Math.PI * z)) - lgamma(1 - z);
+    z -= 1;
+    var x = LANCZOS[0];
+    for (var i = 1; i < LANCZOS.length; i++) x += LANCZOS[i] / (z + i);
+    var t = z + 7.5;
+    return 0.5 * Math.log(2 * Math.PI) + (z + 0.5) * Math.log(t) - t + Math.log(x);
+  }
+  function betacf(a, b, x) {
+    var MAXIT = 300, EPS = 3e-14, FPMIN = 1e-300;
+    var qab = a + b, qap = a + 1, qam = a - 1;
+    var c = 1, d = 1 - qab * x / qap;
+    if (Math.abs(d) < FPMIN) d = FPMIN;
+    d = 1 / d;
+    var h = d;
+    for (var m = 1; m <= MAXIT; m++) {
+      var m2 = 2 * m;
+      var aa = m * (b - m) * x / ((qam + m2) * (a + m2));
+      d = 1 + aa * d; if (Math.abs(d) < FPMIN) d = FPMIN;
+      c = 1 + aa / c; if (Math.abs(c) < FPMIN) c = FPMIN;
+      d = 1 / d; h *= d * c;
+      aa = -(a + m) * (qab + m) * x / ((a + m2) * (qap + m2));
+      d = 1 + aa * d; if (Math.abs(d) < FPMIN) d = FPMIN;
+      c = 1 + aa / c; if (Math.abs(c) < FPMIN) c = FPMIN;
+      d = 1 / d;
+      var del = d * c; h *= del;
+      if (Math.abs(del - 1) < EPS) break;
+    }
+    return h;
+  }
+  function betai(a, b, x) {
+    if (x <= 0) return 0;
+    if (x >= 1) return 1;
+    var bt = Math.exp(lgamma(a + b) - lgamma(a) - lgamma(b) + a * Math.log(x) + b * Math.log(1 - x));
+    if (x < (a + 1) / (a + b + 2)) return bt * betacf(a, b, x) / a;
+    return 1 - bt * betacf(b, a, 1 - x) / b;
+  }
+  // Upper confidence bound: Beta quantile at `conf` of Beta(k+1, n-k)
+  function cpUpper(k, n, conf) {
+    if (k >= n) return 1;
+    var a = k + 1, b = n - k;
+    var lo = 0, hi = 1;
+    for (var i = 0; i < 120; i++) {
+      var mid = (lo + hi) / 2;
+      if (betai(a, b, mid) < conf) lo = mid; else hi = mid;
+    }
+    return (lo + hi) / 2;
+  }
+
+  /* ---------- Risk calculator ---------- */
+  var TARGET = 0.01;
+  var CONF = 0.95;
+  var nInput = document.getElementById('riskN');
+  var kInput = document.getElementById('riskK');
+  var nOut = document.getElementById('riskNOut');
+  var kOut = document.getElementById('riskKOut');
+  var outV = document.getElementById('riskOut');
+  var verdictV = document.getElementById('riskVerdict');
+  var verdictNote = document.getElementById('riskVerdictNote');
+  var kmaxV = document.getElementById('riskKmax');
+  var note = document.getElementById('riskNote');
+
+  function pct(x) {
+    var p = x * 100;
+    if (p < 10) return p.toFixed(p < 1 ? 3 : 2) + '%';
+    return p.toFixed(1) + '%';
+  }
+
+  function updateRisk() {
+    if (!nInput) return;
+    var n = parseInt(nInput.value, 10);
+    var k = parseInt(kInput.value, 10);
+    if (k > n) { k = n; kInput.value = n; }
+    nOut.textContent = String(n);
+    kOut.textContent = String(k);
+
+    var ub = cpUpper(k, n, CONF);
+    outV.textContent = pct(ub);
+    var pass = ub <= TARGET;
+    outV.className = 'v ' + (pass ? 'ok' : 'bad');
+    verdictV.textContent = pass ? '达标' : '超标';
+    verdictV.className = 'v ' + (pass ? 'ok' : 'bad');
+    verdictNote.textContent = pass
+      ? '上界 ≤ 1%，可放行该配置'
+      : '上界 > 1%，该配置需保护或扩样';
+
+    var kmax = -1;
+    for (var i = 0; i <= Math.min(15, n); i++) {
+      if (cpUpper(i, n, CONF) <= TARGET) kmax = i; else break;
+    }
+    kmaxV.textContent = kmax < 0 ? '—' : ('k = ' + kmax + ' 次');
+
+    note.textContent =
+      '单侧 95% Clopper–Pearson 上界 = Beta(k+1, n−k) 的 95% 分位数；k = 0 时可简化为 1 − 0.05^(1/n)。' +
+      ' 当前 n = ' + n + '、k = ' + k + ' 时上界为 ' + pct(ub) + '，即真实误放率以 95% 置信度不超过这个值。' +
+      ' 注意：同一任务的重复采样不能作为独立样本计数；多类别筛选后需用独立盲测复核。1% 是原型目标，属待校准的工程假设。';
+  }
+
+  if (nInput && kInput) {
+    nInput.addEventListener('input', updateRisk);
+    kInput.addEventListener('input', updateRisk);
+    updateRisk();
+  }
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,1940 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>飞廉（feilian）代码走读报告：Agent Hint 与任务级 KV Cache 管理</title>
+<style>
+  :root {
+    color-scheme: light;
+    --paper: #f3eee4;
+    --sand: #faf7f1;
+    --ink: #1c1915;
+    --ink-soft: #4a433a;
+    --line: #cfc6b6;
+    --cinnabar: #b8431f;
+    --pine: #1d3c36;
+    --pine-2: #2f5c52;
+    --shadow: 0 18px 40px rgba(28, 25, 21, 0.08);
+    --serif: "Noto Serif SC", "Songti SC", "STSong", "SimSun", Georgia, serif;
+    --sans: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+    --mono: "IBM Plex Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    color: var(--ink);
+    background:
+      radial-gradient(1200px 500px at 100% -10%, rgba(184, 67, 31, 0.08), transparent 55%),
+      linear-gradient(180deg, #f7f3eb 0%, var(--paper) 220px);
+    font-family: var(--sans);
+    font-size: 16.5px;
+    line-height: 1.75;
+  }
+  a { color: var(--cinnabar); text-underline-offset: 3px; }
+  :focus-visible { outline: 2px solid var(--cinnabar); outline-offset: .2rem; }
+  .wrap {
+    width: min(1180px, calc(100% - 32px));
+    margin: 0 auto;
+    display: grid;
+    grid-template-columns: 200px minmax(0, 1fr);
+    gap: 48px;
+    padding: 36px 0 80px;
+  }
+  header.mast {
+    grid-column: 1 / -1;
+    padding: 12px 0 8px;
+    border-bottom: 1px solid var(--ink);
+  }
+  .kicker {
+    font-family: var(--serif);
+    font-style: italic;
+    letter-spacing: 0.06em;
+    color: var(--cinnabar);
+    margin: 0 0 10px;
+    font-size: 14px;
+  }
+  header.mast h1 {
+    font-family: var(--serif);
+    font-weight: 700;
+    font-size: clamp(34px, 4.6vw, 54px);
+    line-height: 1.15;
+    letter-spacing: -0.03em;
+    margin: 0 0 16px;
+    overflow-wrap: anywhere;
+  }
+  .lede {
+    max-width: 76ch;
+    font-size: 18px;
+    color: var(--ink-soft);
+    margin: 0 0 18px;
+  }
+  .meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px 18px;
+    font-size: 13px;
+    color: var(--ink-soft);
+    padding-bottom: 18px;
+  }
+  .meta span { border-bottom: 1px solid var(--line); }
+  nav.toc {
+    position: sticky;
+    top: 24px;
+    align-self: start;
+    grid-column: 1;
+    grid-row: 2;
+    padding-top: 8px;
+    max-height: calc(100vh - 48px);
+    overflow: auto;
+  }
+  nav.toc > strong, nav.toc .toc-title {
+    display: block;
+    margin: 0 0 12px;
+    font-family: var(--serif);
+    font-size: 13px;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--cinnabar);
+    font-weight: 600;
+  }
+  nav.toc ul { list-style: none; padding: 0; margin: 0; }
+  nav.toc a {
+    display: block;
+    color: var(--ink-soft);
+    text-decoration: none;
+    font-size: 14px;
+    padding: 6px 0 6px 12px;
+    border-left: 2px solid var(--line);
+  }
+  nav.toc a:hover, nav.toc a:focus-visible { color: var(--ink); border-left-color: var(--cinnabar); background: transparent; }
+  main { min-width: 0; grid-column: 2; grid-row: 2; }
+  section, article { min-width: 0; }
+  section { padding: 42px 0 8px; scroll-margin-top: 16px; overflow-wrap: anywhere; }
+  section:target { border-top: 2px solid var(--cinnabar); }
+  h2, h3 { font-family: var(--serif); line-height: 1.3; }
+  h2 {
+    font-size: 30px;
+    margin: 0 0 14px;
+    letter-spacing: -0.02em;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--line);
+  }
+  h3 { font-size: 20px; margin: 28px 0 8px; }
+  p { margin: 0 0 14px; }
+  ul, ol { padding-left: 1.4em; }
+  main li + li { margin-top: .55rem; }
+  main li::marker { color: var(--cinnabar); font-weight: 700; }
+  code, .mono {
+    font-family: var(--mono);
+    font-size: 0.88em;
+  }
+  code { background: #efe6d8; padding: 0.1em 0.35em; border-radius: 3px; overflow-wrap: anywhere; }
+  pre {
+    background: var(--ink);
+    color: var(--paper);
+    padding: 14px 16px;
+    overflow-x: auto;
+    font-size: 13.5px;
+    line-height: 1.6;
+    border-radius: 8px;
+    margin: 12px 0 18px;
+  }
+  pre code { background: none; padding: 0; color: inherit; }
+  .table-wrap { overflow-x: auto; margin: 12px 0 20px; }
+  table {
+    width: 100%;
+    min-width: 620px;
+    border-collapse: collapse;
+    font-size: 14.5px;
+    background: var(--sand);
+  }
+  th, td {
+    text-align: left;
+    vertical-align: top;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--line);
+    overflow-wrap: anywhere;
+  }
+  th {
+    font-weight: 700;
+    background: var(--pine);
+    color: #f6f1e7;
+    border-bottom: none;
+    white-space: nowrap;
+  }
+  tr:last-child td { border-bottom: none; }
+  .callout {
+    background: var(--sand);
+    border-left: 4px solid var(--cinnabar);
+    padding: 16px 18px;
+    margin: 18px 0;
+    box-shadow: var(--shadow);
+  }
+  .callout p:last-child { margin-bottom: 0; }
+  .summary { border-top: 3px solid var(--pine); margin-top: 12px; }
+  .quick-path {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px;
+    padding: 0;
+    list-style: none;
+    margin: 14px 0 22px;
+  }
+  .quick-path li, main .quick-path li + li {
+    margin: 0;
+    padding: 14px 16px;
+    background: var(--sand);
+    border: 1px solid var(--line);
+    border-top: 3px solid var(--pine);
+  }
+  .quick-path li:nth-child(2) { border-top-color: var(--pine-2); }
+  .quick-path li:nth-child(3) { border-top-color: var(--cinnabar); }
+  .quick-path a { font-family: var(--serif); font-weight: 700; font-size: 17px; text-decoration: none; }
+  .quick-path a:hover { text-decoration: underline; }
+  .quick-path p { color: var(--ink-soft); margin: 6px 0 0; font-size: 14px; }
+  .card-grid, .routes {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+    gap: 16px;
+    margin: 16px 0 18px;
+  }
+  .card, .route {
+    background: var(--sand);
+    border: 1px solid var(--line);
+    border-top: 3px solid var(--pine);
+    padding: 14px 16px;
+    min-width: 0;
+  }
+  .card:nth-child(2n), .route:nth-child(2n) { border-top-color: var(--cinnabar); }
+  .card h3, .route h3 { margin: 0 0 8px; font-size: 17px; }
+  .card p, .route p { font-size: 14.5px; }
+  .card p:last-child, .route p:last-child { margin-bottom: 0; }
+  .route { border-left: 3px solid var(--cinnabar); }
+  .flow-root { background: var(--sand); border: 1px solid var(--line); padding: 12px 14px; }
+  details.sources { margin: .6rem 0 0; font-size: .86rem; color: var(--ink-soft); }
+  details.sources summary { width: fit-content; cursor: pointer; color: var(--cinnabar); }
+  details.sources ul { padding-left: 1.1rem; margin-block: .25rem; list-style: none; }
+  details.sources li + li { margin-top: .25rem; }
+  details.sources code { background: none; padding: 0; font-size: .95em; }
+  svg { max-width: 100%; height: auto; }
+
+  /* Architecture diagram */
+  .diagram { margin: 18px 0 10px; }
+  .diagram-scroll {
+    overflow: auto;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--sand);
+    padding: 8px;
+  }
+  .diagram-scroll svg { display: block; width: 100%; min-width: 42rem; max-width: none; }
+  .diagram .link { fill: none; stroke: var(--pine-2); stroke-width: 2; }
+  .diagram .link.selected { stroke: var(--cinnabar); stroke-width: 3.6; }
+  .diagram .link-label { fill: var(--ink-soft); font: 12px var(--sans); }
+  .diagram .node { cursor: pointer; }
+  .diagram .node rect { fill: #fffdf9; stroke: var(--line); stroke-width: 1.5; }
+  .diagram .node text { fill: var(--ink); font: 600 15px var(--sans); pointer-events: none; }
+  .diagram .node .sub { fill: var(--ink-soft); font-size: 12px; font-weight: 400; }
+  .diagram .node:hover rect, .diagram .node:focus-visible rect, .diagram .node[aria-current="true"] rect {
+    fill: #f1e7d6; stroke: var(--cinnabar); stroke-width: 2.4;
+  }
+  .diagram-hint { color: var(--ink-soft); font-size: 13px; margin: 4px 0 12px; }
+  .node-detail {
+    background: var(--sand);
+    border: 1px solid var(--line);
+    border-left: 4px solid var(--cinnabar);
+    padding: 12px 16px;
+    margin-top: 10px;
+  }
+  .node-detail h3 { margin: 0 0 6px; font-size: 18px; }
+  .node-detail p:last-child { margin-bottom: 0; }
+
+  /* Walkthrough / sequence diagrams */
+  #walkthrough [hidden] { display: none !important; }
+  .case-options { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0; }
+  .case-options button, .step-controls button {
+    font: inherit;
+    font-family: var(--sans);
+    font-size: 13.5px;
+    line-height: 1.45;
+    min-height: 2.5rem;
+    padding: .35rem .8rem;
+    color: var(--pine);
+    background: var(--sand);
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    cursor: pointer;
+  }
+  .case-options button[aria-pressed="true"] {
+    color: #f6f1e7;
+    background: var(--pine);
+    border-color: var(--pine);
+  }
+  .case-options button:hover:not([aria-pressed="true"]), .step-controls button:hover:enabled {
+    border-color: var(--cinnabar);
+    color: var(--cinnabar);
+    background: #fffdf9;
+  }
+  .step-controls button:disabled { color: #8b8172; border-color: var(--line); cursor: default; background: transparent; }
+  .case-panel { margin: 18px 0 8px; }
+  .case-panel > h3 { margin-top: 8px; font-size: 22px; }
+  .case-intro { color: var(--ink-soft); max-width: 60rem; }
+  .case-outcome {
+    padding: 10px 14px;
+    background: var(--sand);
+    border-left: 4px solid var(--pine-2);
+    margin: 10px 0 14px;
+    font-size: 14.5px;
+  }
+  .js-ready .branch-title { display: none; }
+  .sequence-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(16rem, .58fr);
+    gap: 16px;
+    align-items: start;
+  }
+  .sequence-board {
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--sand);
+    overflow: hidden;
+  }
+  .sequence-actors {
+    display: grid;
+    grid-template-columns: repeat(var(--lane-count), minmax(0, 1fr));
+    background: var(--pine);
+    color: #f6f1e7;
+    border-bottom: 1px solid var(--pine);
+  }
+  .sequence-actor {
+    min-width: 0;
+    min-height: 3.65rem;
+    display: grid;
+    align-content: center;
+    justify-items: center;
+    padding: .4rem .15rem;
+    font-size: .86rem;
+    line-height: 1.2;
+    text-align: center;
+  }
+  .sequence-actor + .sequence-actor { border-left: 1px solid rgba(246, 241, 231, .22); }
+  .sequence-actor small { display: block; font-size: .74rem; color: #d7ccb9; margin-top: .17rem; }
+  .sequence-messages { position: relative; padding-bottom: .35rem; }
+  .sequence-lifelines {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    grid-template-columns: repeat(var(--lane-count), minmax(0, 1fr));
+    pointer-events: none;
+  }
+  .sequence-lifelines span { justify-self: center; height: 100%; border-left: 1px dashed #b3a691; }
+  .sequence-phase {
+    position: relative;
+    margin: 0;
+    padding: .3rem .45rem;
+    background: #eadfce;
+    font-size: .74rem;
+    color: var(--pine);
+    text-align: center;
+  }
+  .sequence-message {
+    position: relative;
+    display: block;
+    width: 100%;
+    min-height: 2.8rem;
+    padding: .2rem .25rem .82rem;
+    text-align: center;
+    text-decoration: none;
+    color: var(--ink-soft);
+    border-top: 1px solid transparent;
+    border-bottom: 1px solid transparent;
+  }
+  .sequence-message:hover, .sequence-message:focus-visible { background: #f0e5d3; }
+  .sequence-message:focus-visible { outline-offset: -3px; }
+  .sequence-message[aria-current="step"] {
+    background: #f1e2cc;
+    border-color: #d9b99a;
+    color: var(--pine);
+    font-weight: 700;
+  }
+  .message-text {
+    position: relative;
+    z-index: 1;
+    padding: 0 .25rem;
+    border-radius: 2px;
+    background: var(--sand);
+    font-size: .86rem;
+    line-height: 1.3;
+    box-decoration-break: clone;
+    -webkit-box-decoration-break: clone;
+  }
+  .sequence-message[aria-current="step"] .message-text,
+  .sequence-message:hover .message-text,
+  .sequence-message:focus-visible .message-text { background: transparent; }
+  .message-arrow { position: absolute; bottom: .37rem; left: var(--arrow-left); width: var(--arrow-width); border-top: 2px solid currentColor; }
+  .message-arrow::after {
+    content: "";
+    position: absolute;
+    top: -5px;
+    right: 0;
+    border-block: 4px solid transparent;
+    border-left: 7px solid currentColor;
+  }
+  .leftward .message-arrow::after {
+    right: auto;
+    left: 0;
+    border-left: 0;
+    border-right: 7px solid currentColor;
+  }
+  .reply .message-arrow { border-top-style: dashed; }
+  .async .message-arrow::after {
+    top: -4px;
+    width: .42rem;
+    height: .42rem;
+    border: solid currentColor;
+    border-width: 2px 2px 0 0;
+    transform: rotate(45deg);
+  }
+  .async.leftward .message-arrow::after { border-width: 0 0 2px 2px; }
+  .self .message-arrow { height: .59rem; border: 1px solid; border-left: 0; }
+  .self .message-arrow::after {
+    top: auto;
+    bottom: -4px;
+    right: auto;
+    left: 0;
+    border-left: 0;
+    border-right: 6px solid currentColor;
+  }
+  .self.reply .message-arrow { border-style: dashed; border-left: 0; }
+  .sequence-legend { color: var(--ink-soft); margin: 6px 0 0; font-size: 12.5px; }
+  .sequence-notes {
+    min-width: 0;
+    padding: 12px 14px;
+    border: 1px solid var(--line);
+    background: var(--sand);
+  }
+  .step-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .step-count { flex: 1 0 100%; margin: 0; font-variant-numeric: tabular-nums; font-size: 12.5px; color: var(--ink-soft); }
+  .step-controls strong { color: var(--ink); }
+  .step-note { scroll-margin-top: .6rem; }
+  .step-note h4 { margin: 12px 0 4px; line-height: 1.4; font-family: var(--serif); font-size: 16px; color: var(--pine); }
+  .step-note p, .step-note li { font-size: 14px; line-height: 1.6; }
+  .step-note p { margin: 6px 0; }
+  .step-note .step-lanes { color: var(--cinnabar); font-size: 12.5px; letter-spacing: .01em; }
+  .step-note pre { font-size: 12.5px; white-space: pre-wrap; overflow-wrap: anywhere; padding: 10px 12px; margin: 8px 0; }
+  .step-note pre code { font-size: inherit; }
+  .step-note .step-sources { padding-left: 1rem; margin: 6px 0 0; list-style: none; }
+  .step-note .step-sources li, .step-note .step-sources code { font-size: 12px; line-height: 1.45; }
+  .step-note .step-sources li + li { margin-top: 5px; }
+  .step-note .step-sources code { background: none; padding: 0; }
+  .sequence-return { display: none; font-size: 13px; margin-top: 8px; }
+  .case-reading { font-size: 14px; margin: .7rem 0 0; }
+  footer {
+    grid-column: 1 / -1;
+    margin-top: 36px;
+    padding-top: 16px;
+    border-top: 1px solid var(--ink);
+    color: var(--ink-soft);
+    font-size: 13px;
+  }
+  footer p { margin: 0 0 6px; }
+
+  /* Business-line / folding sequence layout (compatible with the business workflow variant) */
+  .business-catalog { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem 1.4rem; }
+  .business-catalog article { border-top: 2px solid var(--line); padding: .65rem 0 .35rem; }
+  .business-catalog h3 { margin: 0 0 .3rem; }
+  .business-catalog p { color: var(--ink-soft); font-size: .92rem; }
+  .business-catalog ul { margin: .3rem 0; padding-left: 1.2rem; }
+  .business-catalog li + li { margin-top: .33rem; }
+  .reader-entry { margin-top: .75rem; padding: .7rem .9rem; border-left: 3px solid var(--cinnabar); background: var(--sand); }
+  .reader-entry h3 { font-size: 1rem; margin: 0; }
+  .reader-entry p { margin-block: .32rem; }
+  .business-group > p { margin-top: -.35rem; color: var(--ink-soft); }
+  .business-line { border-top: 1px solid var(--line); margin-top: 1.35rem; padding-top: 1.05rem; scroll-margin-top: 1rem; }
+  .business-line:target h3 { color: var(--cinnabar); }
+  .business-line h3 { font-size: 1.26rem; margin: 0 0 .4rem; }
+  .business-job { font-size: 1.02rem; line-height: 1.65; margin-bottom: .6rem; max-width: 52rem; }
+  .business-fields { display: grid; grid-template-columns: 6.65rem minmax(0, 1fr); gap: .25rem .6rem; margin: .65rem 0 .9rem; }
+  .business-fields dt { font-weight: 650; font-size: .9rem; }
+  .business-fields dd { margin: 0; }
+  .business-insight { border-left: 3px solid var(--pine-2); background: var(--sand); margin: .7rem 0; padding: .55rem .8rem; }
+  .business-insight strong { display: block; font-size: .87rem; color: var(--cinnabar); }
+  .business-insight p { margin: .15rem 0 0; }
+  .business-line .sources li code { display: block; padding: 0; width: fit-content; background: none; color: var(--ink-soft); }
+  .access-boundary { color: var(--ink-soft); font-size: .87rem; }
+  .case-fold { border: 1px solid var(--line); border-radius: 6px; margin: .75rem 0 0; background: var(--sand); }
+  .case-fold > summary { color: var(--pine); background: #f1e9dc; padding: .55rem .75rem; cursor: pointer; font-weight: 650; }
+  .case-fold > summary:hover { background: #eadfce; }
+  .case-fold > div { padding: .25rem .65rem .7rem; }
+  .case-fold .case-intro { margin: .55rem 0; font-size: .89rem; }
+  .case-fold .case-options { margin: .45rem 0 .7rem; }
+  .case-fold .branch-title { margin: .65rem 0 .3rem; }
+  .case-fold h4 { line-height: 1.35; }
+  .case-outcome { margin-top: .65rem; }
+  @media (max-width: 36rem) {
+    .business-catalog { grid-template-columns: 1fr; gap: .55rem; }
+    .business-fields { display: block; }
+    .business-fields dd { margin-bottom: .5rem; }
+    .case-fold > div { padding: .25rem .4rem .55rem; }
+  }
+  @media (max-width: 67rem) and (min-width: 56.01rem), (max-width: 45rem) {
+    .sequence-layout { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+    .js-ready .sequence-return { display: inline-block; }
+  }
+  @media (max-width: 860px) {
+    .wrap { grid-template-columns: 1fr; gap: 24px; }
+    header.mast, nav.toc, main, footer { grid-column: 1; grid-row: auto; }
+    nav.toc { position: static; max-height: none; }
+    nav.toc ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: 0 12px; }
+    nav.toc a { border-left: 0; border-bottom: 2px solid var(--line); padding-left: 0; }
+    nav.toc a:hover, nav.toc a:focus-visible { border-bottom-color: var(--cinnabar); }
+    .quick-path { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 33rem) {
+    .sequence-actor { font-size: .73rem; }
+    .sequence-actor small { font-size: .69rem; }
+  }
+  @media print {
+    body { background: #fff; }
+    .wrap { display: block; width: 100%; padding: 0; }
+    nav.toc { display: none; }
+    header.mast { margin-bottom: 16px; }
+    section { padding: 18px 0 0; break-inside: avoid-page; }
+    :is(#walkthrough, [data-sequences]) .case-panel[hidden],
+    :is(#walkthrough, [data-sequences]) .case-branch[hidden],
+    :is(#walkthrough, [data-sequences]) .step-note[hidden] { display: block !important; }
+    :is(#walkthrough, [data-sequences]) .case-options,
+    :is(#walkthrough, [data-sequences]) .step-controls,
+    :is(#walkthrough, [data-sequences]) .sequence-return { display: none !important; }
+    :is(#walkthrough, [data-sequences]) .branch-title { display: block; }
+    .sequence-layout { display: block; }
+    .sequence-board, .step-note, .card, .route, .diagram-scroll { break-inside: avoid; }
+    .diagram-scroll svg { min-width: 0; }
+    .diagram-hint { display: none; }
+  }
+  th code { background: transparent; color: #f6f1e7; padding: 0; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="mast">
+    <p class="kicker">Repository Walkthrough · Source Reading Report</p>
+    <h1>飞廉（feilian）代码走读报告：Agent Hint 与任务级 KV Cache 管理</h1>
+    <p class="lede">飞廉把 vLLM v0.26.0 与 vLLM-Ascend v0.26.0rc1 整树收入同一仓库，叠加 agent_hint 协议，在昇腾上实现 Agent 任务级的 KV Cache 回收、驱逐与远端预取。本报告基于 HEAD 483926c 的静态走读，用三条真实请求路径串起 vLLM 插件接口、三区空闲队列、SessionAwareManager 与 AscendStore 预取确认链路。</p>
+    <div class="meta"><span>仓库 Hellowujie2009/feilian</span><span>HEAD 483926c · 2026-12-09</span><span>分析日期 2026-12-22</span><span>静态走读 · 单测未运行（无 torch）</span></div>
+  </header>
+  <nav class="toc" aria-label="目录">
+    <p class="toc-title">Contents</p>
+    <ul><li><a href="#walkthrough">沿三条请求路径读代码</a></li>
+<li><a href="#overview">项目定位与仓库边界</a></li>
+<li><a href="#architecture">架构总览与组件关系</a></li>
+<li><a href="#modules">核心模块与选型</a></li>
+<li><a href="#state">状态归属与分区规则</a></li>
+<li><a href="#protocol">agent_hint 协议速查</a></li>
+<li><a href="#review">设计评审与遗留风险</a></li>
+<li><a href="#release">版本、验证与测试</a></li>
+<li><a href="#reading">阅读路线</a></li>
+<li><a href="#scope">分析范围与证据说明</a></li>
+</ul>
+  </nav>
+  <main>
+    <section id="walkthrough" aria-labelledby="walkthrough-title">
+  <h2 id="walkthrough-title">沿三条请求路径读代码</h2>
+  <p>飞廉的所有改动都围绕同一件事：<strong>让 Agent 任务的生命周期参与 KV Cache 的保留与回收决策</strong>。vLLM 负责把请求、钩子和块池事件送进来；vLLM-Ascend 负责记住「哪条历史属于哪个任务、哪个物理块属于哪些任务、哪些块应先被复用」。下面用三条真实入口把这条链路串起来。</p>
+
+  <h3 id="start">从你要做的事开始</h3>
+  <ul class="quick-path">
+    <li>
+      <a href="#case-request">新请求进来了，任务归属是在哪一步写入的？</a>
+      <p>跟一次带 <code>agent_hint</code> 的普通推理请求：HTTP 校验 → DP 路由 → 调度钩子 → 块归属回调 → 三区空闲队列。</p>
+    </li>
+    <li>
+      <a href="#case-close">任务结束了，显存为什么没按预期释放？</a>
+      <p>跟一次 <code>close_task</code> 管理请求：它只解除本任务自己的 owner，不碰在途引用和共享块，并返回回执说明实际动作。</p>
+    </li>
+    <li>
+      <a href="#case-prefetch">主动预取为什么没生效，或担心提前命中？</a>
+      <p>跟一次 <code>prefetch</code> 从入队、绝对区间加载到全部 TP rank 确认后才发布命中的完整链路。</p>
+    </li>
+  </ul>
+
+  <div class="callout summary">
+    <p><strong>四条带源码依据的架构结论</strong></p>
+    <ol>
+      <li><strong>vLLM 只做传输与插件接口，策略全部在 Ascend 侧。</strong><code>AgentHintManager</code> 基类是空实现（<code>vllm/vllm/v1/core/agent_hint_manager.py:33-74</code>）；<code>AscendAgentHintBackend</code> 通过 <code>create_kv_cache_block</code> / <code>create_free_kv_cache_block_queue</code> 替换块对象与空闲队列，再通过 <code>register_session_event_callbacks</code> 接入分配与命中回调（<code>vllm-ascend/vllm_ascend/core/agent_hint/backend.py:20-56</code>、<code>manager.py:37-51</code>）。</li>
+      <li><strong>归属靠逻辑表、反向索引与回调三处保持一致。</strong><code>_session_hashes[sid]</code> 按 <code>hash_block_size</code> 有序记录历史；<code>_hash_state[h].ref_sessions</code> 记录逻辑 owner；<code>block.sessions</code> 记录物理块 owner；每个 <code>BlockHashState</code> 按组保存多个物理块 ID，CoW 与别名转移经 <code>BlockPool.move_block_hashes</code> 回调同步（<code>session_aware_manager.py:61-134</code>、<code>block_pool.py:642-660</code>）。</li>
+      <li><strong>回收优先级编码在空闲队列的分区里。</strong>A 区（无 session 归属）最先被复用，其次是 B 区（按 owner 数分 10 个桶、桶内 FIFO），C 区（TTL 保护，堆 + 链表）最后；<code>ref_cnt &gt; 0</code> 的在途块根本不在队列中（<code>free_kv_cache_block_queue.py:110-152</code>、<code>377-420</code>、<code>801-815</code>）。</li>
+      <li><strong>管理请求已与模型推理解耦。</strong><code>manage_request=true</code> 在 <code>EngineCore</code> 中被拦截并直接返回回执；主动预取由调度步的 <code>on_step</code> 驱动，目标块先以 <code>delay_cache_blocks=True</code> 预留，等全部 TP rank 回执后才经 <code>cache_blocks</code> 发布（<code>core.py:431-457</code>、<code>session_aware_pooling_manager.py:299-359</code>、<code>pool_scheduler.py:1152-1168</code>）。</li>
+    </ol>
+    <p>证据边界：仓库内测试均为 CPU 隔离用例（mock 连接器与设备池），README 明说昇腾编译、模型推理与性能基准尚待实机验证（<code>README.md:19</code>）。</p>
+  </div>
+
+  <p><a href="#architecture">跳到组件关系图 →</a></p>
+
+  <h3 id="walkthrough-cases">三个入口案例</h3>
+  <div class="case-options" aria-label="选择案例" role="group" hidden>
+    <button type="button" data-case-target="case-request" aria-controls="case-request" aria-pressed="false">普通推理请求</button>
+    <button type="button" data-case-target="case-close" aria-controls="case-close" aria-pressed="false">close_task 管理请求</button>
+    <button type="button" data-case-target="case-prefetch" aria-controls="case-prefetch" aria-pressed="false">prefetch 主动预取</button>
+  </div>
+
+  <!-- ============================== 案例一 ============================== -->
+  <article class="case-panel" id="case-request" aria-labelledby="case-request-title">
+    <h3 id="case-request-title">案例一：普通推理请求（续轮命中 + 追加尾块）</h3>
+    <p class="case-intro">Agent harness 以同一 <code>session_id</code> 发起下一轮 Chat Completions，携带完整历史并设置 <code>routing: "session"</code>。本例追到块归属被写入、空闲块进入正确分区、请求结束后归属保留的完整路径。部署条件：<code>VLLM_ASCEND_ENABLE_AGENT_HINT=1</code> 且开启前缀缓存；不需要远端连接器。</p>
+    <div class="case-branch" id="case-request-normal">
+      <h4 class="branch-title">续轮命中已有前缀并追加尾块</h4>
+      <p class="case-outcome">同一 DP 副本命中已有前缀块并分配少量新块；这些块的 <code>sessions</code> 写入该任务，按是否带 TTL 进入 C 区，否则进入 B 区。请求结束后历史缓存保留，下一轮仍可命中。</p>
+      <div class="sequence-layout">
+        <div>
+          <div class="sequence-board" id="case-request-normal-diagram" role="group" aria-label="普通推理请求时序图" style="--lane-count:5">
+            <div class="sequence-actors" aria-hidden="true">
+              <span class="sequence-actor"><strong>调用方</strong><small>Agent harness</small></span>
+              <span class="sequence-actor"><strong>OpenAI 前端</strong><small>protocol / serving</small></span>
+              <span class="sequence-actor"><strong>EngineCore</strong><small>DP 路由 / 入队</small></span>
+              <span class="sequence-actor"><strong>Scheduler</strong><small>HintManager / SAM</small></span>
+              <span class="sequence-actor"><strong>BlockPool</strong><small>KVCache / 三区队列</small></span>
+            </div>
+            <div class="sequence-messages">
+              <div class="sequence-lifelines" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>
+              <a class="sequence-message" href="#req-1" style="--arrow-left:10%;--arrow-width:20%" aria-label="1. 调用方向 OpenAI 前端提交带 agent_hint 的推理请求">
+                <span class="message-text">1. 提交带 agent_hint 的推理请求</span><span class="message-arrow" aria-hidden="true"></span>
+              </a>
+              <a class="sequence-message self" href="#req-2" style="--arrow-left:26%;--arrow-width:8%" aria-label="2. OpenAI 前端校验 agent_hint 并透传为 opaque dict">
+                <span class="message-text">2. 校验并透传 agent_hint</span><span class="message-arrow" aria-hidden="true"></span>
+              </a>
+              <a class="sequence-message" href="#req-3" style="--arrow-left:30%;--arrow-width:20%" aria-label="3. 前端构造引擎请求，按 routing=session 选择 DP 副本">
+                <span class="message-text">3. 构造请求 + 按 session 路由</span><span class="message-arrow" aria-hidden="true"></span>
+              </a>
+              <a class="sequence-message" href="#req-4" style="--arrow-left:50%;--arrow-width:20%" aria-label="4. EngineCore 加到调度器：注册 session，调度时 diff 注册 block hashes">
+                <span class="message-text">4. 注册 session + 登记 block hashes</span><span class="message-arrow" aria-hidden="true"></span>
+              </a>
+              <a class="sequence-message" href="#req-5" style="--arrow-left:70%;--arrow-width:20%" aria-label="5. Scheduler 分配槽位，命中与新增块触发回调">
+                <span class="message-text">5. allocate_slots + 块回调</span><span class="message-arrow" aria-hidden="true"></span>
+              </a>
+              <a class="sequence-message self" href="#req-6" style="--arrow-left:86%;--arrow-width:8%" aria-label="6. BlockPool 回调写入物理块归属并重排空闲队列分区">
+                <span class="message-text">6. 写归属 + 分区重排</span><span class="message-arrow" aria-hidden="true"></span>
+              </a>
+              <a class="sequence-message" href="#req-7" style="--arrow-left:70%;--arrow-width:20%" aria-label="7. 请求结束释放引用，执行挂起编辑，块按归属保留">
+                <span class="message-text">7. 请求结束：释放引用 / 挂起编辑</span><span class="message-arrow" aria-hidden="true"></span>
+              </a>
+              <a class="sequence-message reply leftward" href="#req-8" style="--arrow-left:10%;--arrow-width:40%" aria-label="8. EngineCore 向前端与调用方返回生成结果">
+                <span class="message-text">8. 返回生成结果（SSE / JSON）</span><span class="message-arrow" aria-hidden="true"></span>
+              </a>
+            </div>
+          </div>
+          <p class="sequence-legend">时间向下 · 实线调用 · 虚线返回 · 空心箭头表示异步调用</p>
+        </div>
+        <div class="sequence-notes">
+          <div class="step-controls" hidden>
+            <p class="step-count" aria-live="polite" aria-atomic="true">第 <span data-step-current>1</span> 步，共 <span data-step-total>8</span> 步</p>
+            <button type="button" data-previous>上一步</button>
+            <button type="button" data-next>下一步</button>
+          </div>
+          <article class="step-note" id="req-1">
+            <h4>1. 提交带 agent_hint 的推理请求</h4>
+            <p class="step-lanes">调用方 → OpenAI 前端</p>
+            <p>请求通过 OpenAI SDK 的 <code>extra_body</code> 机制在 Chat Completions 请求体中携带 <code>agent_hint</code> 字典；注释写明全部字段收纳在该字典下。这里用 <code>cache_control</code> 给前若干块加 300 秒临时保护。</p>
+            <pre><code>POST /v1/chat/completions
+{
+  "model": "...",
+  "messages": [...],
+  "agent_hint": {
+    "session_id": "run-794e6d",
+    "routing": "session",
+    "cache_control": {"type": "ephemeral", "ttl": 300, "block_offset": 16}
+  }
+}</code></pre>
+            <details class="sources"><summary>定位源码</summary><ul class="step-sources">
+              <li><code>vllm/vllm/entrypoints/openai/chat_completion/protocol.py:250-253</code></li>
+              <li><code>docs/agent-hint-kv-cache-design.md:7-27</code></li>
+            </ul></details>
+          </article>
+          <article class="step-note" id="req-2">
+            <h4>2. 校验并透传 agent_hint</h4>
+            <p class="step-lanes">OpenAI 前端 → 自身（pydantic 校验）</p>
+            <p><code>_validate_agent_hint</code> 是 <code>model_validator(mode="after")</code>：检查 <code>session_id</code> 为字符串，<code>cache_control</code> 与 <code>context_management</code> 为对象，<code>manage_request</code> 为布尔值，管理请求强制 <code>n=1</code>，<code>edits</code> 为列表。非管理请求缺少 <code>session_id</code> 时只告警并清空 <code>agent_hint</code>；管理请求缺少 <code>session_id</code> 直接报错。</p>
+            <p>校验通过后，<code>agent_hint</code> 作为不透明 <code>dict</code> 原样向下传：渲染器写入 <code>engine_input["agent_hint"]</code>，<code>InputProcessor</code> 再放进 <code>EngineCoreRequest(agent_hint=...)</code>，<code>Request</code> 对象持有同一字典。</p>
+            <details class="sources"><summary>定位源码</summary><ul class="step-sources">
+              <li><code>vllm/vllm/entrypoints/openai/chat_completion/protocol.py:993-1038</code></li>
+              <li><code>vllm/vllm/renderers/online_renderer.py:422-423</code></li>
+              <li><code>vllm/vllm/v1/engine/input_processor.py:373-408</code></li>
+              <li><code>vllm/vllm/v1/request.py:219-220</code></li>
+            </ul></details>
+          </article>
+          <article class="step-note" id="req-3">
+            <h4>3. 构造请求 + 按 session 路由</h4>
+            <p class="step-lanes">OpenAI 前端 → EngineCore（DP 负载均衡）</p>
+            <p>前端调用 <code>add_request</code>。多副本负载均衡的选择顺序是：显式 <code>data_parallel_rank</code> → pooling 的迟到交互索引 → <code>agent_hint.routing == "session"</code> 时用 <code>zlib.crc32(session_id) % len(core_engines)</code> → 最小排队负载。注释强调同一 DP 拓扑下，推理请求与控制请求必须选中同一 owner，否则管理命令会落到没有对应状态的副本。</p>
+            <details class="sources"><summary>定位源码</summary><ul class="step-sources">
+              <li><code>vllm/vllm/v1/engine/core_client.py:1441-1460</code></li>
+              <li><code>vllm/vllm/v1/engine/core_client.py:319-326</code></li>
+              <li><code>docs/agent-hint-kv-cache-design.md:11</code></li>
+            </ul></details>
+          </article>
+          <article class="step-note" id="req-4">
+            <h4>4. 注册 session + 登记 block hashes</h4>
+            <p class="step-lanes">EngineCore → Scheduler / AscendAgentHintManager</p>
+            <p><code>Scheduler.add_request</code> 在入队后调用 <code>agent_hint_manager.on_request_added</code>：对普通请求记录 <code>start_request(session_id, request_id)</code>，并把随附的 edits 挂起（<code>prefetch</code> 与 <code>close_task</code> 会被过滤掉，不延迟执行）。</p>
+            <p>调度每个请求前调用 <code>on_request_scheduled</code>：比较 <code>len(request.block_hashes)</code> 与上次记录值，只在哈希数变化时调 <code>register_session_block_hash</code>。后者有两条快路径：长度相等且首尾相同直接 touch LRU；纯追加只注册新增尾部；否则由 <code>SessionStateManager.set_session_block_hashes</code> 做全量 diff。</p>
+            <details class="sources"><summary>定位源码</summary><ul class="step-sources">
+              <li><code>vllm/vllm/v1/core/sched/scheduler.py:2177</code></li>
+              <li><code>vllm-ascend/vllm_ascend/core/agent_hint/manager.py:71-89</code></li>
+              <li><code>vllm-ascend/vllm_ascend/core/agent_hint/session_aware_manager.py:566-627</code></li>
+              <li><code>vllm-ascend/vllm_ascend/core/agent_hint/session_aware_manager.py:1053-1113</code></li>
+            </ul></details>
+          </article>
+          <article class="step-note" id="req-5">
+            <h4>5. allocate_slots + 块回调</h4>
+            <p class="step-lanes">Scheduler → KVCacheManager / BlockPool</p>
+            <p><code>allocate_slots</code> 命中前缀时调 <code>record_local_cache_hit</code> → <code>_on_block_cache_hit</code> 回调；本次新缓存下来的完整块由 <code>KVCacheManager.cache_blocks</code> → <code>_on_blocks_allocated</code> 回调。两个回调都在 <code>AscendAgentHintManager.__init__</code> 注册到 <code>kv_cache_manager</code> 上。</p>
+            <p>异步远端提交完成后的 <code>cache_blocks</code> 也走同一入口，因此延迟提交的块同样能绑定归属。</p>
+            <details class="sources"><summary>定位源码</summary><ul class="step-sources">
+              <li><code>vllm-ascend/vllm_ascend/core/agent_hint/manager.py:48-51</code></li>
+              <li><code>vllm/vllm/v1/core/kv_cache_manager.py:697-708</code></li>
+              <li><code>vllm/vllm/v1/core/kv_cache_manager.py:772-783</code></li>
+            </ul></details>
+          </article>
+          <article class="step-note" id="req-6">
+            <h4>6. 写归属 + 分区重排</h4>
+            <p class="step-lanes">BlockPool → SessionAwareManager → 三区空闲队列</p>
+            <p><code>_register_blocks_to_session</code> 对每个已提交块做三件事：</p>
+            <ol>
+              <li>在 <code>_hash_state</code> 找到对应 state，确认 <code>session_id</code> 在 <code>ref_sessions</code> 中后，把该物理块 ID 写入 <code>state.add_block_id(group_id, block_id)</code>；并遍历 <code>cached_block_hashes_by_block</code> 里的别名一并绑定。</li>
+              <li>把 <code>session_id</code> 加入 <code>block.sessions</code>（懒分配 set，未用到的槽不占集合内存）。</li>
+              <li>若 <code>cache_control</code> 落在该块范围内，则把 TTL 截止时间写入块；否则只按 owner 保留。</li>
+            </ol>
+            <p>块在空闲队列中的位置由 <code>_update_block_meta</code> → <code>on_block_meta_changed</code> 重算：有未到期 TTL 进 C 区；无 TTL 但有 session 引用进 B 区；两者都没有回 A 区。<code>popleft</code> 始终从链表头取块，也就是先消费 A 区，再消费 B 区 owner 数最低的桶，最后才动 C 区。</p>
+            <details class="sources"><summary>定位源码</summary><ul class="step-sources">
+              <li><code>vllm-ascend/vllm_ascend/core/agent_hint/session_aware_manager.py:187-238</code></li>
+              <li><code>vllm-ascend/vllm_ascend/core/agent_hint/session_aware_manager.py:629-652</code></li>
+              <li><code>vllm-ascend/vllm_ascend/core/agent_hint/free_kv_cache_block_queue.py:801-815</code></li>
+              <li><code>vllm-ascend/vllm_ascend/core/agent_hint/free_kv_cache_block_queue.py:377-420</code></li>
+            </ul></details>
+          </article>
+          <article class="step-note" id="req-7">
+            <h4>7. 请求结束：释放引用 / 挂起编辑</h4>
+            <p class="step-lanes">Scheduler → BlockPool / SessionAwareManager</p>
+            <p>调度器释放请求块并调用 <code>on_request_finished</code>：<code>SessionAwareManager.on_request_completed</code> 执行该请求挂起的 edits（如 offload/evict），再 <code>finish_request</code> 清除活跃请求计数。若请求在关闭任务时已被 fence，<code>request_owner_hint</code> 会清掉其解析缓存，后续回调不再为该任务重新登记。</p>
+            <p>块回到空闲队列时 <code>ref_cnt</code> 归零，但因为 <code>block.sessions</code> 仍保有该任务，块落入 B 区（或仍在有效 TTL 内的 C 区），不会被先消耗 A 区的普通请求顶掉。物理映射变化时 <code>on_block_hashes_removed</code> 会解绑旧槽或在 CoW 时把归属转移给 replacement 块。</p>
+            <details class="sources"><summary>定位源码</summary><ul class="step-sources">
+              <li><code>vllm/vllm/v1/core/sched/scheduler.py:2265-2277</code></li>
+              <li><code>vllm-ascend/vllm_ascend/core/agent_hint/session_aware_manager.py:537-550</code></li>
+              <li><code>vllm-ascend/vllm_ascend/core/agent_hint/session_aware_manager.py:135-143</code></li>
+              <li><code>vllm-ascend/vllm_ascend/core/agent_hint/session_aware_manager.py:257-274</code></li>
+              <li><code>vllm/vllm/v1/core/block_pool.py:642-660</code></li>
+            </ul></details>
+          </article>
+          <article class="step-note" id="req-8">
+            <h4>8. 返回生成结果</h4>
+            <p class="step-lanes">EngineCore → 调用方（经前端输出处理）</p>
+            <p>普通推理请求按正常路径生成 token，前端以 SSE 或完整 JSON 返回；<code>agent_hint_response</code> 只在管理请求上有值（<code>OutputProcessor</code> 从 <code>EngineCoreOutput</code> 拷贝）。流式生成器在 <code>agent_hint_response</code> 非空时会保留无 token 的 chunk，这正是管理回执能走同一条聊天接口返回的原因。</p>
+            <details class="sources"><summary>定位源码</summary><ul class="step-sources">
+              <li><code>vllm/vllm/v1/engine/output_processor.py:387</code></li>
+              <li><code>vllm/vllm/entrypoints/openai/chat_completion/serving.py:733-734</code></li>
+              <li><code>vllm/vllm/entrypoints/openai/chat_completion/serving.py:1081</code></li>
+            </ul></details>
+          </article>
+          <a class="sequence-return" href="#case-request-normal-diagram">回到时序图</a>
+        </div>
+      </div>
+    </div>
+  </article>
+
+  <!-- ============================== 案例二 ============================== -->
+  <article class="case-panel" id="case-close" aria-labelledby="case-close-title">
+    <h3 id="case-close-title">案例二：close_task 管理请求</h3>
+    <p class="case-intro">harness 在一个任务真正结束时发送 <code>manage_request: true</code> 的 <code>close_task</code>，希望解除该任务的本地保留、让它的独占缓存优先让出 HBM。管理请求不执行模型，直接返回一张回执。部署条件同案例一。</p>
+    <div class="case-options" aria-label="选择分支" role="group" hidden>
+      <button type="button" data-branch-target="case-close-normal" aria-controls="case-close-normal" aria-pressed="false">合法 close_task</button>
+      <button type="button" data-branch-target="case-close-invalid" aria-controls="case-close-invalid" aria-pressed="false">HTTP 校验失败</button>
+    </div>
+
+    <div class="case-branch" id="case-close-normal">
+      <h4 class="branch-title">合法 close_task：解除本地保留并返回回执</h4>
+      <p class="case-outcome">只解除接收命令的引擎上该任务的本地保留：独占、无读写引用且无共享别名的块被撤销 APC 索引并优先覆盖；共享块与在途写入保持原位；回执中的 <code>actual_op_block_num</code> 是处理的逻辑 hash 数。关闭本地任务不删除远端公共对象。</p>
+      <div class="sequence-layout">
+        <div>
+          <div class="sequence-board" id="case-close-normal-diagram" role="group" aria-label="close_task 管理请求时序图" style="--lane-count:5">
+            <div class="sequence-actors" aria-hidden="true">
+              <span class="sequence-actor"><strong>调用方</strong><small>Agent harness</small></span>
+              <span class="sequence-actor"><strong>OpenAI 前端</strong><small>protocol / serving</small></span>
+              <span class="sequence-actor"><strong>EngineCore</strong><small>core.py</small></span>
+              <span class="sequence-actor"><strong>Scheduler</strong><small>HintManager / SAM</small></span>
+              <span class="sequence-actor"><strong>BlockPool</strong><small>KVCache / 三区队列</small></span>
+            </div>
+            <div class="sequence-messages">
+              <div class="sequence-lifelines" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>
+              <a class="sequence-message" href="#close-1" style="--arrow-left:10%;--arrow-width:20%" aria-label="1. 调用方发送 manage_request 的 close_task 请求">
+                <span class="message-text">1. 发送 manage_request close_task</span><span class="message-arrow" aria-hidden="true"></span>
+              </a>
+              <a class="sequence-message self" href="#close-2" style="--arrow-left:26%;--arrow-width:8%" aria-label="2. 前端校验 close_task 约束与 n=1">
+                <span class="message-text">2. 校验 close_task 约束</span><span class="message-arrow" aria-hidden="true"></span>
+              </a>
+              <a class="sequence-message" href="#close-3" style="--arrow-left:30%;--arrow-width:20%" aria-label="3. 按 session 路由并投递到 EngineCore 输入队列">
+                <span class="message-text">3. 路由并投递到 EngineCore</span><span class="message-arrow" aria-hidden="true"></span>
+              </a>
+              <a class="sequence-message self" href="#close-4" style="--arrow-left:46%;--arrow-width:8%" aria-label="4. EngineCore 拦截管理请求，不执行模型，必要时构造 invalid 回执">
+                <span class="message-text">4. 拦截管理请求，不跑模型</span><span class="message-arrow" aria-hidden="true"></span>
+              </a>
+              <a class="sequence-message" href="#close-5" style="--arrow-left:50%;--arrow-width:20%" aria-label="5. 调度器转交 HintManager，SessionController 执行 close_task 编辑">
+                <span class="message-text">5. 转交 HintManager 执行 close_task</span><span class="message-arrow" aria-hidden="true"></span>
+              </a>
+              <a class="sequence-message" href="#close-6" style="--arrow-left:70%;--arrow-width:20%" aria-label="6. close_task 解除本任务 owner 并撤销独占块的 APC 索引">
+                <span class="message-text">6. 解绑 owner + evict 独占块</span><span class="message-arrow" aria-hidden="true"></span>
+              </a>
+              <a class="sequence-message self" href="#close-7" style="--arrow-left:86%;--arrow-width:8%" aria-label="7. 块集合清空后移入 A 区，成为优先 victim">
+                <span class="message-text">7. 移入 A 区，优先复用</span><span class="message-arrow" aria-hidden="true"></span>
+              </a>
+              <a class="sequence-message reply leftward" href="#close-8" style="--arrow-left:10%;--arrow-width:40%" aria-label="8. EngineCore 返回包含 edit_results 的回执">
+                <span class="message-text">8. 返回 edit_results 回执</span><span class="message-arrow" aria-hidden="true"></span>
+              </a>
+            </div>
+          </div>
+          <p class="sequence-legend">时间向下 · 实线调用 · 虚线返回 · 空心箭头表示异步调用</p>
+        </div>
+        <div class="sequence-notes">
+          <div class="step-controls" hidden>
+            <p class="step-count" aria-live="polite" aria-atomic="true">第 <span data-step-current>1</span> 步，共 <span data-step-total>8</span> 步</p>
+            <button type="button" data-previous>上一步</button>
+            <button type="button" data-next>下一步</button>
+          </div>
+          <article class="step-note" id="close-1">
+            <h4>1. 发送 manage_request close_task</h4>
+            <p class="step-lanes">调用方 → OpenAI 前端</p>
+            <p>文档给出的结束任务请求体如下：<code>close_task</code> 必须配合 <code>manage_request: true</code> 且 <code>target</code> 为 <code>session</code>。</p>
+            <pre><code>POST /v1/chat/completions
+{
+  "model": "...", "messages": [...],
+  "agent_hint": {
+    "session_id": "run-794e6d",
+    "routing": "session",
+    "context_management": {
+      "manage_request": true,
+      "edits": [{"type": "close_task", "target": "session"}]
+    }
+  }
+}</code></pre>
+            <details class="sources"><summary>定位源码</summary><ul class="step-sources">
+              <li><code>docs/agent-hint-kv-cache-design.md:13-24</code></li>
+              <li><code>vllm/vllm/entrypoints/openai/chat_completion/protocol.py:994-1038</code></li>
+            </ul></details>
+          </article>
+          <article class="step-note" id="close-2">
+            <h4>2. 校验 close_task 约束</h4>
+            <p class="step-lanes">OpenAI 前端 → 自身（pydantic 校验）</p>
+            <p>校验规则：<code>manage_request</code> 必须为布尔值；为真时 <code>n</code> 只能是 <code>None</code> 或 <code>1</code>；<code>edits</code> 中每条 <code>close_task</code> 必须满足 <code>manage_request=true</code>、<code>target="session"</code> 且不带 <code>block_start/block_end</code>；缺 <code>session_id</code> 直接报错。任何一条失败都抛 <code>ValueError</code>，在 FastAPI 层映射为 HTTP 400。</p>
+            <details class="sources"><summary>定位源码</summary><ul class="step-sources">
+              <li><code>vllm/vllm/entrypoints/openai/chat_completion/protocol.py:1003-1038</code></li>
+              <li><code>vllm/vllm/entrypoints/serve/utils/server_utils.py:488-533</code></li>
+            </ul></details>
+          </article>
+          <article class="step-note" id="close-3">
+            <h4>3. 路由并投递到 EngineCore</h4>
+            <p class="step-lanes">OpenAI 前端 → EngineCore（MP 输入队列）</p>
+            <p>前端按 <code>routing: "session"</code> 用 <code>crc32(session_id) % len(core_engines)</code> 选中副本（显式 rank 优先）。MP 模式下 <code>EngineCoreProc._handle_client_request</code> 在处理 <code>ADD</code> 时先调用 <code>process_agent_hint_management_request</code>，命中就直接投递回执并返回，不进入 <code>add_request</code>。</p>
+            <details class="sources"><summary>定位源码</summary><ul class="step-sources">
+              <li><code>vllm/vllm/v1/engine/core_client.py:1447-1453</code></li>
+              <li><code>vllm/vllm/v1/engine/core.py:1516-1537</code></li>
+            </ul></details>
+          </article>
+          <article class="step-note" id="close-4">
+            <h4>4. 拦截管理请求，不跑模型</h4>
+            <p class="step-lanes">EngineCore → 自身</p>
+            <p><code>process_agent_hint_management_request</code> 先问 <code>scheduler.is_agent_hint_management_request</code>（即 <code>manage_request is True</code>），再调 <code>register_agent_hint_management_request</code> 拿回执，包成 <code>EngineCoreOutput(finish_reason=STOP, agent_hint_response=response)</code>。若执行中抛 <code>TypeError</code> / <code>ValueError</code> 且确实是管理请求，则返回 <code>{"session_id": ..., "status": "invalid", "reason": ...}</code>，同样不调度生成。</p>
+            <details class="sources"><summary>定位源码</summary><ul class="step-sources">
+              <li><code>vllm/vllm/v1/engine/core.py:431-457</code></li>
+              <li><code>vllm/vllm/v1/core/sched/scheduler.py:440-444</code></li>
+            </ul></details>
+          </article>
+          <article class="step-note" id="close-5">
+            <h4>5. 转交 HintManager 执行 close_task</h4>
+            <p class="step-lanes">Scheduler → AscendAgentHintManager → SessionController</p>
+            <p><code>AscendAgentHintManager.register_kvc_management_request</code> 解析 hint 并调用 <code>SessionAwareManager.register_agent_hint(request_id, session_id, context_management)</code>。管理请求不走 <code>start_request</code>，直接由 <code>SessionController.process_request_edits</code> 逐条同步执行 edits，返回 <code>edit_results</code> 列表。</p>
+            <p><code>_execute_single_edit</code> 对 <code>close_task</code> 单独分支：先记录 <code>expected_op_block_num = get_session_length(sid)</code>，再调用 <code>close_task(sid)</code> 作为 <code>actual_op_block_num</code>。</p>
+            <details class="sources"><summary>定位源码</summary><ul class="step-sources">
+              <li><code>vllm-ascend/vllm_ascend/core/agent_hint/manager.py:53-69</code></li>
+              <li><code>vllm-ascend/vllm_ascend/core/agent_hint/session_aware_manager.py:566-582</code></li>
+              <li><code>vllm-ascend/vllm_ascend/core/agent_hint/session_aware_manager.py:1053-1089</code></li>
+              <li><code>vllm-ascend/vllm_ascend/core/agent_hint/session_aware_manager.py:1146-1156</code></li>
+            </ul></details>
+          </article>
+          <article class="step-note" id="close-6">
+            <h4>6. 解绑 owner + evict 独占块</h4>
+            <p class="step-lanes">SessionAwareManager → BlockPool / 队列</p>
+            <p><code>close_task(session_id)</code> 的顺序（<code>session_aware_manager.py:506-534</code>）：</p>
+            <ol>
+              <li><code>take_active_requests</code> 取出该 session 在途请求，把 request_id 加入 <code>_closed_requests</code>，作为 fence：这些请求对象之后的回调不再被当作本任务 owner。</li>
+              <li>取消挂起 edits 与预取（发出 <code>cancel_session_prefetch</code> 事件）。</li>
+              <li><code>classify_evict_work(..., is_session_op=True)</code> 分类出 <code>hbm_and_remote_work</code>（独占或需远端删除）与 <code>hbm_only_work</code>；<code>apply_evict_kvblock</code> 只从 <code>block.sessions</code> 摘除本任务，并跳过：当前槽已被同 session 的其他存活 hash 别名占用、或仍被其他 owner 引用的情况。</li>
+              <li>移除该任务的 hash 级 TTL 条目 <code>(0, session_id)</code>。</li>
+              <li>仅对同时满足「<code>ref_cnt == 0</code>、无其他 session 引用、<code>block_hash</code> 非空、别名 hash 已无存活逻辑 owner」的独占槽调用 <code>pool.evict_blocks</code>，即刻撤销 APC 哈希映射。</li>
+            </ol>
+            <p>返回值是解除的逻辑 hash 数（即 <code>len(detached)</code>）。在途引用、共享 owner 与远端对象都保持不动。</p>
+            <details class="sources"><summary>定位源码</summary><ul class="step-sources">
+              <li><code>vllm-ascend/vllm_ascend/core/agent_hint/session_aware_manager.py:506-534</code></li>
+              <li><code>vllm-ascend/vllm_ascend/core/agent_hint/session_aware_manager.py:343-381</code></li>
+              <li><code>vllm/vllm/v1/core/block_pool.py:755-790</code></li>
+              <li><code>vllm-ascend/tests/ut/core/test_agent_hint_block_lifecycle.py:117-201</code></li>
+            </ul></details>
+          </article>
+          <article class="step-note" id="close-7">
+            <h4>7. 移入 A 区，优先复用</h4>
+            <p class="step-lanes">BlockPool → 三区空闲队列（自身）</p>
+            <p>被解绑的块如果 <code>ref_cnt == 0</code>，<code>_update_block_meta</code> 触发 <code>on_block_meta_changed</code>：<code>sessions</code> 已空且 TTL 清零，块被 <code>promote_to_zone_a</code> 移到 A 区尾部，成为下一次 <code>popleft</code> 的优先 victim。仍被其他任务引用的共享块继续留在 B 区；被读写引用（<code>ref_cnt &gt; 0</code>）的块不在空闲队列里，不受影响。</p>
+            <p>自动回收路径（session 数超过 100）也调用同一个 <code>close_task</code>，但只解除本地保留，由存储端继续管理远端对象。</p>
+            <details class="sources"><summary>定位源码</summary><ul class="step-sources">
+              <li><code>vllm-ascend/vllm_ascend/core/agent_hint/free_kv_cache_block_queue.py:654-681</code></li>
+              <li><code>vllm-ascend/vllm_ascend/core/agent_hint/free_kv_cache_block_queue.py:801-815</code></li>
+              <li><code>vllm-ascend/vllm_ascend/core/agent_hint/session_aware_manager.py:552-564</code></li>
+              <li><code>docs/agent-hint-kv-cache-design.md:26-31</code></li>
+            </ul></details>
+          </article>
+          <article class="step-note" id="close-8">
+            <h4>8. 返回 edit_results 回执</h4>
+            <p class="step-lanes">EngineCore → 调用方（经前端输出处理）</p>
+            <p>EngineCore 把回执放入 <code>output_queue</code>（并在 <code>finished_requests</code> 中登记该 request_id），<code>OutputProcessor</code> 拷贝到 <code>RequestOutput.agent_hint_response</code>，最终写入 <code>ChatCompletionResponse.agent_hint_response</code> 或流式 chunk。回执包含 <code>session_id</code> 与每条 edit 的 <code>op_status</code>、<code>expected_op_block_num</code>、<code>actual_op_block_num</code>、<code>queued_op_block_num</code>、<code>fail_reason</code>。重复关闭一个已清空的任务返回成功且实际处理数为零。</p>
+            <details class="sources"><summary>定位源码</summary><ul class="step-sources">
+              <li><code>vllm/vllm/v1/engine/core.py:1527-1534</code></li>
+              <li><code>vllm/vllm/v1/engine/output_processor.py:387</code></li>
+              <li><code>vllm/vllm/entrypoints/openai/chat_completion/serving.py:733-734</code></li>
+              <li><code>vllm/vllm/entrypoints/openai/chat_completion/serving.py:1081</code></li>
+              <li><code>vllm-ascend/vllm_ascend/core/agent_hint/session_aware_manager.py:49-59</code></li>
+            </ul></details>
+          </article>
+          <a class="sequence-return" href="#case-close-normal-diagram">回到时序图</a>
+        </div>
+      </div>
+    </div>
+
+    <div class="case-branch" id="case-close-invalid">
+      <h4 class="branch-title">HTTP 校验失败：n=2 或 close_task 带偏移</h4>
+      <p class="case-outcome">请求在前端 pydantic 校验阶段被拒绝，HTTP 返回 400 <code>ErrorResponse</code>，不会进入 EngineCore，也不会调度任何生成。即使绕过 HTTP 到达引擎，引擎也会把它变成 <code>status: "invalid"</code> 回执而不是执行模型。</p>
+      <div class="sequence-layout">
+        <div>
+          <div class="sequence-board" id="case-close-invalid-diagram" role="group" aria-label="close_task 校验失败时序图" style="--lane-count:5">
+            <div class="sequence-actors" aria-hidden="true">
+              <span class="sequence-actor"><strong>调用方</strong><small>Agent harness</small></span>
+              <span class="sequence-actor"><strong>OpenAI 前端</strong><small>protocol / serving</small></span>
+              <span class="sequence-actor"><strong>EngineCore</strong><small>core.py</small></span>
+              <span class="sequence-actor"><strong>Scheduler</strong><small>HintManager / SAM</small></span>
+              <span class="sequence-actor"><strong>BlockPool</strong><small>KVCache / 三区队列</small></span>
+            </div>
+            <div class="sequence-messages">
+              <div class="sequence-lifelines" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>
+              <a class="sequence-message" href="#closebad-1" style="--arrow-left:10%;--arrow-width:20%" aria-label="1. 调用方发送非法管理请求：n=2，或 close_task 带 block_start">
+                <span class="message-text">1. 提交非法管理载荷</span><span class="message-arrow" aria-hidden="true"></span>
+              </a>
+              <a class="sequence-message reply leftward" href="#closebad-2" style="--arrow-left:10%;--arrow-width:20%" aria-label="2. 前端校验抛出 ValueError，返回 HTTP 400">
+                <span class="message-text">2. HTTP 400 校验错误</span><span class="message-arrow" aria-hidden="true"></span>
+              </a>
+            </div>
+          </div>
+          <p class="sequence-legend">时间向下 · 实线调用 · 虚线返回 · 空心箭头表示异步调用</p>
+        </div>
+        <div class="sequence-notes">
+          <div class="step-controls" hidden>
+            <p class="step-count" aria-live="polite" aria-atomic="true">第 <span data-step-current>1</span> 步，共 <span data-step-total>2</span> 步</p>
+            <button type="button" data-previous>上一步</button>
+            <button type="button" data-next>下一步</button>
+          </div>
+          <article class="step-note" id="closebad-1">
+            <h4>1. 提交非法管理载荷</h4>
+            <p class="step-lanes">调用方 → OpenAI 前端</p>
+            <p>典型非法情况：<code>manage_request=true</code> 同时 <code>n=2</code>；<code>close_task</code> 的 <code>target</code> 不是 <code>session</code>；<code>close_task</code> 带了 <code>block_start</code> / <code>block_end</code>；管理请求缺少 <code>session_id</code>。</p>
+            <pre><code>{
+  "agent_hint": {
+    "session_id": "run-794e6d",
+    "context_management": {
+      "manage_request": true,
+      "edits": [{"type": "close_task", "target": "session", "block_end": 3}]
+    }
+  },
+  "n": 2
+}</code></pre>
+            <details class="sources"><summary>定位源码</summary><ul class="step-sources">
+              <li><code>vllm/vllm/entrypoints/openai/chat_completion/protocol.py:1011-1038</code></li>
+              <li><code>vllm/tests/v1/engine/test_agent_hint_dispatch.py:190</code></li>
+            </ul></details>
+          </article>
+          <article class="step-note" id="closebad-2">
+            <h4>2. HTTP 400 校验错误</h4>
+            <p class="step-lanes">OpenAI 前端 → 调用方</p>
+            <p><code>_validate_agent_hint</code> 抛出 <code>ValueError</code>，pydantic 将其包装为 <code>RequestValidationError</code>；<code>validation_exception_handler</code> 返回 <code>ErrorResponse(type="Bad Request", code=400)</code>。请求没有到达 EngineCore。</p>
+            <p>补充检查点：若请求在引擎侧才触发 <code>TypeError</code> / <code>ValueError</code>（例如 edit 类型或 target 不受支持），<code>process_agent_hint_management_request</code> 会捕获并返回 <code>status: "invalid"</code> 的回执，仍然不运行模型。对应测试：<code>test_bad_management_payload_reports_invalid_without_running_model</code>、<code>test_invalid_management_envelope_cannot_schedule_generation</code>。</p>
+            <details class="sources"><summary>定位源码</summary><ul class="step-sources">
+              <li><code>vllm/vllm/entrypoints/serve/utils/server_utils.py:488-533</code></li>
+              <li><code>vllm/vllm/v1/engine/core.py:431-457</code></li>
+              <li><code>vllm/tests/v1/engine/test_agent_hint_dispatch.py:129-152</code></li>
+              <li><code>vllm/tests/v1/engine/test_agent_hint_dispatch.py:190-192</code></li>
+            </ul></details>
+          </article>
+          <a class="sequence-return" href="#case-close-invalid-diagram">回到时序图</a>
+        </div>
+      </div>
+    </div>
+  </article>
+
+  <!-- ============================== 案例三 ============================== -->
+  <article class="case-panel" id="case-prefetch" aria-labelledby="case-prefetch-title">
+    <h3 id="case-prefetch-title">案例三：prefetch 主动预取（AscendStore 远端）</h3>
+    <p class="case-intro">任务下一轮还需要之前的 KV，但数据只在远端存储里。harness 发一条 <code>prefetch</code> 管理请求，引擎按哈希查找远端匹配长度，把目标块预留为私有槽，经 TP worker 读入，直到所有参与 rank 确认成功才发布为可命中。部署条件：额外挂载 <code>AscendStoreConnector</code>（后端 Mooncake 或 Memcache），并且配置满足 <code>supports_hint_prefetch</code>（单组、密集 full attention、非 layerwise / 非压缩、非 EAGLE、同粒度等）。</p>
+    <div class="case-options" aria-label="选择分支" role="group" hidden>
+      <button type="button" data-branch-target="case-prefetch-success" aria-controls="case-prefetch-success" aria-pressed="false">两 TP rank 均确认并发布</button>
+      <button type="button" data-branch-target="case-prefetch-fail" aria-controls="case-prefetch-fail" aria-pressed="false">某 rank 读取失败</button>
+    </div>
+
+    <div class="case-branch" id="case-prefetch-success">
+      <h4 class="branch-title">两 TP rank 均确认并发布</h4>
+      <p class="case-outcome">本地已命中 64 token，远端可匹配到 128 token，粒度为 16：只有 4 个新增页被读入。首个 rank 回执到达时不发布；收齐 <code>tp_size</code> 个 rank 且全部成功后，下一调度步调用 <code>cache_blocks</code> 发布这 128 token 前缀，临时请求释放。</p>
+      <div class="sequence-layout">
+        <div>
+          <div class="sequence-board" id="case-prefetch-success-diagram" role="group" aria-label="prefetch 成功路径时序图" style="--lane-count:5">
+            <div class="sequence-actors" aria-hidden="true">
+              <span class="sequence-actor"><strong>调用方</strong><small>Agent harness</small></span>
+              <span class="sequence-actor"><strong>前端 + EngineCore</strong><small>protocol / core</small></span>
+              <span class="sequence-actor"><strong>Scheduler</strong><small>HintManager（SAM/SPM）</small></span>
+              <span class="sequence-actor"><strong>KVCacheManager</strong><small>BlockPool / 队列</small></span>
+              <span class="sequence-actor"><strong>AscendStore Connector</strong><small>pool_scheduler / worker</small></span>
+            </div>
+            <div class="sequence-messages">
+              <div class="sequence-lifelines" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>
+              <a class="sequence-message" href="#pf-1" style="--arrow-left:10%;--arrow-width:20%" aria-label="1. 调用方发送 manage_request prefetch 请求">
+                <span class="message-text">1. 发送 manage_request prefetch</span><span class="message-arrow" aria-hidden="true"></span>
+              </a>
+              <a class="sequence-message" href="#pf-2" style="--arrow-left:30%;--arrow-width:20%" aria-label="2. 管理请求短路到 HintManager，校验后进入预取队列">
+                <span class="message-text">2. 校验 + 预取入队</span><span class="message-arrow" aria-hidden="true"></span>
+              </a>
+              <a class="sequence-message reply leftward" href="#pf-3" style="--arrow-left:30%;--arrow-width:20%" aria-label="3. 返回受理回执：已入队数量，实际处理数为零">
+                <span class="message-text">3. 受理回执（仅入队）</span><span class="message-arrow" aria-hidden="true"></span>
+              </a>
+              <a class="sequence-message" href="#pf-4" style="--arrow-left:30%;--arrow-width:20%" aria-label="4. 下一调度步 on_step 驱动 process_prefetch_req 取队首">
+                <span class="message-text">4. on_step 驱动取队首</span><span class="message-arrow" aria-hidden="true"></span>
+              </a>
+              <a class="sequence-message" href="#pf-5" style="--arrow-left:50%;--arrow-width:20%" aria-label="5. 查本地命中与远端匹配长度，以 delay_cache_blocks 预留目标槽">
+                <span class="message-text">5. lookup + 预留私有槽 delay_cache</span><span class="message-arrow" aria-hidden="true"></span>
+              </a>
+              <a class="sequence-message" href="#pf-6" style="--arrow-left:50%;--arrow-width:40%" aria-label="6. add_prefetch_request 构造绝对区间元数据并登记待确认">
+                <span class="message-text">6. add_prefetch_request（绝对区间）</span><span class="message-arrow" aria-hidden="true"></span>
+              </a>
+              <a class="sequence-message self" href="#pf-7" style="--arrow-left:86%;--arrow-width:8%" aria-label="7. 各 TP rank 读取远端区间，仅记录本 rank 结果">
+                <span class="message-text">7. worker 按 rank 读取并记录结果</span><span class="message-arrow" aria-hidden="true"></span>
+              </a>
+              <a class="sequence-message async leftward" href="#pf-8" style="--arrow-left:50%;--arrow-width:40%" aria-label="8. 汇总各 rank 回执，收齐 tp_size 个才判定完成">
+                <span class="message-text">8. 收齐所有 rank 回执</span><span class="message-arrow" aria-hidden="true"></span>
+              </a>
+              <a class="sequence-message" href="#pf-9" style="--arrow-left:50%;--arrow-width:20%" aria-label="9. 下一步消费完成结果，发布前缀并释放临时请求">
+                <span class="message-text">9. cache_blocks 发布 + free</span><span class="message-arrow" aria-hidden="true"></span>
+              </a>
+              <a class="sequence-message self" href="#pf-10" style="--arrow-left:66%;--arrow-width:8%" aria-label="10. 发布后的块写回任务归属与分区，后续请求可命中">
+                <span class="message-text">10. 归属回写 + 可命中</span><span class="message-arrow" aria-hidden="true"></span>
+              </a>
+            </div>
+          </div>
+          <p class="sequence-legend">时间向下 · 实线调用 · 虚线返回 · 空心箭头表示异步调用</p>
+        </div>
+        <div class="sequence-notes">
+          <div class="step-controls" hidden>
+            <p class="step-count" aria-live="polite" aria-atomic="true">第 <span data-step-current>1</span> 步，共 <span data-step-total>10</span> 步</p>
+            <button type="button" data-previous>上一步</button>
+            <button type="button" data-next>下一步</button>
+          </div>
+          <article class="step-note" id="pf-1">
+            <h4>1. 发送 manage_request prefetch</h4>
+            <p class="step-lanes">调用方 → 前端 + EngineCore</p>
+            <p><code>prefetch</code> 必须作为管理请求立即执行：普通推理请求随附的 edits 在完成后才执行，并且会过滤掉 <code>prefetch</code> 与 <code>close_task</code>。范围可以针对整条 <code>session</code> 或按 <code>block_start</code> / <code>block_end</code>（含端点）指定，但起点必须是第 0 块。</p>
+            <pre><code>{
+  "agent_hint": {
+    "session_id": "run-794e6d",
+    "routing": "session",
+    "context_management": {
+      "manage_request": true,
+      "edits": [{"type": "prefetch", "target": "session"}]
+    }
+  }
+}</code></pre>
+            <details class="sources"><summary>定位源码</summary><ul class="step-sources">
+              <li><code>vllm-ascend/vllm_ascend/core/agent_hint/session_aware_manager.py:1053-1113</code></li>
+              <li><code>docs/agent-hint-kv-cache-design.md:27-28</code></li>
+            </ul></details>
+          </article>
+          <article class="step-note" id="pf-2">
+            <h4>2. 校验 + 预取入队</h4>
+            <p class="step-lanes">前端 + EngineCore → Scheduler / HintManager（SAM → SPM）</p>
+            <p>EngineCore 拦截管理请求后，<code>SessionController._execute_single_edit</code> 检查 <code>start == 0</code>（否则 <code>fail_reason</code> 为「prefetch requires a prefix starting at block zero」），用 <code>_get_session_block_hash</code> 取目标哈希，再调 <code>SAM._execute_prefetch</code>：先验证 <code>is_current_prefix</code>，再通知监听者 <code>SPM.on_context_management_prefetch</code>。</p>
+            <p>SPM 的受理条件：存在 connector、<code>enable_prefetch</code> 为真、<code>supports_hint_prefetch(block_size)</code> 通过、未开启 KV events、<code>token_len ≤ max_model_len</code>、等待与在途队列总数小于 16。任一不满足返回失败。</p>
+            <details class="sources"><summary>定位源码</summary><ul class="step-sources">
+              <li><code>vllm-ascend/vllm_ascend/core/agent_hint/session_aware_manager.py:320-342</code></li>
+              <li><code>vllm-ascend/vllm_ascend/core/agent_hint/session_aware_manager.py:1167-1189</code></li>
+              <li><code>vllm-ascend/vllm_ascend/core/agent_hint/session_aware_pooling_manager.py:256-279</code></li>
+              <li><code>vllm-ascend/vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/pool_scheduler.py:974-1007</code></li>
+            </ul></details>
+          </article>
+          <article class="step-note" id="pf-3">
+            <h4>3. 受理回执（仅入队）</h4>
+            <p class="step-lanes">HintManager → 前端 + EngineCore（再返回调用方）</p>
+            <p>受理成功时 edit 回执：<code>op_status=true</code>、<code>queued_op_block_num=len(hashes)</code>、<code>actual_op_block_num=0</code>。<code>actual</code> 为零表示还没有搬数据；目标页在所有参与 rank 确认读取成功前保持不可命中。队满、缺少后端或配置不支持时这条 edit 失败。未启用 hint 后端的管理请求则返回 <code>status: "unsupported"</code>。</p>
+            <details class="sources"><summary>定位源码</summary><ul class="step-sources">
+              <li><code>vllm-ascend/vllm_ascend/core/agent_hint/session_aware_manager.py:1180-1189</code></li>
+              <li><code>docs/agent-hint-kv-cache-design.md:28</code></li>
+              <li><code>vllm/vllm/v1/core/agent_hint_manager.py:46-56</code></li>
+            </ul></details>
+          </article>
+          <article class="step-note" id="pf-4">
+            <h4>4. on_step 驱动取队首</h4>
+            <p class="step-lanes">EngineCore → Scheduler / HintManager</p>
+            <p><code>EngineCore._schedule_step</code> 在每个调度步调用 <code>manager.on_step</code>：<code>SAM.tick()</code> 推进 TTL 时间轮并按需自动回收，随后 <code>SPM.process_prefetch_req()</code>。只有预取待处理而没有普通请求时，<code>has_prefetch_req</code> 为真，引擎仍会进入 step 并在无模型执行时短暂让出 GIL 等传输完成。</p>
+            <p><code>process_prefetch_req</code> 每步至多从等待队列取一个请求；取到后先校验 <code>is_current_prefix</code>，若该任务的当前历史已改写则直接丢弃。</p>
+            <details class="sources"><summary>定位源码</summary><ul class="step-sources">
+              <li><code>vllm/vllm/v1/engine/core.py:611-616</code></li>
+              <li><code>vllm/vllm/v1/engine/core.py:1453-1460</code></li>
+              <li><code>vllm-ascend/vllm_ascend/core/agent_hint/manager.py:91-104</code></li>
+              <li><code>vllm-ascend/vllm_ascend/core/agent_hint/session_aware_pooling_manager.py:299-316</code></li>
+            </ul></details>
+          </article>
+          <article class="step-note" id="pf-5">
+            <h4>5. lookup + 预留私有槽 delay_cache</h4>
+            <p class="step-lanes">HintManager → KVCacheManager / BlockPool</p>
+            <p>SPM 构造只含哈希的临时请求 <code>_HashOnlyPrefetchRequest</code>，调 <code>get_computed_blocks</code> 得本地命中 <code>local_tokens=64</code>；再调 <code>pool.lookup_prefetch(token_len, hashes, local_tokens)</code> 得远端累计可命中终点 <code>matched=128</code>。校验 <code>local_tokens &lt; matched ≤ token_len</code> 且按块对齐。</p>
+            <p>然后用<strong>绝对前缀位置</strong>调用分配：<code>num_new_tokens=0</code>、<code>num_external_computed_tokens=matched - local_tokens</code>、<code>num_new_computed_tokens=local_tokens</code>、<code>new_computed_blocks=local_blocks</code>、<code>delay_cache_blocks=True</code>、<code>reserved_blocks=8</code>。分配失败返回空，不进入在途队列。若 <code>local_tokens == token_len</code>（本地全命中），直接 <code>record_local_cache_hit</code> 完成，不分配。</p>
+            <details class="sources"><summary>定位源码</summary><ul class="step-sources">
+              <li><code>vllm-ascend/vllm_ascend/core/agent_hint/session_aware_pooling_manager.py:316-359</code></li>
+              <li><code>vllm-ascend/vllm_ascend/core/agent_hint/session_aware_pooling_manager.py:46-66</code></li>
+              <li><code>vllm-ascend/vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/pool_scheduler.py:1009-1012</code></li>
+            </ul></details>
+          </article>
+          <article class="step-note" id="pf-6">
+            <h4>6. add_prefetch_request（绝对区间）</h4>
+            <p class="step-lanes">HintManager（SPM）→ AscendStore Connector（pool_scheduler）</p>
+            <p><code>pool.add_prefetch_request(request_id, hashes, block_ids, local_tokens, matched)</code> 构造 <code>ReqMeta</code>：<code>token_len_chunk=matched</code>、<code>block_ids_by_group</code> 为刚预留的目标槽、<code>block_hashes</code> 截断到 matched、<code>load_spec.vllm_cached_tokens=local_tokens</code>（本地终点）、<code>load_spec.kvpool_cached_tokens=matched</code>（远端累计终点）、<code>is_hint_prefetch=True</code>；同时初始化 <code>_prefetch_rank_results[request_id] = {}</code>。</p>
+            <p>SPM 随后把 transfer 记录为 <code>inflight</code>，并把 <code>token_len</code> / <code>block_hashes</code> 收敛到实际确认的长度。若登记过程抛错，立即 <code>free(request)</code> 归还预留槽。</p>
+            <details class="sources"><summary>定位源码</summary><ul class="step-sources">
+              <li><code>vllm-ascend/vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/pool_scheduler.py:1014-1039</code></li>
+              <li><code>vllm-ascend/vllm_ascend/core/agent_hint/session_aware_pooling_manager.py:339-358</code></li>
+            </ul></details>
+          </article>
+          <article class="step-note" id="pf-7">
+            <h4>7. worker 按 rank 读取并记录结果</h4>
+            <p class="step-lanes">Connector worker → 自身（每个 TP rank）</p>
+            <p>连接器元数据随 <code>scheduler_output</code> 下发。worker 在 <code>start_load_kv</code> 看到 <code>is_hint_prefetch</code> 时走 <code>_read_hint_prefetch</code>：以绝对区间 <code>[vllm_cached_tokens, kvpool_cached_tokens)</code>（本例 <code>[64,128)</code>，4 页）生成 key 与地址，调用 <code>m_store.get</code>。结果只写入本 rank 的 <code>_prefetch_results[req_id] = {tp_rank: success}</code>，不触碰调度器状态，也不发布命中。</p>
+            <details class="sources"><summary>定位源码</summary><ul class="step-sources">
+              <li><code>vllm-ascend/vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/pool_worker.py:881-940</code></li>
+              <li><code>vllm-ascend/vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/pool_worker.py:1033-1065</code></li>
+            </ul></details>
+          </article>
+          <article class="step-note" id="pf-8">
+            <h4>8. 收齐所有 rank 回执</h4>
+            <p class="step-lanes">Connector worker → Scheduler / pool_scheduler（异步）</p>
+            <p>worker 在 <code>build_connector_worker_meta</code> 里把 <code>_prefetch_results</code> 放进 <code>AscendStoreKVConnectorWorkerMetadata</code> 回传；<code>KVPoolScheduler.update_connector_output</code> 按 ticket 聚合 <code>_prefetch_rank_results</code>，只有 <code>len(pending) == tp_size</code> 时才写入 <code>_finished_prefetch[ticket] = all(pending.values())</code>。单个 rank 先到不会提前发布；重复回执被覆盖而无副作用。</p>
+            <details class="sources"><summary>定位源码</summary><ul class="step-sources">
+              <li><code>vllm-ascend/vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/pool_scheduler.py:1040-1042</code></li>
+              <li><code>vllm-ascend/vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/pool_scheduler.py:1152-1168</code></li>
+              <li><code>vllm-ascend/vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/pool_worker.py:2541-2550</code></li>
+              <li><code>vllm-ascend/tests/ut/core/test_agent_hint_prefetch.py:84-96</code></li>
+            </ul></details>
+          </article>
+          <article class="step-note" id="pf-9">
+            <h4>9. cache_blocks 发布 + free</h4>
+            <p class="step-lanes">Scheduler / HintManager → KVCacheManager</p>
+            <p>后续步的 <code>process_prefetch_req</code> 先调 <code>pool.take_prefetch_results()</code>：成功的 inflight 记录若 <code>not cancelled</code> 且仍是当前前缀，调用 <code>kv_cache_manager.cache_blocks(request, transfer.token_len)</code> 正式发布哈希与映射，结果加入 <code>ready</code>；随后 <code>finally</code> 一律 <code>free(request)</code> 释放临时请求的预留槽。</p>
+            <details class="sources"><summary>定位源码</summary><ul class="step-sources">
+              <li><code>vllm-ascend/vllm_ascend/core/agent_hint/session_aware_pooling_manager.py:299-314</code></li>
+              <li><code>vllm/vllm/v1/core/kv_cache_manager.py:697-708</code></li>
+            </ul></details>
+          </article>
+          <article class="step-note" id="pf-10">
+            <h4>10. 归属回写 + 可命中</h4>
+            <p class="step-lanes">KVCacheManager → BlockPool / 队列（自身）</p>
+            <p><code>cache_blocks</code> 触发 <code>_on_blocks_allocated</code>，<code>SessionAwareManager</code> 把刚发布的物理块写入该任务的 <code>_hash_state</code>、<code>block.sessions</code> 与空闲队列分区（B 区，若有 TTL 则 C 区）。下一次真实推理请求到达时即可走正常 APC 命中路径。评估时应分别看「预取成功搬入」和「下次真实请求确实命中」两个指标。</p>
+            <details class="sources"><summary>定位源码</summary><ul class="step-sources">
+              <li><code>vllm-ascend/vllm_ascend/core/agent_hint/session_aware_manager.py:144-238</code></li>
+              <li><code>docs/agent-hint-kv-cache-design.md:105</code></li>
+            </ul></details>
+          </article>
+          <a class="sequence-return" href="#case-prefetch-success-diagram">回到时序图</a>
+        </div>
+      </div>
+    </div>
+
+    <div class="case-branch" id="case-prefetch-fail">
+      <h4 class="branch-title">某 rank 读取失败：不发布并回收临时槽</h4>
+      <p class="case-outcome">任一 TP rank 回执失败时，完成结果判定为假：不调用 <code>cache_blocks</code>，不产生 ready 前缀；临时请求仍会 <code>free</code> 归还预留槽位。目标页保持不可命中，后续真实请求走原生 APC / 加载路径重算。</p>
+      <div class="sequence-layout">
+        <div>
+          <div class="sequence-board" id="case-prefetch-fail-diagram" role="group" aria-label="prefetch 失败路径时序图" style="--lane-count:5">
+            <div class="sequence-actors" aria-hidden="true">
+              <span class="sequence-actor"><strong>调用方</strong><small>Agent harness</small></span>
+              <span class="sequence-actor"><strong>前端 + EngineCore</strong><small>protocol / core</small></span>
+              <span class="sequence-actor"><strong>Scheduler</strong><small>HintManager（SAM/SPM）</small></span>
+              <span class="sequence-actor"><strong>KVCacheManager</strong><small>BlockPool / 队列</small></span>
+              <span class="sequence-actor"><strong>AscendStore Connector</strong><small>pool_scheduler / worker</small></span>
+            </div>
+            <div class="sequence-messages">
+              <div class="sequence-lifelines" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span></div>
+              <a class="sequence-message" href="#pffail-1" style="--arrow-left:10%;--arrow-width:20%" aria-label="1. 调用方发送 manage_request prefetch 请求">
+                <span class="message-text">1. 发送 manage_request prefetch</span><span class="message-arrow" aria-hidden="true"></span>
+              </a>
+              <a class="sequence-message" href="#pffail-2" style="--arrow-left:30%;--arrow-width:20%" aria-label="2. 校验通过并进入预取等待队列">
+                <span class="message-text">2. 校验 + 预取入队</span><span class="message-arrow" aria-hidden="true"></span>
+              </a>
+              <a class="sequence-message reply leftward" href="#pffail-3" style="--arrow-left:30%;--arrow-width:20%" aria-label="3. 返回受理回执，仅表示入队">
+                <span class="message-text">3. 受理回执（仅入队）</span><span class="message-arrow" aria-hidden="true"></span>
+              </a>
+              <a class="sequence-message" href="#pffail-4" style="--arrow-left:30%;--arrow-width:20%" aria-label="4. on_step 驱动取队首并查询">
+                <span class="message-text">4. on_step 驱动取队首</span><span class="message-arrow" aria-hidden="true"></span>
+              </a>
+              <a class="sequence-message" href="#pffail-5" style="--arrow-left:50%;--arrow-width:20%" aria-label="5. 以 delay_cache_blocks 预留目标槽">
+                <span class="message-text">5. lookup + 预留私有槽</span><span class="message-arrow" aria-hidden="true"></span>
+              </a>
+              <a class="sequence-message" href="#pffail-6" style="--arrow-left:50%;--arrow-width:40%" aria-label="6. add_prefetch_request 登记绝对区间">
+                <span class="message-text">6. add_prefetch_request（绝对区间）</span><span class="message-arrow" aria-hidden="true"></span>
+              </a>
+              <a class="sequence-message self" href="#pffail-7" style="--arrow-left:86%;--arrow-width:8%" aria-label="7. 各 TP rank 读取，其中某个 rank 失败">
+                <span class="message-text">7. worker 读取，某 rank 失败</span><span class="message-arrow" aria-hidden="true"></span>
+              </a>
+              <a class="sequence-message async leftward" href="#pffail-8" style="--arrow-left:50%;--arrow-width:40%" aria-label="8. 收齐回执后判定完成结果为失败">
+                <span class="message-text">8. 收齐回执，判定失败</span><span class="message-arrow" aria-hidden="true"></span>
+              </a>
+              <a class="sequence-message" href="#pffail-9" style="--arrow-left:50%;--arrow-width:20%" aria-label="9. 跳过发布，只释放预留块">
+                <span class="message-text">9. 不发布，仅 free 临时请求</span><span class="message-arrow" aria-hidden="true"></span>
+              </a>
+              <a class="sequence-message reply leftward" href="#pffail-10" style="--arrow-left:10%;--arrow-width:40%" aria-label="10. 目标页保持不可命中，后续请求走原生路径">
+                <span class="message-text">10. 保持不可命中，后续走原生路径</span><span class="message-arrow" aria-hidden="true"></span>
+              </a>
+            </div>
+          </div>
+          <p class="sequence-legend">时间向下 · 实线调用 · 虚线返回 · 空心箭头表示异步调用</p>
+        </div>
+        <div class="sequence-notes">
+          <div class="step-controls" hidden>
+            <p class="step-count" aria-live="polite" aria-atomic="true">第 <span data-step-current>1</span> 步，共 <span data-step-total>10</span> 步</p>
+            <button type="button" data-previous>上一步</button>
+            <button type="button" data-next>下一步</button>
+          </div>
+          <article class="step-note" id="pffail-1">
+            <h4>1. 发送 manage_request prefetch</h4>
+            <p class="step-lanes">调用方 → 前端 + EngineCore</p>
+            <p>与成功分支相同的管理请求；差别只会在 worker 读取阶段暴露。</p>
+            <details class="sources"><summary>定位源码</summary><ul class="step-sources">
+              <li><code>vllm-ascend/vllm_ascend/core/agent_hint/session_aware_manager.py:1146-1189</code></li>
+            </ul></details>
+          </article>
+          <article class="step-note" id="pffail-2">
+            <h4>2. 校验 + 预取入队</h4>
+            <p class="step-lanes">前端 + EngineCore → Scheduler / HintManager（SAM → SPM）</p>
+            <p>与成功分支一致：校验起点为块 0、当前前缀匹配、后端能力与队列容量满足后进入等待队列；任何受理条件失败都不会走到后续步骤，edit 直接返回失败。</p>
+            <details class="sources"><summary>定位源码</summary><ul class="step-sources">
+              <li><code>vllm-ascend/vllm_ascend/core/agent_hint/session_aware_pooling_manager.py:256-279</code></li>
+              <li><code>vllm-ascend/vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/pool_scheduler.py:974-1007</code></li>
+            </ul></details>
+          </article>
+          <article class="step-note" id="pffail-3">
+            <h4>3. 受理回执（仅入队）</h4>
+            <p class="step-lanes">HintManager → 前端 + EngineCore（再返回调用方）</p>
+            <p>回执只表示入队：<code>queued_op_block_num=N</code>、<code>actual_op_block_num=0</code>。回执本身不能证明后续搬运会成功。</p>
+            <details class="sources"><summary>定位源码</summary><ul class="step-sources">
+              <li><code>docs/agent-hint-kv-cache-design.md:28</code></li>
+              <li><code>vllm-ascend/vllm_ascend/core/agent_hint/session_aware_manager.py:1180-1189</code></li>
+            </ul></details>
+          </article>
+          <article class="step-note" id="pffail-4">
+            <h4>4. on_step 驱动取队首</h4>
+            <p class="step-lanes">EngineCore → Scheduler / HintManager</p>
+            <p><code>EngineCore._schedule_step</code> → <code>manager.on_step</code> → <code>SPM.process_prefetch_req</code> 取队首并校验仍是当前前缀。</p>
+            <details class="sources"><summary>定位源码</summary><ul class="step-sources">
+              <li><code>vllm/vllm/v1/engine/core.py:611-616</code></li>
+              <li><code>vllm-ascend/vllm_ascend/core/agent_hint/session_aware_pooling_manager.py:299-316</code></li>
+            </ul></details>
+          </article>
+          <article class="step-note" id="pffail-5">
+            <h4>5. lookup + 预留私有槽</h4>
+            <p class="step-lanes">HintManager → KVCacheManager / BlockPool</p>
+            <p>同样以 <code>local_tokens</code> 与 <code>matched</code> 两个绝对终点调用 <code>allocate_slots(..., delay_cache_blocks=True, reserved_blocks=8)</code>，目标槽在确认前不对外公布。</p>
+            <details class="sources"><summary>定位源码</summary><ul class="step-sources">
+              <li><code>vllm-ascend/vllm_ascend/core/agent_hint/session_aware_pooling_manager.py:316-359</code></li>
+            </ul></details>
+          </article>
+          <article class="step-note" id="pffail-6">
+            <h4>6. add_prefetch_request（绝对区间）</h4>
+            <p class="step-lanes">HintManager（SPM）→ AscendStore Connector（pool_scheduler）</p>
+            <p><code>ReqMeta</code> 带 <code>vllm_cached_tokens</code> 与 <code>kvpool_cached_tokens</code> 两个绝对位置，登记 <code>_prefetch_rank_results</code> 并进入 inflight。</p>
+            <details class="sources"><summary>定位源码</summary><ul class="step-sources">
+              <li><code>vllm-ascend/vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/pool_scheduler.py:1014-1039</code></li>
+            </ul></details>
+          </article>
+          <article class="step-note" id="pffail-7">
+            <h4>7. worker 读取，某 rank 失败</h4>
+            <p class="step-lanes">Connector worker → 自身（每个 TP rank）</p>
+            <p><code>_read_hint_prefetch</code> 在 <code>m_store.get</code> 抛异常、返回 <code>None</code>、返回码非零或实际 key 数不等于期望页数时把该 rank 的 <code>success</code> 记为 <code>False</code>；<code>finally</code> 风格的结果写回保证无论成功失败都有回执，不会让请求永远卡在 inflight。</p>
+            <details class="sources"><summary>定位源码</summary><ul class="step-sources">
+              <li><code>vllm-ascend/vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/pool_worker.py:1033-1065</code></li>
+              <li><code>vllm-ascend/tests/ut/core/test_agent_hint_prefetch.py:97-103</code></li>
+            </ul></details>
+          </article>
+          <article class="step-note" id="pffail-8">
+            <h4>8. 收齐回执，判定失败</h4>
+            <p class="step-lanes">Connector worker → Scheduler / pool_scheduler（异步）</p>
+            <p><code>update_connector_output</code> 集齐 <code>tp_size</code> 个 rank 的回执后计算 <code>all(pending.values())</code>；只要有一个 <code>False</code>，<code>_finished_prefetch[ticket] = False</code>。</p>
+            <details class="sources"><summary>定位源码</summary><ul class="step-sources">
+              <li><code>vllm-ascend/vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/pool_scheduler.py:1152-1168</code></li>
+            </ul></details>
+          </article>
+          <article class="step-note" id="pffail-9">
+            <h4>9. 不发布，仅 free 临时请求</h4>
+            <p class="step-lanes">Scheduler / HintManager → KVCacheManager</p>
+            <p><code>process_prefetch_req</code> 收到成功标记为 <code>False</code> 时不调用 <code>cache_blocks</code>，也不加入 <code>ready</code>；<code>finally</code> 中 <code>free(request)</code> 释放临时请求和预留槽。若期间收到 <code>close_task</code>，<code>on_cancel_session_prefetch</code> 会移除等待项并把 inflight 标成 <code>cancelled</code>，但仍等 worker fence 后才释放。</p>
+            <details class="sources"><summary>定位源码</summary><ul class="step-sources">
+              <li><code>vllm-ascend/vllm_ascend/core/agent_hint/session_aware_pooling_manager.py:299-314</code></li>
+              <li><code>vllm-ascend/vllm_ascend/core/agent_hint/session_aware_pooling_manager.py:280-286</code></li>
+              <li><code>vllm-ascend/tests/ut/core/test_agent_hint_prefetch.py:104-112</code></li>
+            </ul></details>
+          </article>
+          <article class="step-note" id="pffail-10">
+            <h4>10. 保持不可命中，后续走原生路径</h4>
+            <p class="step-lanes">Scheduler / HintManager → 调用方</p>
+            <p>没有任何目标页被发布为命中；后续真实请求按原有 APC 查找与加载路径处理，必要时重算或再次发起预取。该分支在单元测试里通过对 worker 与存储替身注入失败结果覆盖（CPU 控制流证据，不含真实 DMA 时序）。</p>
+            <details class="sources"><summary>定位源码</summary><ul class="step-sources">
+              <li><code>vllm-ascend/tests/ut/core/test_agent_hint_prefetch.py:97-112</code></li>
+              <li><code>docs/agent-hint-kv-cache-design.md:99-105</code></li>
+            </ul></details>
+          </article>
+          <a class="sequence-return" href="#case-prefetch-fail-diagram">回到时序图</a>
+        </div>
+      </div>
+    </div>
+  </article>
+</section>
+
+    <section id="overview" aria-labelledby="overview-title">
+  <h2 id="overview-title">项目定位与仓库边界</h2>
+  <p>飞廉把自己定位为「在昇腾（Ascend NPU）上实现速度最快的 Agent 推理引擎」。它不是一套新写的推理栈：仓库把 <strong>vLLM v0.26.0</strong> 与 <strong>vLLM-Ascend v0.26.0rc1</strong> 两棵上游源码树完整放进同一目录，再叠加来自 MindAgent-Boost 的 <code>agent_hint</code> 补丁形成基线。当前代码量最大、最独立的部分是 Ascend 侧的 <code>core/agent_hint/</code> 插件目录与配对的回归测试。</p>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>目录 / 文件</th><th>内容</th><th>规模与性质</th></tr></thead>
+      <tbody>
+        <tr><td><code>vllm/</code></td><td>vLLM v0.26.0 全量源码，叠加插件接口与传输层改动（协议校验、请求透传、管理回执、DP 路由、块池与缓存管理器回调、调度器钩子）</td><td>约 105 MB 上游快照；Apache-2.0 许可证在子目录内</td></tr>
+        <tr><td><code>vllm-ascend/</code></td><td>vLLM-Ascend v0.26.0rc1 全量源码，叠加 <code>vllm_ascend/core/agent_hint/</code> 策略实现与 AscendStore connector 改动</td><td>约 58 MB 上游快照；<code>agent_hint/</code> 8 个文件共 3352 行</td></tr>
+        <tr><td><code>docs/agent-hint-kv-cache-design.md</code></td><td>对基线 <code>4de888e</code> 的架构评审、修复清单、目标设计与对照实验方案</td><td>190 行中文设计文档，仓库中最有分量的文字材料</td></tr>
+        <tr><td><code>README.md</code></td><td>基线上游标签、提交与补丁来源说明</td><td>19 行</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>提交历史（<code>main</code> 分支）</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>提交</th><th>日期（UTC）</th><th>内容</th></tr></thead>
+      <tbody>
+        <tr><td><code>483926c</code>（HEAD）</td><td>2026-12-09 03:12</td><td><code>feat: reclaim and prefetch KV cache by agent task</code>：任务回收、物理块归属修复、预取跨 rank 确认、6 个测试文件、设计文档更新；31 个文件 +1987/−1161</td></tr>
+        <tr><td><code>4de888e</code></td><td>2026-12-09 01:38</td><td>发布飞廉完整基线（vendored 依赖 + MindAgent-Boost 补丁）；设计文档评审的对象</td></tr>
+        <tr><td><code>9ea04eb</code> / <code>db129c7</code></td><td>2026-12-08 07:59 / 07:52</td><td>Initial commit（上传项目全部代码）</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="callout">
+    <p><strong>仓库边界提醒（实测）：</strong>发布到 GitHub 的仓库是<strong>摊平快照</strong>：<code>vllm/</code> 与 <code>vllm-ascend/</code> 下没有各自的 <code>.git</code>，仓库里也没有上游 tag（<code>v0.26.0</code>、<code>v0.26.0rc1</code>）。因此 README 中给出的 <code>git -C vllm diff --stat v0.26.0 cebaf573</code> 等命令在本克隆里会报 <code>unknown revision</code>；它们只在原始的「两个独立仓库 + <code>feilian</code> 分支」布局下可用（<code>README.md:12-17</code>）。此外顶层没有 LICENSE、打包配置或 CI 工作流，应视为研究性 PoC 仓库而非可直接安装的产品。</p>
+  </div>
+</section>
+
+<section id="architecture" aria-labelledby="architecture-title">
+  <h2 id="architecture-title">架构总览与组件关系</h2>
+  <p>下图把发生在一次请求生命周期内的主要组件画在一起。箭头是主要调用或数据方向，不是完整调用图；点击节点可看职责、关键约束与源码入口。想直接看一次请求如何穿过这些组件，<a href="#walkthrough">回到三条时序图 →</a></p>
+
+  <div class="diagram" id="arch-diagram">
+    <div class="diagram-scroll">
+      <svg viewBox="0 0 1000 430" role="img" aria-label="飞廉 agent hint 组件关系图">
+        <defs>
+          <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M 0 0 L 10 5 L 0 10 z" fill="#2f5c52"></path>
+          </marker>
+        </defs>
+
+        <!-- links -->
+        <path class="link" d="M 210 76 L 244 76" marker-end="url(#arrow)"></path>
+        <path class="link" d="M 440 76 L 474 76" marker-end="url(#arrow)"></path>
+        <path class="link" d="M 540 112 C 520 190, 230 180, 150 256" marker-end="url(#arrow)"></path>
+        <path class="link" d="M 640 112 C 640 190, 450 180, 430 256" marker-end="url(#arrow)"></path>
+        <path class="link" d="M 250 292 L 284 292" marker-end="url(#arrow)"></path>
+        <path class="link" d="M 135 336 L 135 400 L 685 400 L 685 340" marker-end="url(#arrow)"></path>
+        <path class="link" d="M 550 292 L 574 292" marker-end="url(#arrow)"></path>
+        <path class="link" d="M 685 260 C 700 170, 800 170, 860 116" marker-end="url(#arrow)"></path>
+        <path class="link" d="M 860 112 L 905 254" marker-end="url(#arrow)"></path>
+
+        <text class="link-label" x="227" y="66" text-anchor="middle">HTTP</text>
+        <text class="link-label" x="457" y="66" text-anchor="middle">ADD</text>
+        <text class="link-label" x="350" y="176" text-anchor="middle">生命周期钩子</text>
+        <text class="link-label" x="540" y="198" text-anchor="middle">allocate / 回调</text>
+        <text class="link-label" x="267" y="281" text-anchor="middle">归属</text>
+        <text class="link-label" x="410" y="393" text-anchor="middle">事件：prefetch / offload / cancel</text>
+        <text class="link-label" x="565" y="244" text-anchor="middle">分配 / 发布</text>
+        <text class="link-label" x="772" y="160" text-anchor="middle">预取元数据 ↔ rank 回执</text>
+        <text class="link-label" x="897" y="190" text-anchor="middle">m_store.get</text>
+
+        <!-- nodes: top row -->
+        <g class="node" data-node="frontend" tabindex="0" role="button" aria-label="OpenAI 前端">
+          <rect x="20" y="40" width="190" height="72" rx="8"></rect>
+          <text x="115" y="70" text-anchor="middle">OpenAI 前端</text>
+          <text class="sub" x="115" y="92" text-anchor="middle">protocol.py · serving.py</text>
+        </g>
+        <g class="node" data-node="engine" tabindex="0" role="button" aria-label="EngineCore 与 DP 路由">
+          <rect x="250" y="40" width="190" height="72" rx="8"></rect>
+          <text x="345" y="70" text-anchor="middle">EngineCore + DP 路由</text>
+          <text class="sub" x="345" y="92" text-anchor="middle">core.py · core_client.py</text>
+        </g>
+        <g class="node" data-node="scheduler" tabindex="0" role="button" aria-label="Scheduler 与 HintManager">
+          <rect x="480" y="40" width="220" height="72" rx="8"></rect>
+          <text x="590" y="70" text-anchor="middle">Scheduler + HintManager</text>
+          <text class="sub" x="590" y="92" text-anchor="middle">scheduler.py · manager.py</text>
+        </g>
+        <g class="node" data-node="connector" tabindex="0" role="button" aria-label="AscendStore Connector">
+          <rect x="740" y="40" width="240" height="72" rx="8"></rect>
+          <text x="860" y="70" text-anchor="middle">AscendStore Connector</text>
+          <text class="sub" x="860" y="92" text-anchor="middle">pool_scheduler.py · pool_worker.py</text>
+        </g>
+
+        <!-- nodes: bottom row -->
+        <g class="node" data-node="sam" tabindex="0" role="button" aria-label="SessionAwareManager">
+          <rect x="20" y="260" width="230" height="76" rx="8"></rect>
+          <text x="135" y="292" text-anchor="middle">SessionAwareManager</text>
+          <text class="sub" x="135" y="314" text-anchor="middle">session_aware_manager.py</text>
+        </g>
+        <g class="node" data-node="pool" tabindex="0" role="button" aria-label="KVCacheManager、BlockPool 与三区空闲队列">
+          <rect x="290" y="260" width="260" height="76" rx="8"></rect>
+          <text x="420" y="292" text-anchor="middle">KVCache / BlockPool / 三区队列</text>
+          <text class="sub" x="420" y="314" text-anchor="middle">block_pool · 空闲队列分区</text>
+        </g>
+        <g class="node" data-node="spm" tabindex="0" role="button" aria-label="SessionAwarePoolingManager">
+          <rect x="580" y="260" width="210" height="76" rx="8"></rect>
+          <text x="685" y="292" text-anchor="middle">SPM 池化管理器</text>
+          <text class="sub" x="685" y="314" text-anchor="middle">session_aware_pooling_manager</text>
+        </g>
+        <g class="node" data-node="remote" tabindex="0" role="button" aria-label="远端 KV 池">
+          <rect x="830" y="260" width="150" height="76" rx="8"></rect>
+          <text x="905" y="292" text-anchor="middle">远端 KV 池</text>
+          <text class="sub" x="905" y="314" text-anchor="middle">Mooncake / Memcache</text>
+        </g>
+      </svg>
+    </div>
+    <p class="diagram-hint">点击节点查看职责与源码入口。箭头方向：前端 → EngineCore → Scheduler；Scheduler 通过钩子驱动 SAM 并通过回调驱动块池；SPM 作为 SAM 的监听器向 Connector 提交预取元数据，Connector 回传各 rank 回执。</p>
+  </div>
+
+  <div class="node-detail" data-detail="frontend">
+    <h3>OpenAI 前端（Chat Completions 协议与 Serving）</h3>
+    <p><strong>职责：</strong>接收 <code>agent_hint</code>，做严格结构校验并作为不透明字典向下透传；把 <code>agent_hint_response</code> 写回完整响应或流式 chunk。</p>
+    <p><strong>关键约束：</strong>校验在 pydantic <code>model_validator(mode="after")</code> 中完成，失败由 <code>validation_exception_handler</code> 统一映射为 HTTP 400；<code>manage_request=true</code> 强制 <code>n∈{None,1}</code>；<code>close_task</code> 必须是 <code>target=session</code> 且不带块偏移。流式生成器在 <code>agent_hint_response</code> 非空时保留空 token 的 chunk，让回执复用聊天接口。</p>
+    <details class="sources"><summary>定位源码</summary><ul>
+      <li><code>vllm/vllm/entrypoints/openai/chat_completion/protocol.py:250-253</code> · <code>:993-1038</code></li>
+      <li><code>vllm/vllm/entrypoints/openai/chat_completion/serving.py:595-601</code> · <code>:733-734</code> · <code>:1081</code></li>
+      <li><code>vllm/vllm/entrypoints/serve/utils/server_utils.py:488-533</code></li>
+    </ul></details>
+  </div>
+  <div class="node-detail" data-detail="engine" hidden>
+    <h3>EngineCore 与 DP 路由</h3>
+    <p><strong>职责：</strong>多副本负载均衡选路；MP 模式下在输入队列同步拦截管理请求并直接把回执送入 <code>output_queue</code>；所有调度路径统一经 <code>_schedule_step</code> 触发 <code>on_step</code>。</p>
+    <p><strong>关键约束：</strong>选路优先级为显式 <code>data_parallel_rank</code> → pooling 迟到交互 → <code>routing=="session"</code> 的 <code>crc32(session_id) % engines</code> → 最小负载。管理请求处理抛 <code>TypeError/ValueError</code> 时返回 <code>status:"invalid"</code> 回执而不报错中断；只有预取待处理时也允许进入 step 等待传输完成。</p>
+    <details class="sources"><summary>定位源码</summary><ul>
+      <li><code>vllm/vllm/v1/engine/core_client.py:1413-1460</code> · <code>:319-326</code></li>
+      <li><code>vllm/vllm/v1/engine/core.py:431-457</code> · <code>:611-616</code> · <code>:1516-1537</code></li>
+    </ul></details>
+  </div>
+  <div class="node-detail" data-detail="scheduler" hidden>
+    <h3>Scheduler + AscendAgentHintManager</h3>
+    <p><strong>职责：</strong>调度器持有 <code>agent_hint_manager</code>（由后端工厂按平台创建），在请求加入、调度、每步、完成四个时点调用钩子；<code>AscendAgentHintManager</code> 组合 <code>SessionAwareManager</code>（本地状态与策略）与可选的 <code>SessionAwarePoolingManager</code>（远端交互），并把 SAM 的两个回调注册到 <code>KVCacheManager</code>。</p>
+    <p><strong>关键约束：</strong>后端默认关闭；启用时要求开启前缀缓存，挂载 connector 时只接受 <code>AscendStoreConnector</code>。未装配后端时退回空 <code>AgentHintManager</code>，管理请求返回 <code>unsupported</code>。替代调度循环（如 profiling-chunk）通过 <code>EngineCore._schedule_step</code> 仍能收到 <code>on_step</code>。</p>
+    <details class="sources"><summary>定位源码</summary><ul>
+      <li><code>vllm/vllm/v1/core/sched/scheduler.py:359-368</code> · <code>:440-447</code> · <code>:499</code> · <code>:2177</code> · <code>:2274</code></li>
+      <li><code>vllm/vllm/v1/core/agent_hint_manager.py:33-115</code></li>
+      <li><code>vllm-ascend/vllm_ascend/core/agent_hint/backend.py:20-58</code></li>
+      <li><code>vllm-ascend/vllm_ascend/core/agent_hint/manager.py:34-107</code></li>
+    </ul></details>
+  </div>
+  <div class="node-detail" data-detail="sam" hidden>
+    <h3>SessionAwareManager：任务归属、TTL 与编辑编排</h3>
+    <p><strong>职责：</strong>维护两张权威逻辑表（<code>_session_hashes</code>、<code>_hash_state</code>）与物理块反向索引 <code>block.sessions</code>；提供 <code>register_session_block_hash</code> 快路径、<code>apply_evict_kvblock</code>、<code>close_task</code>、TTL 时间轮与 session 上限自动回收；<code>SessionController</code> 负责把 offload / prefetch / evict / close_task 编排到 SAM 切片、SSM 分类改状态、SPM 远端通知。</p>
+    <p><strong>关键约束：</strong>所有解绑都校验「当前块的哈希/别名是否仍匹配目标 state」「同 session 是否仍有别名存活」，避免过期快照误伤复用槽或共享块；逻辑 hash 引用与物理块 owner 分离；session 数上限默认 100，超出后每步最多回收一个无在途请求的任务。</p>
+    <details class="sources"><summary>定位源码</summary><ul>
+      <li><code>vllm-ascend/vllm_ascend/core/agent_hint/session_aware_manager.py:61-134</code> · <code>:343-381</code> · <code>:506-534</code> · <code>:583-627</code> · <code>:984-1214</code></li>
+      <li><code>vllm-ascend/tests/ut/core/test_agent_hint_session_policy.py</code></li>
+    </ul></details>
+  </div>
+  <div class="node-detail" data-detail="pool" hidden>
+    <h3>KVCacheManager / BlockPool / 三区空闲队列</h3>
+    <p><strong>职责：</strong>上游块池新增 <code>on_block_hashes_removed</code>、<code>on_partial_block_cached</code> 回调与 <code>move_block_hashes</code> 的 replacement 参数，让物理映射变化可追踪；<code>KVCacheManager</code> 提供 <code>cache_blocks</code> 与 <code>record_local_cache_hit</code> 两个回调入口。Ascend 后端把块对象替换为 <code>AgentHintKVCacheBlock</code>（懒分配 <code>sessions</code> set），把空闲队列替换为三区队列：A 区普通空闲、B 区按 owner 数分 10 桶 FIFO、C 区 TTL 保护（最小堆 + 链表）。</p>
+    <p><strong>关键约束：</strong>C 区是软保护：A/B 都耗尽时未到期的 C 块仍可被取出；<code>ref_cnt &gt; 0</code> 的在途块不在空闲队列中；<code>popleft</code> 始终按 A → B（低 owner 桶优先）→ C 顺序取 victim。</p>
+    <details class="sources"><summary>定位源码</summary><ul>
+      <li><code>vllm/vllm/v1/core/block_pool.py:176-181</code> · <code>:516-522</code> · <code>:642-660</code> · <code>:755-790</code> · <code>:851-870</code></li>
+      <li><code>vllm/vllm/v1/core/kv_cache_manager.py:697-708</code> · <code>:772-783</code></li>
+      <li><code>vllm-ascend/vllm_ascend/core/agent_hint/free_kv_cache_block_queue.py:17-87</code> · <code>:110-152</code> · <code>:377-420</code> · <code>:801-815</code></li>
+    </ul></details>
+  </div>
+  <div class="node-detail" data-detail="spm" hidden>
+    <h3>SPM 池化管理器（SessionAwarePoolingManager）</h3>
+    <p><strong>职责：</strong>作为 SAM 的事件监听器处理预取入队与取消、offload / evict 的远端通知；<code>process_prefetch_req</code> 每个调度步先消费已确认的传输结果并发布成功前缀，再最多启动一个等待中的传输；可选的后台 keep-alive 线程按周期刷新远端 key。</p>
+    <p><strong>关键约束：</strong>预取队列上限 16、预留 8 块给前台请求；目标槽用 <code>delay_cache_blocks=True</code> 保持私有直到全部 rank 确认；取消时 waiting 项立即移除，inflight 仅标记 <code>cancelled</code> 并等 worker fence 后才释放；预取能力受 connector 侧 <code>supports_hint_prefetch</code> 约束。</p>
+    <details class="sources"><summary>定位源码</summary><ul>
+      <li><code>vllm-ascend/vllm_ascend/core/agent_hint/session_aware_pooling_manager.py:20-31</code> · <code>:173-230</code> · <code>:256-286</code> · <code>:299-359</code></li>
+      <li><code>vllm-ascend/tests/ut/core/test_agent_hint_prefetch.py</code></li>
+    </ul></details>
+  </div>
+  <div class="node-detail" data-detail="connector" hidden>
+    <h3>AscendStore Connector 与远端 KV 池</h3>
+    <p><strong>职责：</strong><code>KVPoolScheduler</code> 负责校验预取能力、查询远端匹配长度、构造 <code>ReqMeta</code> 并聚合各 rank 回执；<code>KVPoolWorker</code> 在 <code>start_load_kv</code> 中识别 <code>is_hint_prefetch</code> 后按绝对区间调用存储后端读取，并把每个 rank 的成功/失败结果随 connector worker metadata 回传。</p>
+    <p><strong>关键约束：</strong><code>supports_hint_prefetch</code> 仅接受单 KV group、全部 member 为 full attention 或 MLA、非稀疏、非 layerwise / 非压缩、非 EAGLE、同粒度等条件；聚合要求收齐 <code>tp_size</code> 份回执，任一失败即整体失败。</p>
+    <details class="sources"><summary>定位源码</summary><ul>
+      <li><code>vllm-ascend/vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/pool_scheduler.py:974-1042</code> · <code>:1152-1168</code></li>
+      <li><code>vllm-ascend/vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/pool_worker.py:881-940</code> · <code>:1033-1065</code> · <code>:2541-2550</code></li>
+    </ul></details>
+  </div>
+  <div class="node-detail" data-detail="remote" hidden>
+    <h3>远端 KV 池（Mooncake / Memcache）</h3>
+    <p><strong>职责：</strong>存放跨进程可复用的 KV 数据。<code>KVPoolScheduler.lookup_prefetch</code> 通过 <code>LookupKeyClient</code> 查询远端可匹配到的累计 token 数；worker 的 <code>m_store.get</code> 按 key / 地址 / 大小批量读取。</p>
+    <p><strong>边界：</strong>远端管理语义因后端而异：文档第 2.2 节指出 Mooncake 的该组 evict/offload 回调为空，Memcache 的若干路径是 lazy remove。<code>offload_count</code> 与 <code>actual_op_block_num</code> 都不能证明数据已成功写到远端；关闭本地任务不删除远端公共对象。</p>
+    <details class="sources"><summary>定位源码</summary><ul>
+      <li><code>vllm-ascend/vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/pool_scheduler.py:1009-1012</code></li>
+      <li><code>docs/agent-hint-kv-cache-design.md:66-77</code> · <code>:26</code></li>
+    </ul></details>
+  </div>
+</section>
+
+<section id="modules" aria-labelledby="modules-title">
+  <h2 id="modules-title">核心模块与选型</h2>
+  <p>下表按「职责 — 实际用到的技术 — 收益与代价」梳理主要模块。选型动机缺少提交历史依据的地方只做推断并注明。</p>
+  <div class="card-grid">
+    <div class="card">
+      <h3>vLLM 插件抽象层</h3>
+      <p><strong>职责：</strong>定义 <code>AgentHintManager</code> 生命周期钩子与 <code>AgentHintBackend</code> 工厂协议；块池/队列对象由后端按平台注入。</p>
+      <p><strong>技术：</strong>纯 Python <code>Protocol</code> + 全局后端注册表 <code>_BACKENDS</code>；默认空实现保证未启用时零行为变化。</p>
+      <p><strong>收益与代价：</strong>硬件插件与上游解耦、可按平台整块替换；代价是约定散落在多个调用点（protocol、core、scheduler、block_pool、input/output processor），升级上游时需要逐一核对。</p>
+      <p><strong>入口：</strong><code>vllm/vllm/v1/core/agent_hint_manager.py:22-119</code>、<code>vllm-ascend/vllm_ascend/__init__.py:57-61</code></p>
+    </div>
+    <div class="card">
+      <h3>请求透传与管理回执</h3>
+      <p><strong>职责：</strong>把 <code>agent_hint</code> 作为不透明字典从 HTTP 带到 <code>Request</code>；把管理回执沿 <code>EngineCoreOutput.agent_hint_response</code> 送回 OpenAI 响应。</p>
+      <p><strong>技术：</strong>pydantic <code>model_validator</code> 做协议校验；MP 与 in-process 两条 EngineCore 路径都在 <code>preprocess_add_request</code> 后拦截管理请求；新增 <code>_schedule_step</code> 统一驱动 <code>on_step</code>。</p>
+      <p><strong>收益与代价：</strong>管理命令不再伪造 token 走完整推理流程，回执语义清晰；代价是管理请求仍复用 Chat Completions 外形（需要 <code>model/messages</code> 字段），协议上略显别扭。</p>
+      <p><strong>入口：</strong><code>vllm/vllm/entrypoints/openai/chat_completion/protocol.py:993-1038</code>、<code>vllm/vllm/v1/engine/core.py:431-457</code>、<code>vllm/vllm/v1/engine/core_client.py:319-326</code></p>
+    </div>
+    <div class="card">
+      <h3>SessionAwareManager 与 SessionController</h3>
+      <p><strong>职责：</strong>保存每个 session 的有序逻辑历史与全局反查表；执行 offload / prefetch / evict / close_task；管理 TTL 时间轮与 session 容量上限。</p>
+      <p><strong>技术：</strong>两表 + 物理块反向索引；<code>SessionStateManager</code> 做 length/append-only 快路径 diff；<code>SessionController</code> 三层编排；<code>TTLManager</code> + 秒级时间轮；<code>SessionLRU</code> 上限 100。单文件 1726 行。</p>
+      <p><strong>收益与代价：</strong>归属与解绑逻辑自洽、边界条件有针对性用例；代价是状态机复杂、热路径仍有可消除的整段遍历与日志开销（设计文档 3.5 节），维护门槛高。</p>
+      <p><strong>入口：</strong><code>vllm-ascend/vllm_ascend/core/agent_hint/session_aware_manager.py</code></p>
+    </div>
+    <div class="card">
+      <h3>三区空闲队列</h3>
+      <p><strong>职责：</strong>在复用候选上编码任务保留偏好：普通块优先被覆盖，带 owner 的块次之，带有效 TTL 的块最后。</p>
+      <p><strong>技术：</strong>继承上游侵入式双向链表 <code>FreeKVCacheBlockQueue</code>，划分 A / B / C 三段；B 区按 <code>len(sessions)</code> 分 10 个桶；C 区维护最小堆索引 <code>_heap_index</code> 做 O(log n) 到期扫描与删除。</p>
+      <p><strong>收益与代价：</strong>不改分配主路径即可表达优先级；代价是分区边界、堆索引与批量插入删除必须保持不变量（评审 3.1 的头插 bug 即源于此）。</p>
+      <p><strong>入口：</strong><code>vllm-ascend/vllm_ascend/core/agent_hint/free_kv_cache_block_queue.py:88-815</code></p>
+    </div>
+    <div class="card">
+      <h3>SessionAwarePoolingManager</h3>
+      <p><strong>职责：</strong>把 SAM 的策略事件翻译成远端 connector 动作：预取排队与取消、offload / evict 通知、按 session 跟踪 key、后台 keep-alive。</p>
+      <p><strong>技术：</strong>事件监听器接口；预取队列 <code>prefetch_waiting_queue</code> + 在途表 <code>prefetch_inflight</code>；按后端区分子类（Memcache 覆盖 evict/offload 的 lazy 语义）。</p>
+      <p><strong>收益与代价：</strong>本地策略与远端传输解耦；代价是能力受 connector 配置约束强，且有独立的 keep-alive 线程需要生命周期管理。</p>
+      <p><strong>入口：</strong><code>vllm-ascend/vllm_ascend/core/agent_hint/session_aware_pooling_manager.py:173-422</code></p>
+    </div>
+    <div class="card">
+      <h3>AscendStore 预取确认链路</h3>
+      <p><strong>职责：</strong>为仅含哈希的预取请求构造连接器元数据，把数据读入预分配的私有槽，并在全部 rank 确认后由调度器发布。</p>
+      <p><strong>技术：</strong><code>ReqMeta(is_hint_prefetch=True)</code> 携带绝对区间 <code>vllm_cached_tokens</code> / <code>kvpool_cached_tokens</code>；worker 逐 rank 记录结果；scheduler <code>update_connector_output</code> 按 ticket 集齐 <code>tp_size</code> 个回执；<code>delay_cache_blocks=True</code> 阻止提前发布。</p>
+      <p><strong>收益与代价：</strong>修复了「差量误当累计终点导致 0 次读取」和「未就绪即命中」两个缺陷；代价是只支持单组密集注意力路径，其余模型配置仍会被拒绝。</p>
+      <p><strong>入口：</strong><code>vllm-ascend/vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/pool_scheduler.py:974-1042, 1152-1168</code>、<code>vllm-ascend/vllm_ascend/distributed/kv_transfer/kv_pool/ascend_store/pool_worker.py:1033-1065</code></p>
+    </div>
+  </div>
+</section>
+
+<section id="state" aria-labelledby="state-title">
+  <h2 id="state-title">状态归属与分区规则</h2>
+
+  <h3>核心数据结构</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>状态</th><th>存放位置</th><th>含义与维护者</th></tr></thead>
+      <tbody>
+        <tr><td><code>_session_hashes[sid]</code></td><td><code>SessionAwareManager</code>（与 <code>SessionStateManager</code> 共享引用）</td><td>session → 按 <code>hash_block_size</code> 粒度保序的 <code>BlockHashState</code> 列表，代表「这条任务的历史逻辑视图」</td></tr>
+        <tr><td><code>_hash_state[h]</code></td><td>同上</td><td>基础 hash → 全局逻辑 state：<code>ref_count</code>、<code>ref_sessions</code>、<code>block_ids_per_group</code>（每组多个物理副本 ID）、<code>offload_count</code></td></tr>
+        <tr><td><code>block.sessions</code></td><td>物理块 <code>AgentHintKVCacheBlock</code></td><td>物理块 → 持有它的 session 集合（反向索引）；懒分配，长度即 owner 数，决定 B 区分桶</td></tr>
+        <tr><td><code>_ttl_expire_at</code> / <code>_heap_index</code></td><td>物理块 + 队列 C 区堆</td><td>ephemeral 保护截止时间（单调时钟秒）；TTL 由 <code>cache_control</code> 或 offload 选项写入</td></tr>
+        <tr><td><code>_closed_requests</code></td><td><code>SessionAwareManager</code></td><td>被 <code>close_task</code> fence 的 request_id 集合；防止已放行请求的迟到回调重新登记归属</td></tr>
+        <tr><td>空闲队列分区</td><td><code>AgentHintFreeKVCacheBlockQueue</code></td><td>同一条双向链表上按 A → B（10 桶）→ C 顺序排列；<code>ref_cnt &gt; 0</code> 的块不在队列中</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>空闲块复用优先级</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>分区</th><th>进入条件（<code>ref_cnt == 0</code> 时）</th><th>复用顺序与说明</th></tr></thead>
+      <tbody>
+        <tr><td>A 区</td><td>无未到期 TTL 且 <code>len(sessions) == 0</code></td><td>链表最前，最先被 <code>popleft</code> 取作目标槽（含无哈希的新块与已显式驱逐的块）</td></tr>
+        <tr><td>B 区</td><td>无未到期 TTL 但仍有 session 归属</td><td>按 owner 数分 10 个桶，桶内 FIFO；低 owner 数的块排在前面，共享越多的块越靠后</td></tr>
+        <tr><td>C 区</td><td>TTL 尚未到期（<code>is_ephemeral</code> 为真）</td><td>链表尾部 + 最小堆按到期时间索引；最后一个被复用，但属于<strong>软保护</strong>——A/B 耗尽时仍可被取走</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>设计文档里的 motivating 场景</h3>
+  <p>设计文档用「四个可复用物理块、三个任务」说明为什么仅靠请求结束信号不够（<code>docs/agent-hint-kv-cache-design.md:33-56</code>）：</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>队列接到的信号</th><th>分配前空闲块数</th><th>任务 3 取得的两块</th><th>对任务 2 下一轮的影响</th></tr></thead>
+      <tbody>
+        <tr><td>都只结束推理请求</td><td>4</td><td>任务 2 的两块（较老）</td><td>历史前缀被覆盖，需要重新计算或从远端加载</td></tr>
+        <tr><td>harness 另发任务 1 的整 session <code>evict</code> / <code>close_task</code></td><td>4</td><td>任务 1 的两块（已结束任务独占）</td><td>任务 2 的两块仍可命中</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>两个状态下「可分配容量」相同，区别只在 victim 的选择顺序。文档因此强调评估指标应是<strong>任务 2 下一轮少重算了多少 token</strong>，而不是 free block 数或显存分配量。</p>
+</section>
+
+<section id="protocol" aria-labelledby="protocol-title">
+  <h2 id="protocol-title">agent_hint 协议速查</h2>
+
+  <h3>请求字段</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>字段</th><th>类型 / 取值</th><th>作用与约束</th></tr></thead>
+      <tbody>
+        <tr><td><code>session_id</code></td><td>string</td><td>任务标识，管理请求必填；同名 ID 再次使用会创建新历史，可能导致迟到命令歧义（<code>docs/agent-hint-kv-cache-design.md:26</code>）</td></tr>
+        <tr><td><code>routing</code></td><td><code>"session"</code></td><td>多副本负载均衡时按 <code>crc32(session_id) % engines</code> 选副本；显式 DP rank 优先级更高；要求参与引擎集合与顺序在任务期间稳定（<code>core_client.py:1447-1453</code>）</td></tr>
+        <tr><td><code>cache_control</code></td><td><code>{type:"ephemeral", ttl: 300, msg_offset?, block_offset?, token_offset?}</code></td><td>为前缀中序号不超过 <code>block_offset</code> 的块设置 TTL 保护（C 区）；默认 5 分钟，文档称最大 1 小时</td></tr>
+        <tr><td><code>context_management.manage_request</code></td><td>bool</td><td>为 <code>true</code> 时请求本身不执行推理，只同步执行 <code>edits</code> 并返回回执；要求 <code>n∈{None,1}</code></td></tr>
+        <tr><td><code>context_management.edits[]</code></td><td>list of edit</td><td><code>type</code>: offload / prefetch / evict / close_task；<code>target</code>: session / messages / tools；范围用 <code>block_start</code> / <code>block_end</code>（含端点，由控制器转成半开区间）</td></tr>
+        <tr><td><code>latency_control</code> / <code>priority_control</code> / <code>parent_session_id</code></td><td>dict / string</td><td>当前实现只解析透传，不直接改变分支归属或调度优先级（<code>docs/agent-hint-kv-cache-design.md:70</code>）</td></tr>
+        <tr><td><code>agent_hint_response</code>（响应字段）</td><td>dict</td><td>完整响应与流式 chunk 均可携带；管理请求返回 <code>session_id</code> + <code>edit_results</code>，后端不支持时返回 <code>status: "unsupported"</code></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>四种 edit 的执行时机</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>edit</th><th><code>manage_request=true</code>（管理请求）</th><th>普通推理请求随附</th><th>约束 / 备注</th></tr></thead>
+      <tbody>
+        <tr><td><code>close_task</code></td><td>立即执行：解除本任务本地 owner，独占空闲块撤销 APC 键</td><td>被忽略（不进入延迟队列）</td><td>必须 <code>target=session</code> 且无块偏移；只作用于接收命令的引擎</td></tr>
+        <tr><td><code>prefetch</code></td><td>立即受理入队并返回 <code>queued_op_block_num</code></td><td>被忽略（设计上仅作为即时控制在管理请求里执行）</td><td>必须从第 0 块开始；目标页确认前不可命中；能力不满足时返回失败</td></tr>
+        <tr><td><code>offload</code></td><td>立即执行：推进逻辑计数并通知远端</td><td>挂起到请求完成后执行</td><td>重复投递同一 offload 可把 phase 从 0 推到 2，触发不同动作（文档 4.4）</td></tr>
+        <tr><td><code>evict</code></td><td>立即执行：只解除本 session 对应区间</td><td>挂起到请求完成后执行</td><td><code>target=session</code> 降低整条历史优先级；区间驱逐留下原坐标，下一条 edit 仍按原坐标操作</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>最小可用配置清单</h3>
+  <pre><code># 启动参数
+--enable-prefix-caching
+--kv-transfer-config '{"kv_connector":"AscendStoreConnector", ...}'   # 仅远端预取需要
+
+# 环境变量
+VLLM_ASCEND_ENABLE_AGENT_HINT=1
+VLLM_ASCEND_OFFLOAD_TTL_PROTECT=1   # 可选：offload 时注册 1h hash TTL
+
+# SPMConfig 默认值（session_aware_pooling_manager.py:20-31）
+enable_keep_alive=true, keep_alive_interval=60s, max_keys_per_cycle=1024
+enable_prefetch=true, prefetch_max_queue_size=16, prefetch_block_reserve=8
+
+# Session 容量上限
+SessionStateManager(max_sessions=100)</code></pre>
+  <details class="sources"><summary>定位源码</summary><ul>
+    <li><code>vllm-ascend/vllm_ascend/core/agent_hint/params.py:6-123</code></li>
+    <li><code>vllm-ascend/vllm_ascend/core/agent_hint/backend.py:23-46</code></li>
+    <li><code>vllm-ascend/vllm_ascend/core/agent_hint/session_aware_manager.py:1044-1113</code></li>
+    <li><code>vllm-ascend/vllm_ascend/envs.py:36</code></li>
+  </ul></details>
+</section>
+
+<section id="review" aria-labelledby="review-title">
+  <h2 id="review-title">设计评审与遗留风险</h2>
+  <p><code>docs/agent-hint-kv-cache-design.md</code> 对基线提交 <code>4de888e</code> 做了批判性评审，逐条列出 5 类问题；最新提交 <code>483926c</code> 落地了其中第一阶段的修复并补了回归用例。下表是按文档章节整理的「问题 — HEAD 状态」对照。</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>评审条目</th><th>基线问题</th><th>HEAD 483926c 的处理与证据</th><th>仍待做</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>3.1 空闲队列分区（<code>docs:81-85</code>）</td>
+          <td><code>prepend_n</code> 只改链表不更新 A 区尾指针，队列原为空时先归还无哈希块再归还缓存块，B 区找不到 A 尾部会把缓存块插到链表头，下一次 <code>popleft</code> 先覆盖有用历史。</td>
+          <td>队列维护分区边界并覆盖批量插入/删除；用例覆盖「先复用无哈希块」「protected 块下 prepend 边界」「清理 TTL 保持堆序」。</td>
+          <td>把 C 区软保护、硬保留配额显式化仍是后续设计项。</td>
+        </tr>
+        <tr>
+          <td>3.2 物理块归属（<code>docs:87-91</code>）</td>
+          <td>每组只存一个 block_id，第二个副本覆盖第一个；槽位复用不移除旧 ID；evict 只判断 <code>session_id in block.sessions</code>；异步远端完成绕过新增块通知。</td>
+          <td>每组保存多个 block ID（<code>snapshot_block_ids</code>）；<code>BlockPool</code> 新增 <code>on_block_hashes_removed</code> / <code>on_partial_block_cached</code> / move replacement 回调；解绑校验当前哈希与别名；CoW 转移归属；<code>cache_blocks</code> 独立入口统一回调。6 个 block lifecycle 用例覆盖多副本、延迟提交、CoW、槽复用、部分别名与 close。</td>
+          <td>文档建议的「带 <code>pool_epoch</code> / <code>slot_generation</code> 的句柄事件」尚未引入，当前靠哈希比对与回调维持一致。</td>
+        </tr>
+        <tr>
+          <td>3.3 任务与请求生命周期（<code>docs:93-97</code>）</td>
+          <td>每个 sid 只有一条可变历史与一个 active 布尔标记；请求完成会清 active，同哈希快路径不恢复 active；并行分支互相改写历史。</td>
+          <td>活跃请求改为按 request_id 的集合（<code>start_request</code> / <code>finish_request</code>），并行和相同轮次都被计入；<code>close_task</code> 用 <code>_closed_requests</code> fence 旧请求并取消挂起编辑。</td>
+          <td>版本化续写句柄、分支版本（<code>branch_id/revision</code>）与只传增量的协议仍是第二步对照实验，未实现。</td>
+        </tr>
+        <tr>
+          <td>3.4 主动预取（<code>docs:99-105</code>）</td>
+          <td>把差量 <code>remote - local</code> 填进 <code>kvpool_cached_tokens</code>，同步 worker 以该值为终点并跳过本地命中，导致 64→64 读取 0 次却返回 8 个 hash；临时请求不设 <code>delay_cache_blocks</code>，在 worker 完成前发布命中。</td>
+          <td>两个字段都改为绝对前缀位置（<code>vllm_cached_tokens</code>、<code>kvpool_cached_tokens</code>）；分配用 <code>delay_cache_blocks=True</code>；worker 逐 rank 回执，scheduler 集齐 <code>tp_size</code> 份后 <code>all()</code> 判定；成功才 <code>cache_blocks</code>，失败/取消均 <code>free</code>；9 个 prefetch 用例覆盖部分命中、跨 rank 确认、失败、取消、全命中、队列容量、过期、后端不完整与粒度检查。</td>
+          <td>只支持单组密集注意力；慢传输/重试与真实 DMA 时序仍需实机验证。</td>
+        </tr>
+        <tr>
+          <td>3.5 热路径开销（<code>docs:107-123</code>）</td>
+          <td>短 range edit 为求长度做 Θ(H) 切片；session 超限时每步筛遍候选排序；每个物理块预建空 owner set（10 万槽约 23.65 MiB 主机内存）；TTL 时间轮跨圈丢通知、键不一致等。</td>
+          <td>owner set 懒分配与清空（<code>test_unused_blocks_allocate_owner_sets_lazily</code>）；时间轮跨圈/刷新有专门用例；session 超限改为每步最多回收一个空闲任务并保留远端副本。</td>
+          <td>按字节预算的回收队列、增量字节计数、prefetch 预算与日志采样等仍留在建议清单。</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>与设计文档一致的采用建议</h3>
+  <p>文档的核心判断是<strong>先保留 vLLM 原生 APC，把其上的任务回收、归属与预取完成语义修正确</strong>；只有在生产轨迹对照（A 原生 / B 当前 hint / C 修复后任务回收 / D 任务续写快路径 / E 任务私有）表明去掉通用索引还能进一步降低调度 CPU 或改善 p99，且跨任务预填损失与重复 KV 占用可接受时，才值得让部分任务绕过通用内容索引（<code>docs:177-190</code>）。换句话说，这是一份「先证伪再扩面」的工程方案，而不是直接押注自研索引。</p>
+
+  <div class="callout">
+    <p><strong>使用前需要知道的限制与风险</strong></p>
+    <ul>
+      <li><strong>未实机验证：</strong>所有测试是 CPU 隔离用例，通过 <code>__new__</code> 构造对象并替换设备池、队列或事件监听器；README 明说昇腾编译、模型推理与性能基准尚待实机验证（<code>README.md:19</code>、<code>docs:29</code>）。</li>
+      <li><strong>侵入面大：</strong>最新提交触及 31 个文件，横跨 vLLM 协议、引擎、调度器、块池、缓存管理器与 AscendStore connector；后续跟随上游升级需要持续合并成本。</li>
+      <li><strong>能力边界：</strong>主动预取只接受单组密集注意力配置（<code>pool_scheduler.py:974-1007</code> 明确排除稀疏、滑动窗口、chunked attention、layerwise、压缩、EAGLE 等）；远端路径只接受 <code>AscendStoreConnector</code> 与 Mooncake/Memcache。</li>
+      <li><strong>语义易误解：</strong><code>close_task</code> 只释放本地保留、不删除远端公共对象；<code>offload</code> 计数不等于数据已在远端；C 区 TTL 是软保护；重复使用 <code>session_id</code> 会让迟到命令产生歧义。</li>
+      <li><strong>仓库形态：</strong>顶层没有 LICENSE、构建配置与 CI，上游目录摊平发布且 tag 丢失；按快照而非产品来对待。</li>
+    </ul>
+  </div>
+</section>
+
+<section id="release" aria-labelledby="release-title">
+  <h2 id="release-title">版本、验证与测试</h2>
+
+  <h3>上游基线</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>源码目录</th><th>上游标签</th><th>上游提交</th><th>飞廉基线提交</th></tr></thead>
+      <tbody>
+        <tr><td><code>vllm</code></td><td><code>v0.26.0</code></td><td><code>568afb3a13806beb53bb2e6bd518269357b237c0</code></td><td><code>cebaf573eead6e674be68bf75bca72cd531190ee</code></td></tr>
+        <tr><td><code>vllm-ascend</code></td><td><code>v0.26.0rc1</code></td><td><code>f2f74a16c3c50a76f4349d807918e83edec1e35c</code></td><td><code>446032eaca08e947b6e6fa1bc8e5f46bdff28404</code></td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>两份补丁来自 MindAgent-Boost 提交 <code>c606510f3c6daa62e9e24a07b8b9c24c05d721a1</code> 的 <code>EngineSDK/vllm/patches/0.26.0/</code>；README 称已在两个上游标签上独立重放补丁并比对完整源码树，共 34 个改动的 Python 文件通过语法检查（<code>README.md:10-19</code>）。</p>
+
+  <h3>测试清单（HEAD 内 6 个测试文件、34 个测试函数）</h3>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>文件</th><th>测试函数数</th><th>覆盖重点</th></tr></thead>
+      <tbody>
+        <tr><td><code>vllm-ascend/tests/ut/core/test_agent_hint_block_lifecycle.py</code></td><td>6</td><td>延迟提交与 CoW 保留多物理副本、槽复用后解绑校验、部分别名保留 owner/TTL、close 优先回收较近任务、close fence 旧请求、共享别名不误清</td></tr>
+        <tr><td><code>vllm-ascend/tests/ut/core/test_agent_hint_free_queue.py</code></td><td>4</td><td>块池先复用无哈希块再复用 session KV、prepend 维持分区边界、owner set 懒分配、清理 TTL 保持堆序</td></tr>
+        <tr><td><code>vllm-ascend/tests/ut/core/test_agent_hint_prefetch.py</code></td><td>9</td><td>部分命中使用绝对终点并等待双 rank、失败 rank 不发布、取消等 writer、本地全命中不分配、队列容量、过期只删匹配哈希、后端缺失/不完整、单组同粒度检查、零 token step 保留元数据</td></tr>
+        <tr><td><code>vllm-ascend/tests/ut/core/test_agent_hint_session_policy.py</code></td><td>7</td><td>并行与相同轮次的请求活跃性、共享哈希只摘请求方、prefetch 回执是入队受理且拒绝空洞、时间轮跨圈/空闲/刷新、offload 逻辑 phase 推进、超 100 session 每步回收一个空闲任务并保留远端、非法 TTL 不炸 tick</td></tr>
+        <tr><td><code>vllm/tests/v1/engine/test_agent_hint_dispatch.py</code></td><td>7</td><td>替代 schedule 循环步进一次、MP 管理回执路由到正确引擎、in-process 回执与普通输出各投递一次、坏载荷返回 invalid 不跑模型、control-only DP rank 参与 collective、仅预取步让出等待传输、共享 renderer 兼容无 hint 请求、非法信封不调度生成</td></tr>
+        <tr><td><code>vllm/tests/entrypoints/openai/chat_completion/test_agent_hint_stream.py</code></td><td>1</td><td>无生成 token 时管理回执仍以流式 chunk 返回</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>仓库内建议的运行方式</h3>
+  <pre><code># 在具备 vLLM / vllm-ascend 依赖的环境中从仓库根目录运行（本次静态走读未执行）
+pytest -q \
+  vllm-ascend/tests/ut/core/test_agent_hint_block_lifecycle.py \
+  vllm-ascend/tests/ut/core/test_agent_hint_free_queue.py \
+  vllm-ascend/tests/ut/core/test_agent_hint_prefetch.py \
+  vllm-ascend/tests/ut/core/test_agent_hint_session_policy.py \
+  vllm/tests/v1/engine/test_agent_hint_dispatch.py \
+  vllm/tests/entrypoints/openai/chat_completion/test_agent_hint_stream.py
+
+# 本报告实际执行的唯一动态检查：对最新提交改动的 Python 文件做语法编译
+python3 -I -m py_compile $(git show --name-only --format= 483926c | grep '\.py$')</code></pre>
+  <p>本机环境为 Python 3.14.11，未安装 <code>torch</code>，无法导入 vLLM/vllm-ascend 依赖，因此没有运行上述测试；已执行的语法编译覆盖最新提交改动的 30 个 <code>.py</code> 文件，退出码为 0。</p>
+</section>
+
+<section id="reading" aria-labelledby="reading-title">
+  <h2 id="reading-title">阅读路线</h2>
+  <div class="routes">
+    <div class="route">
+      <h3>15 分钟建立全局认知</h3>
+      <ol>
+        <li><code>README.md:1-19</code>：基线来源、上游标签与验证状态</li>
+        <li><code>docs/agent-hint-kv-cache-design.md:7-31</code>：「本次实现与接入」，含请求体示例与行为边界</li>
+        <li><code>docs/agent-hint-kv-cache-design.md:79-123</code>：原始评审列出的 5 类实现问题</li>
+        <li><code>vllm/vllm/v1/core/agent_hint_manager.py</code>：vLLM 侧插件接口全貌（约 120 行）</li>
+        <li><code>vllm-ascend/vllm_ascend/core/agent_hint/manager.py</code>：Ascend 侧装配关系（107 行）</li>
+      </ol>
+    </div>
+    <div class="route">
+      <h3>跟代码：三个入口</h3>
+      <ul>
+        <li>入站与校验：<code>protocol.py:993-1038</code> → <code>online_renderer.py:422-423</code> → <code>input_processor.py:373-408</code></li>
+        <li>管理命令回执：<code>core.py:431-457</code> → <code>manager.py:57-69</code> → <code>session_aware_manager.py:1053-1214</code></li>
+        <li>块归属与队列：<code>session_aware_manager.py:144-274</code> → <code>free_kv_cache_block_queue.py:801-815</code></li>
+        <li>预取确认：<code>session_aware_pooling_manager.py:299-359</code> → <code>pool_scheduler.py:1014-1042, 1152-1168</code> → <code>pool_worker.py:1033-1065</code></li>
+      </ul>
+    </div>
+    <div class="route">
+      <h3>排查某类问题</h3>
+      <ul>
+        <li><code>close_task</code> 后内存没下来 → <a href="#case-close">案例二第 6-7 步</a>：确认命令是否路到持有状态的副本、块是否被在途引用或共享 owner 保留、是否还有别名存活的同 session hash。</li>
+        <li>预取看回执成功但没命中 → <a href="#case-prefetch">案例三</a>：回执只代表入队；查 worker rank 回执、<code>is_current_prefix</code>、<code>supports_hint_prefetch</code> 与前端是否命中已发布块。</li>
+        <li>归属错乱或槽复用误清 → <code>test_agent_hint_block_lifecycle.py</code> 六个场景与 <code>session_aware_manager.py:257-274</code>、<code>343-381</code>。</li>
+        <li>不确定是否该启用 → 设计文档第 5 节的 A/B/C/D/E 对照与观测指标（<code>docs:177-190</code>）。</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section id="scope" aria-labelledby="scope-title">
+  <h2 id="scope-title">分析范围与证据说明</h2>
+  <ul>
+    <li><strong>分析日期：</strong>2026-12-22。</li>
+    <li><strong>仓库来源：</strong><code>https://github.com/Hellowujie2009/feilian</code>，完整克隆到临时目录 <code>/tmp/repo-analysis-feilian</code> 后静态走读；未修改源码。</li>
+    <li><strong>HEAD：</strong><code>483926ce7a962d74f12821b86540362245bbf951</code>（提交时间 2026-12-09 11:12 +0800），工作区干净。<code>docs/</code> 中评审结论对应的原始提交是 <code>4de888e10fc72c68e11940f8c399242872b49617</code>。</li>
+    <li><strong>证据类型：</strong>所有源码行号来自对上述克隆的直接阅读；文档中的行为描述与优化数字（如时间轮、Θ(H) 计时、23.65 MiB 估算）均标注为仓库内设计文档的陈述，未复测。单元测试结论来自测试文件内容，未实际执行。</li>
+    <li><strong>已执行的动态检查：</strong><code>git fetch --unshallow</code> 获取完整 4 个提交历史；确认两个上游子目录无嵌套 <code>.git</code> 且无 tag；对最新提交改动的 30 个 Python 文件运行 <code>python3 -I -m py_compile</code> 通过；检查本机 <code>import torch</code> 不可用。</li>
+    <li><strong>未验证项：</strong>昇腾实机编译、模型推理输出正确性、端到端吞吐/命中收益/传输时序、真实 DMA 竞态；以及文档第 5 节要求的轨迹回放实验。</li>
+  </ul>
+</section>
+
+  </main>
+  <footer>
+    <p>本报告由本地源码与文档静态走读生成，自包含、可离线打开；不包含凭证、密钥或个人数据。</p>
+    <p>源码引用格式为「仓库相对路径:行号」。性能数字来自仓库内实验文档时，请按对应日期、硬件与负载条件解读。</p>
+  </footer>
+</div>
+<script>
+(() => {
+  const roots = [...document.querySelectorAll("#walkthrough, [data-sequences]")];
+
+  function selector(container, attribute, panelSelector) {
+    const buttons = [...container.querySelectorAll(`[data-${attribute}]`)];
+    const panels = [...container.querySelectorAll(panelSelector)];
+    function select(id) {
+      for (const button of buttons) {
+        button.setAttribute("aria-pressed", String(button.getAttribute("data-" + attribute) === id));
+      }
+      for (const panel of panels) panel.hidden = panel.id !== id;
+    }
+    for (const button of buttons) {
+      button.addEventListener("click", () => select(button.getAttribute("data-" + attribute)));
+    }
+    for (const group of new Set(buttons.map(button => button.closest(".case-options")))) {
+      group.hidden = buttons.length < 2;
+    }
+    if (panels.length) select(panels[0].id);
+    return { panels, select };
+  }
+
+  const revealTargets = new Map();
+  for (const root of roots) {
+    root.classList.add("js-ready");
+    const cases = selector(root, "case-target", ".case-panel");
+    for (const panel of cases.panels) {
+      revealTargets.set(panel.id, () => cases.select(panel.id));
+      const branches = selector(panel, "branch-target", ".case-branch");
+      for (const branch of branches.panels) {
+        function revealBranch() {
+          cases.select(panel.id);
+          branches.select(branch.id);
+        }
+        revealTargets.set(branch.id, revealBranch);
+        const board = branch.querySelector(".sequence-board[id]");
+        if (board) revealTargets.set(board.id, revealBranch);
+        const messages = [...branch.querySelectorAll(".sequence-message")];
+        const notes = messages.map(message => document.getElementById(message.hash.slice(1)));
+        const controls = branch.querySelector(".step-controls");
+        if (!controls) continue;
+        const previous = controls.querySelector("[data-previous]");
+        const next = controls.querySelector("[data-next]");
+        const counter = controls.querySelector("[data-step-current]");
+        const returnLink = branch.querySelector(".sequence-return");
+        let selected = 0;
+        function showStep(index) {
+          if (!messages[index]) return;
+          selected = index;
+          messages.forEach((message, i) => {
+            if (i === index) message.setAttribute("aria-current", "step");
+            else message.removeAttribute("aria-current");
+            notes[i].hidden = i !== index;
+          });
+          counter.textContent = index + 1;
+          previous.disabled = index === 0;
+          next.disabled = index === messages.length - 1;
+        }
+        messages.forEach((message, index) => {
+          revealTargets.set(notes[index].id, () => {
+            revealBranch();
+            showStep(index);
+          });
+          message.addEventListener("click", event => {
+            event.preventDefault();
+            showStep(index);
+            if (returnLink.getClientRects().length) {
+              notes[index].tabIndex = -1;
+              notes[index].focus();
+            }
+          });
+          message.addEventListener("keydown", event => {
+            const offset = { ArrowUp: -1, ArrowDown: 1 }[event.key];
+            if (!offset || !messages[index + offset]) return;
+            event.preventDefault();
+            showStep(index + offset);
+            messages[index + offset].focus();
+          });
+        });
+        previous.addEventListener("click", () => {
+          showStep(selected - 1);
+          if (previous.disabled) next.focus({ preventScroll: true });
+        });
+        next.addEventListener("click", () => {
+          showStep(selected + 1);
+          if (next.disabled) previous.focus({ preventScroll: true });
+        });
+        returnLink.addEventListener("click", event => {
+          event.preventDefault();
+          messages[selected].focus();
+        });
+        controls.querySelector("[data-step-total]").textContent = messages.length;
+        controls.hidden = messages.length < 2;
+        showStep(0);
+      }
+    }
+  }
+  function followHash() {
+    const id = location.hash.slice(1);
+    const reveal = revealTargets.get(id);
+    if (reveal) {
+      const target = document.getElementById(id);
+      const wasHidden = target.getClientRects().length === 0;
+      const fold = target.closest(".case-fold");
+      if (fold) fold.open = true;
+      reveal();
+      if (wasHidden) target.scrollIntoView({ block: "start" });
+    }
+  }
+  followHash();
+  window.addEventListener("hashchange", followHash);
+
+  const arch = document.querySelector(".diagram-scroll svg");
+  const archPanels = [...document.querySelectorAll(".node-detail[data-detail]")];
+  if (arch && archPanels.length) {
+    const nodes = [...arch.querySelectorAll(".node")];
+    function selectNode(id) {
+      for (const node of nodes) node.setAttribute("aria-current", String(node.getAttribute("data-node") === id));
+      for (const panel of archPanels) panel.hidden = panel.getAttribute("data-detail") !== id;
+    }
+    for (const node of nodes) {
+      const activate = () => selectNode(node.getAttribute("data-node"));
+      node.addEventListener("click", activate);
+      node.addEventListener("keydown", event => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          activate();
+        }
+      });
+    }
+    if (nodes[0]) selectNode(nodes[0].getAttribute("data-node"));
+  }
+})();
+</script>
+</body>
+</html>

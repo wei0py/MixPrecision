@@ -1,0 +1,430 @@
+未使用的数据资产参数 omni_rl_data_zck
+check npu_smi passed /opt/huawei/schedule-train/log/check.eoifo44o/npu_smi.log
+check accelerator passed /opt/huawei/schedule-train/log/check.eoifo44o/accelerator.log
+check cli_version failed /opt/huawei/schedule-train/log/check.eoifo44o/cli_version.log
+check serve_help failed /opt/huawei/schedule-train/log/check.eoifo44o/serve_help.log
+check model_config failed /opt/huawei/schedule-train/log/check.eoifo44o/model_config.log
+{
+  "python": "3.12.13",
+  "architecture": "aarch64",
+  "working_directory": "/opt/huawei/schedule-train/algorithm",
+  "vllm_cli": "/usr/local/python3.12.13/bin/vllm",
+  "backend": "ascend",
+  "compatible": false,
+  "checks": {
+    "npu_smi": {
+      "status": "passed",
+      "log": "/opt/huawei/schedule-train/log/check.eoifo44o/npu_smi.log",
+      "returncode": 0
+    },
+    "accelerator": {
+      "status": "passed",
+      "log": "/opt/huawei/schedule-train/log/check.eoifo44o/accelerator.log",
+      "returncode": 0
+    },
+    "cli_version": {
+      "status": "failed",
+      "log": "/opt/huawei/schedule-train/log/check.eoifo44o/cli_version.log",
+      "returncode": -6,
+      "error": "探测退出 -6 (SIGABRT)",
+      "tail": "INFO 12-21 17:55:39 [__init__.py:52] Available plugins for group vllm.platform_plugins:\nINFO 12-21 17:55:39 [__init__.py:54] - ascend -> vllm_ascend:register\nINFO 12-21 17:55:39 [__init__.py:57] All plugins in this group will be loaded. Set `VLLM_PLUGINS` to control which plugins to load.\nINFO 12-21 17:55:39 [__init__.py:254] Platform plugin ascend is activated\nINFO 12-21 17:55:39 [platform.py:70] Breakable CUDAGraph on Ascend is opt-in; using VLLM_USE_BREAKABLE_CUDAGRAPH=0.\nINFO 12-21 17:56:01 [cosyvoice2_dit_attn.py:202] Disabled torch.compile on CosyVoice2 UpsampleConformerEncoderV2.forward_chunk (Ascend eager)\nINFO 12-21 17:56:01 [cosyvoice2_dit_attn.py:228] Applied CosyVoice2 DiT Attention NPU patch (expand attn_mask to Bx1xSxS for aclnnFlashAttentionScore)\nINFO 12-21 17:56:02 [patch.py:252] NVFP4 W4A4 weight_scale NaN-clamp: installed.\nINFO 12-21 17:56:02 [patch.py:489] inductor factorable-divisibility patch: skipped (upstream already proves it).\nINFO 12-21 17:56:02 [patch.py:568] [cumem-cuda] CuMemAllocator._python_free_callback patched: asleep guard extended to all platforms.\nINFO 12-21 17:56:02 [__init__.py:109] Registered model loader `<class 'vllm_ascend.model_loader.netloader.netloader.ModelNetLoaderElastic'>` with load format `netloader`\nINFO 12-21 17:56:02 [__init__.py:109] Registered model loader `<class 'vllm_ascend.model_loader.rfork.rfork_loader.RForkModelLoader'>` with load format `rfork`\n0.28.0+empty\ncorrupted size vs. prev_size"
+    },
+    "serve_help": {
+      "status": "failed",
+      "log": "/opt/huawei/schedule-train/log/check.eoifo44o/serve_help.log",
+      "returncode": -6,
+      "error": "探测退出 -6 (SIGABRT)",
+      "tail": "                        capture_torch_profiler=False,\n                        detailed_trace_annotation=False,\n                        ignore_frontend=False, delay_iterations=0,\n                        max_iterations=0, warmup_iterations=0,\n                        active_iterations=5, wait_iterations=0))\n  --reasoning-config REASONING_CONFIG\n                        The configurations for reasoning model.\n                        API docs: https://docs.vllm.ai/en/v0.28.0/api/vllm/con\n                        fig/#vllm.config.ReasoningConfig\n                        Should either be a valid JSON string or JSON keys\n                        passed individually. (default: None)\n  --spec-method {bailing_hybrid_mtp,bailing_hybrid_v3_mtp,custom_class,deepseek_mtp,dflash,dots3_note_mtp,draft_model,dspark,eagle,eagle3,ernie_mtp,exaone4_5_mtp,exaone_moe_mtp,extract_hidden_states,gemma4_mtp,glm4_moe_lite_mtp,glm4_moe_mtp,glm_ocr_mtp,hy_v3_mtp,inkling_mtp,kimi_k3_mtp,longcat_flash_mtp,medusa,mimo_mtp,mimo_v2_mtp,minimax_m3_mtp,mlp_speculator,mtp,nemotron_h_mtp,ngram,ngram_gpu,pangu_ultra_moe_mtp,qwen3_5_mtp,qwen3_next_mtp,step3p5_mtp,suffix,None}\n                        The name of the speculative method to use. If users\n                        provide and set the `model` param, the speculative\n                        method type will be detected automatically if\n                        possible, if `model` param is not provided, the method\n                        name must be provided.\n                        If using `ngram` method, the related configuration\n                        `prompt_lookup_max` and `prompt_lookup_min` should be\n                        considered. (default: None)\n  --spec-model SPEC_MODEL\n                        The name of the draft model, eagle head, or additional\n                        weights, if provided. (default: None)\n  --spec-tokens SPEC_TOKENS\n                        The number of speculative tokens, if provided. It will\n                        default to the number in the draft model config if\n                        present, otherwise, it is required. (default: None)\n  --speculative-config SPECULATIVE_CONFIG, -sc SPECULATIVE_CONFIG\n                        Speculative decoding configuration.\n                        API docs: https://docs.vllm.ai/en/v0.28.0/api/vllm/con\n                        fig/#vllm.config.SpeculativeConfig\n                        Should either be a valid JSON string or JSON keys\n                        passed individually. (default: None)\n  --structured-outputs-config STRUCTURED_OUTPUTS_CONFIG\n                        Structured outputs configuration.\n                        API docs: https://docs.vllm.ai/en/v0.28.0/api/vllm/con\n                        fig/#vllm.config.StructuredOutputsConfig\n                        Should either be a valid JSON string or JSON keys\n                        passed individually. (default:\n                        StructuredOutputsConfig(backend='auto',\n                        disable_any_whitespace=False,\n                        disable_additional_properties=False,\n                        reasoning_parser='', reasoning_parser_plugin='',\n                        enable_in_reasoning=False))\n  --weight-transfer-config WEIGHT_TRANSFER_CONFIG\n                        The configurations for weight transfer during RL\n                        training.\n                        API docs: https://docs.vllm.ai/en/v0.28.0/api/vllm/con\n                        fig/#vllm.config.WeightTransferConfig\n                        Should either be a valid JSON string or JSON keys\n                        passed individually. (default: None)\n\nWhen passing JSON CLI arguments, the following sets of arguments are equivalent:\n   --json-arg '{\"key1\": \"value1\", \"key2\": {\"key3\": \"value2\"}}'\n   --json-arg.key1 value1 --json-arg.key2.key3 value2\n\nAdditionally, list elements can be passed individually using +:\n   --json-arg '{\"key4\": [\"value3\", \"value4\", \"value5\"]}'\n   --json-arg.key4+ value3 --json-arg.key4+='value4,value5'\ncorrupted size vs. prev_size"
+    },
+    "model_config": {
+      "status": "failed",
+      "log": "/opt/huawei/schedule-train/log/check.eoifo44o/model_config.log",
+      "returncode": -6,
+      "error": "探测退出 -6 (SIGABRT)",
+      "tail": "INFO 12-21 17:56:31 [__init__.py:52] Available plugins for group vllm.platform_plugins:\nINFO 12-21 17:56:31 [__init__.py:54] - ascend -> vllm_ascend:register\nINFO 12-21 17:56:31 [__init__.py:57] All plugins in this group will be loaded. Set `VLLM_PLUGINS` to control which plugins to load.\nINFO 12-21 17:56:31 [__init__.py:254] Platform plugin ascend is activated\nINFO 12-21 17:56:31 [platform.py:70] Breakable CUDAGraph on Ascend is opt-in; using VLLM_USE_BREAKABLE_CUDAGRAPH=0.\nINFO 12-21 17:56:39 [cosyvoice2_dit_attn.py:202] Disabled torch.compile on CosyVoice2 UpsampleConformerEncoderV2.forward_chunk (Ascend eager)\nINFO 12-21 17:56:39 [cosyvoice2_dit_attn.py:228] Applied CosyVoice2 DiT Attention NPU patch (expand attn_mask to Bx1xSxS for aclnnFlashAttentionScore)\nINFO 12-21 17:56:39 [patch.py:252] NVFP4 W4A4 weight_scale NaN-clamp: installed.\nINFO 12-21 17:56:39 [patch.py:489] inductor factorable-divisibility patch: skipped (upstream already proves it).\nINFO 12-21 17:56:39 [patch.py:568] [cumem-cuda] CuMemAllocator._python_free_callback patched: asleep guard extended to all platforms.\nINFO 12-21 17:56:40 [__init__.py:109] Registered model loader `<class 'vllm_ascend.model_loader.netloader.netloader.ModelNetLoaderElastic'>` with load format `netloader`\nINFO 12-21 17:56:40 [__init__.py:109] Registered model loader `<class 'vllm_ascend.model_loader.rfork.rfork_loader.RForkModelLoader'>` with load format `rfork`\nERROR 12-21 17:56:58 [registry.py:1072] Error in inspecting model architecture 'Qwen3_5ForConditionalGeneration'\nERROR 12-21 17:56:58 [registry.py:1072] Traceback (most recent call last):\nERROR 12-21 17:56:58 [registry.py:1072]   File \"/vllm-（本地文件 registry.py，未收入本仓库）", line 1507, in _run_in_subprocess\nERROR 12-21 17:56:58 [registry.py:1072]     returned.check_returncode()\nERROR 12-21 17:56:58 [registry.py:1072]   File \"/usr/local/python3.12.13/lib/python3.12/subprocess.py\", line 502, in check_returncode\nERROR 12-21 17:56:58 [registry.py:1072]     raise CalledProcessError(self.returncode, self.args, self.stdout,\nERROR 12-21 17:56:58 [registry.py:1072] subprocess.CalledProcessError: Command '['/usr/local/python3.12.13/bin/python', '-m', 'vllm.model_executor.models.registry']' died with <Signals.SIGABRT: 6>.\nERROR 12-21 17:56:58 [registry.py:1072] \nERROR 12-21 17:56:58 [registry.py:1072] The above exception was the direct cause of the following exception:\nERROR 12-21 17:56:58 [registry.py:1072] \nERROR 12-21 17:56:58 [registry.py:1072] Traceback (most recent call last):\nERROR 12-21 17:56:58 [registry.py:1072]   File \"/vllm-（本地文件 registry.py，未收入本仓库）", line 1070, in _try_inspect_model_cls\nERROR 12-21 17:56:58 [registry.py:1072]     return model.inspect_model_cls()\nERROR 12-21 17:56:58 [registry.py:1072]            ^^^^^^^^^^^^^^^^^^^^^^^^^\nERROR 12-21 17:56:58 [registry.py:1072]   File \"/vllm-（本地文件 log_time.py，未收入本仓库）", line 21, in _wrapper\nERROR 12-21 17:56:58 [registry.py:1072]     result = func(*args, **kwargs)\nERROR 12-21 17:56:58 [registry.py:1072]              ^^^^^^^^^^^^^^^^^^^^^\nERROR 12-21 17:56:58 [registry.py:1072]   File \"/vllm-（本地文件 registry.py，未收入本仓库）", line 1031, in inspect_model_cls\nERROR 12-21 17:56:58 [registry.py:1072]     mi = _run_in_subprocess(\nERROR 12-21 17:56:58 [registry.py:1072]          ^^^^^^^^^^^^^^^^^^^\nERROR 12-21 17:56:58 [registry.py:1072]   File \"/vllm-（本地文件 registry.py，未收入本仓库）", line 1510, in _run_in_subprocess\nERROR 12-21 17:56:58 [registry.py:1072]     raise RuntimeError(\nERROR 12-21 17:56:58 [registry.py:1072] RuntimeError: Error raised in subprocess:\nERROR 12-21 17:56:58 [registry.py:1072] <frozen runpy>:128: RuntimeWarning: 'vllm.model_executor.models.registry' found in sys.modules after import of package 'vllm.model_executor.models', but prior to execution of 'vllm.model_executor.models.registry'; this may result in unpredictable behaviour\nERROR 12-21 17:56:58 [registry.py:1072] corrupted size vs. prev_size\nERROR 12-21 17:56:58 [registry.py:1072] \nTraceback (most recent call last):\n  File \"/opt/huawei/schedule-train/algorithm/preflight.py\", line 289, in <module>\n    model_config_probe(*sys.argv[2:])\n  File \"/opt/huawei/schedule-train/algorithm/preflight.py\", line 79, in model_config_probe\n    config = EngineArgs(**kwargs).create_model_config()\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/vllm-（本地文件 arg_utils.py，未收入本仓库）", line 1727, in create_model_config\n    return ModelConfig(\n           ^^^^^^^^^^^^\n  File \"/usr/local/python3.12.13/lib/python3.12/site-packages/pydantic/_internal/_dataclasses.py\", line 121, in __init__\n    s.__pydantic_validator__.validate_python(ArgsKwargs(args, kwargs), self_instance=s)\npydantic_core._pydantic_core.ValidationError: 1 validation error for ModelConfig\n  Value error, Model architectures ['Qwen3_5ForConditionalGeneration'] failed to be inspected. Please check the logs for more details. [type=value_error, input_value=ArgsKwargs((), {'model': ...nderer_num_workers': 1}), input_type=ArgsKwargs]\n    For further information visit https://errors.pydantic.dev/2.13/v/value_error\n[ERROR] 2026-12-21-17:56:58 (PID:1265, Device:-1, RankID:-1) ERR99999 UNKNOWN applicaiton exception\ncorrupted size vs. prev_size"
+    },
+    "bf16_generation": {
+      "status": "skipped",
+      "reason": "check_inference 未启用"
+    }
+  },
+  "image_label": null,
+  "ignored_asset_args": [
+    "omni_rl_data_zck"
+  ],
+  "runtime_source": "image",
+  "system": {
+    "os": "Ubuntu 22.04.5 LTS",
+    "kernel": "5.10.0-182.0.0.95.r2220_156.hce2.aarch64",
+    "python_executable": "/usr/local/python3.12.13/bin/python",
+    "python_implementation": "CPython",
+    "python_soabi": "cpython-312-aarch64-linux-gnu",
+    "wheel_platform": "linux-aarch64",
+    "libc": {
+      "name": "glibc",
+      "version": "2.35"
+    }
+  },
+  "packages": {
+    "vllm": {
+      "module_file": "/vllm-（本地文件 __init__.py，未收入本仓库）",
+      "version": "0.28.0+empty",
+      "installed_at": "/usr/local/python3.12.13/lib/python3.12/site-packages",
+      "requires_python": "<3.15,>=3.10",
+      "wheel_tags": [
+        "cp312-cp312-linux_aarch64"
+      ]
+    },
+    "vllm-ascend": {
+      "module_file": "/vllm-（本地文件 __init__.py，未收入本仓库）",
+      "version": "0.19.1rc2.dev2002+ge5118d151",
+      "installed_at": "/usr/local/python3.12.13/lib/python3.12/site-packages",
+      "requires_python": ">=3.10",
+      "wheel_tags": [
+        "cp312-cp312-linux_aarch64"
+      ]
+    },
+    "vllm-omni": {
+      "module_file": "/vllm-（本地文件 __init__.py，未收入本仓库）",
+      "version": "0.28.0+npu",
+      "installed_at": "/usr/local/python3.12.13/lib/python3.12/site-packages",
+      "requires_python": "<3.14,>=3.10",
+      "wheel_tags": [
+        "py3-none-any"
+      ]
+    },
+    "torch": {
+      "module_file": "/usr/local/python3.12.13/lib/python3.12/site-packages/torch/__init__.py",
+      "version": "2.10.0+cpu",
+      "installed_at": "/usr/local/python3.12.13/lib/python3.12/site-packages",
+      "requires_python": ">=3.10",
+      "wheel_tags": [
+        "cp312-cp312-manylinux_2_28_aarch64"
+      ]
+    },
+    "torch-npu": {
+      "module_file": "/usr/local/python3.12.13/lib/python3.12/site-packages/torch_npu/__init__.py",
+      "version": "2.10.0.post4",
+      "installed_at": "/usr/local/python3.12.13/lib/python3.12/site-packages",
+      "requires_python": null,
+      "wheel_tags": [
+        "cp312-cp312-manylinux_2_28_aarch64"
+      ]
+    },
+    "triton": {
+      "module_file": "/usr/local/python3.12.13/lib/python3.12/site-packages/triton/__init__.py",
+      "version": "3.5.0",
+      "installed_at": "/usr/local/python3.12.13/lib/python3.12/site-packages",
+      "requires_python": ">=3.10,<3.15",
+      "wheel_tags": [
+        "cp312-cp312-manylinux_2_27_aarch64",
+        "cp312-cp312-manylinux_2_28_aarch64"
+      ]
+    },
+    "triton-ascend": {
+      "module_file": "/usr/local/python3.12.13/lib/python3.12/site-packages/triton/__init__.py",
+      "version": "3.2.2",
+      "installed_at": "/usr/local/python3.12.13/lib/python3.12/site-packages",
+      "requires_python": null,
+      "wheel_tags": [
+        "cp312-cp312-manylinux_2_27_aarch64",
+        "cp312-cp312-manylinux_2_28_aarch64"
+      ]
+    },
+    "transformers": {
+      "module_file": "/usr/local/python3.12.13/lib/python3.12/site-packages/transformers/__init__.py",
+      "version": "5.14.1",
+      "installed_at": "/usr/local/python3.12.13/lib/python3.12/site-packages",
+      "requires_python": ">=3.10.0",
+      "wheel_tags": [
+        "py3-none-any"
+      ]
+    },
+    "tokenizers": {
+      "module_file": "/usr/local/python3.12.13/lib/python3.12/site-packages/tokenizers/__init__.py",
+      "version": "0.22.2",
+      "installed_at": "/usr/local/python3.12.13/lib/python3.12/site-packages",
+      "requires_python": ">=3.9",
+      "wheel_tags": [
+        "cp39-abi3-manylinux_2_17_aarch64",
+        "cp39-abi3-manylinux2014_aarch64"
+      ]
+    },
+    "safetensors": {
+      "module_file": "/usr/local/python3.12.13/lib/python3.12/site-packages/safetensors/__init__.py",
+      "version": "0.8.0",
+      "installed_at": "/usr/local/python3.12.13/lib/python3.12/site-packages",
+      "requires_python": ">=3.10",
+      "wheel_tags": [
+        "cp310-abi3-manylinux_2_17_aarch64",
+        "cp310-abi3-manylinux2014_aarch64"
+      ]
+    },
+    "numpy": {
+      "module_file": "/usr/local/python3.12.13/lib/python3.12/site-packages/numpy/__init__.py",
+      "version": "2.5.3",
+      "installed_at": "/usr/local/python3.12.13/lib/python3.12/site-packages",
+      "requires_python": ">=3.12",
+      "wheel_tags": [
+        "cp312-cp312-manylinux_2_27_aarch64",
+        "cp312-cp312-manylinux_2_28_aarch64"
+      ]
+    },
+    "pydantic": {
+      "module_file": "/usr/local/python3.12.13/lib/python3.12/site-packages/pydantic/__init__.py",
+      "version": "2.13.5",
+      "installed_at": "/usr/local/python3.12.13/lib/python3.12/site-packages",
+      "requires_python": ">=3.9",
+      "wheel_tags": [
+        "py3-none-any"
+      ]
+    },
+    "uvloop": {
+      "module_file": "/usr/local/python3.12.13/lib/python3.12/site-packages/uvloop/__init__.py",
+      "version": "0.22.1",
+      "installed_at": "/usr/local/python3.12.13/lib/python3.12/site-packages",
+      "requires_python": ">=3.8.1",
+      "wheel_tags": [
+        "cp312-cp312-manylinux_2_17_aarch64",
+        "cp312-cp312-manylinux2014_aarch64",
+        "cp312-cp312-manylinux_2_28_aarch64"
+      ]
+    },
+    "packaging": {
+      "module_file": "/usr/local/python3.12.13/lib/python3.12/site-packages/packaging/__init__.py",
+      "version": "25.0",
+      "installed_at": "/usr/local/python3.12.13/lib/python3.12/site-packages",
+      "requires_python": ">=3.8",
+      "wheel_tags": [
+        "py3-none-any"
+      ]
+    }
+  },
+  "declared_stack_requirements": {
+    "status": "metadata_only",
+    "entries": [
+      {
+        "source": "vllm",
+        "package": "numpy",
+        "installed": "2.5.3",
+        "specifier": "",
+        "matches": true
+      },
+      {
+        "source": "vllm",
+        "package": "transformers",
+        "installed": "5.14.1",
+        "specifier": ">=5.5.3",
+        "matches": true
+      },
+      {
+        "source": "vllm",
+        "package": "tokenizers",
+        "installed": "0.22.2",
+        "specifier": ">=0.21.1",
+        "matches": true
+      },
+      {
+        "source": "vllm",
+        "package": "safetensors",
+        "installed": "0.8.0",
+        "specifier": ">=0.6.2",
+        "matches": true
+      },
+      {
+        "source": "vllm",
+        "package": "pydantic",
+        "installed": "2.13.5",
+        "specifier": ">=2.12.0",
+        "matches": true
+      },
+      {
+        "source": "vllm-ascend",
+        "package": "numpy",
+        "installed": "2.5.3",
+        "specifier": "",
+        "matches": true
+      },
+      {
+        "source": "vllm-ascend",
+        "package": "packaging",
+        "installed": "25.0",
+        "specifier": "",
+        "matches": true
+      },
+      {
+        "source": "vllm-ascend",
+        "package": "torch",
+        "installed": "2.10.0+cpu",
+        "specifier": "==2.10.0",
+        "matches": true
+      },
+      {
+        "source": "vllm-ascend",
+        "package": "torch-npu",
+        "installed": "2.10.0.post4",
+        "specifier": "==2.10.0.post4",
+        "matches": true
+      },
+      {
+        "source": "vllm-ascend",
+        "package": "triton-ascend",
+        "installed": "3.2.2",
+        "specifier": "==3.2.2",
+        "matches": true
+      },
+      {
+        "source": "vllm-ascend",
+        "package": "transformers",
+        "installed": "5.14.1",
+        "specifier": "==5.14.1",
+        "matches": true
+      },
+      {
+        "source": "vllm-omni",
+        "package": "transformers",
+        "installed": "5.14.1",
+        "specifier": "<5.15,>=5.10.1",
+        "matches": true
+      },
+      {
+        "source": "vllm-omni",
+        "package": "safetensors",
+        "installed": "0.8.0",
+        "specifier": ">=0.8.0",
+        "matches": true
+      },
+      {
+        "source": "vllm-omni",
+        "package": "pydantic",
+        "installed": "2.13.5",
+        "specifier": ">=2.1.0",
+        "matches": true
+      },
+      {
+        "source": "torch-npu",
+        "package": "torch",
+        "installed": "2.10.0+cpu",
+        "specifier": "==2.10.0",
+        "matches": true
+      }
+    ]
+  },
+  "ascend": {
+    "environment": {
+      "ASCEND_HOME_PATH": "/usr/local/Ascend/cann-9.1.0",
+      "ASCEND_TOOLKIT_HOME": "/usr/local/Ascend/cann-9.1.0",
+      "ASCEND_OPP_PATH": "/usr/local/Ascend/cann-9.1.0/opp",
+      "ASCEND_VISIBLE_DEVICES": "4,5,11,2,8,9,12,13,14,1,3,7,10,15,0,6"
+    },
+    "version_files": {
+      "/usr/local/Ascend/cann-9.1.0/aarch64-linux/ascend_toolkit_install.info": {
+        "package_name": "Ascend-cann-toolkit",
+        "version": "9.1.0",
+        "innerversion": "V100R001C11SPC001B243",
+        "compatible_version": "[V100R001C15],[V100R001C21],[V100R001C23],[V100R001C10]"
+      },
+      "/usr/local/Ascend/driver/version.info": {
+        "Version": "26.1.3",
+        "Innerversion": "V100R001C10SPC012B220",
+        "compatible_version": "[V100R001C21],[V100R001C22],[V100R001C23],[V100R001C25],[V100R001C10]",
+        "package_version": "26.1.3"
+      },
+      "/usr/local/Ascend/nnal/atb/9.1.0/version.info": {}
+    },
+    "npu_smi_summary": "+------------------------------------------------------------------------------------------------------------------+\n| npu-smi 26.1.3                              Version: 26.1.3                                                      |\n+---------------------------+---------------+----------------------------------------------------------------------+\n| NPU   Name                | Health        | Power(W)             Temp(C)                 Hugepages-Usage(page)   |\n| Chip  Phy-ID              | Bus-Id        | AICore(%)            Memory-Usage(MB)        HBM-Usage(MB)           |\n+===========================+===============+======================================================================+\n| 0     Ascend910           | OK            | 166.3                43                      0    / 0                |\n| 0     0                   | 0000:9D:00.0  | 0                    0    / 0                3127 / 65536            |\n+------------------------------------------------------------------------------------------------------------------+\n| 0     Ascend910           | OK            | -                    44                      0    / 0                |\n| 1     1                   | 0000:9F:00.0  | 0                    0    / 0                2899 / 65536            |\n+===========================+===============+======================================================================+\n| 1     Ascend910           | OK            | 174.5                44                      0    / 0                |\n| 0     2                   | 0000:99:00.0  | 0                    0    / 0                3135 / 65536            |\n+------------------------------------------------------------------------------------------------------------------+\n| 1     Ascend910           | OK            | -                    42                      0    / 0                |\n| 1     3                   | 0000:9B:00.0  | 0                    0    / 0                2901 / 65536            |\n+===========================+===============+======================================================================+\n| 2     Ascend910           | OK            | 160.6                45                      0    / 0                |\n| 0     4                   | 0000:95:00.0  | 0                    0    / 0                3143 / 65536            |\n+------------------------------------------------------------------------------------------------------------------+\n| 2     Ascend910           | OK            | -                    46                      0    / 0                |\n| 1     5                   | 0000:97:00.0  | 0                    0    / 0                2889 / 65536            |\n+===========================+===============+======================================================================+\n| 3     Ascend910           | OK            | 177.3                45                      0    / 0                |\n| 0     6                   | 0000:91:00.0  | 0                    0    / 0                3129 / 65536            |\n+------------------------------------------------------------------------------------------------------------------+\n| 3     Ascend910           | OK            | -                    43                      0    / 0                |\n| 1     7                   | 0000:93:00.0  | 0                    0    / 0                2901 / 65536            |\n+===========================+===============+======================================================================+\n| 4     Ascend910           | OK            | 162.9                44                      0    / 0                |\n| 0     8                   | 0000:8D:00.0  | 0                    0    / 0                3141 / 65536            |\n+------------------------------------------------------------------------------------------------------------------+\n| 4     Ascend910           | OK            | -                    42                      0    / 0                |\n| 1     9                   | 0000:8F:00.0  | 0                    0    / 0                2889 / 65536            |\n+===========================+===============+======================================================================+"
+  },
+  "ascend_rt_visible_devices": null,
+  "cuda_visible_devices": null,
+  "log_dir": "/opt/huawei/schedule-train/log/check.eoifo44o",
+  "vllm_version": "0.28.0+empty",
+  "vllm_ascend_version": "0.19.1rc2.dev2002+ge5118d151",
+  "vllm_omni_version": "0.28.0+npu",
+  "torch_version": "2.10.0+cpu",
+  "torch_npu_version": "2.10.0.post4",
+  "transformers_version": "5.14.1",
+  "vllm_device_type": "npu",
+  "visible_devices": [
+    "Ascend910_9392",
+    "Ascend910_9392",
+    "Ascend910_9392",
+    "Ascend910_9392",
+    "Ascend910_9392",
+    "Ascend910_9392",
+    "Ascend910_9392",
+    "Ascend910_9392",
+    "Ascend910_9392",
+    "Ascend910_9392",
+    "Ascend910_9392",
+    "Ascend910_9392",
+    "Ascend910_9392",
+    "Ascend910_9392",
+    "Ascend910_9392",
+    "Ascend910_9392"
+  ],
+  "visible_npus": [
+    "Ascend910_9392",
+    "Ascend910_9392",
+    "Ascend910_9392",
+    "Ascend910_9392",
+    "Ascend910_9392",
+    "Ascend910_9392",
+    "Ascend910_9392",
+    "Ascend910_9392",
+    "Ascend910_9392",
+    "Ascend910_9392",
+    "Ascend910_9392",
+    "Ascend910_9392",
+    "Ascend910_9392",
+    "Ascend910_9392",
+    "Ascend910_9392",
+    "Ascend910_9392"
+  ],
+  "visible_gpus": [],
+  "bf16_device_operation": true,
+  "cuda_build": null,
+  "active_runtime": {
+    "vllm_version": "0.28.0",
+    "vllm_platform_class": "vllm_ascend.platform.NPUPlatform",
+    "torch_version": "2.10.0+cpu",
+    "torch_git_version": "449b1768410104d3ed79d3bcfe4ba1d65c7f22c0",
+    "torch_cxx11_abi": true,
+    "torch_npu_version": "2.10.0.post4",
+    "loaded_libraries": [
+      "/usr/lib/aarch64-linux-gnu/libc.so.6",
+      "/usr/lib/aarch64-linux-gnu/libstdc++.so.6.0.30",
+      "/usr/local/Ascend/cann-9.1.0/aarch64-linux/lib64/libacl_mdl.so",
+      "/usr/local/Ascend/cann-9.1.0/aarch64-linux/lib64/libacl_mdl_impl.so",
+      "/usr/local/Ascend/cann-9.1.0/aarch64-linux/lib64/libacl_mdl_impl_om2.so",
+      "/usr/local/Ascend/cann-9.1.0/aarch64-linux/lib64/libacl_op_compiler.so",
+      "/usr/local/Ascend/cann-9.1.0/aarch64-linux/lib64/libacl_op_executor.so",
+      "/usr/local/Ascend/cann-9.1.0/aarch64-linux/lib64/libacl_op_executor_impl.so",
+      "/usr/local/Ascend/cann-9.1.0/aarch64-linux/lib64/libacl_rt.so",
+      "/usr/local/Ascend/cann-9.1.0/aarch64-linux/lib64/libacl_rt_impl.so",
+      "/usr/local/Ascend/cann-9.1.0/aarch64-linux/lib64/libacl_tdt_channel.so",
+      "/usr/local/Ascend/cann-9.1.0/aarch64-linux/lib64/libascendcl.so",
+      "/usr/local/Ascend/cann-9.1.0/aarch64-linux/lib64/libge_runner.so",
+      "/usr/local/Ascend/cann-9.1.0/aarch64-linux/lib64/libhccl.so",
+      "/usr/local/Ascend/cann-9.1.0/aarch64-linux/lib64/libnnopbase.so",
+      "/usr/local/Ascend/driver/lib64/driver/libascend_hal.so",
+      "/usr/local/python3.12.13/lib/python3.12/site-packages/torch/lib/libtorch.so",
+      "/usr/local/python3.12.13/lib/python3.12/site-packages/torch/lib/libtorch_cpu.so",
+      "/usr/local/python3.12.13/lib/python3.12/site-packages/torch/lib/libtorch_global_deps.so",
+      "/usr/local/python3.12.13/lib/python3.12/site-packages/torch/lib/libtorch_python.so",
+      "/usr/local/python3.12.13/lib/python3.12/site-packages/torch_npu/lib/libtorch_npu.so"
+    ]
+  },
+  "kv4_kv8_status": "unverified_on_ascend",
+  "model_config_summary": {
+    "model_type": "qwen3_5",
+    "architectures": [
+      "Qwen3_5ForConditionalGeneration"
+    ],
+    "transformers_version": "4.57.0.dev0"
+  },
+  "model": "/opt/huawei/dataset/tmr_guiyang/models/Qwen/Qwen3.5-4B",
+  "environment_ready": false,
+  "baseline_ready": false,
+  "bf16_generation_passed": null,
+  "status": "failed"
+}

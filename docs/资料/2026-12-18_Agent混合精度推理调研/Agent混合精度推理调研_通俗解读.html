@@ -1,0 +1,1613 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent 混合精度推理调研 · 通俗解读版</title>
+<style>
+  :root {
+    color-scheme: light;
+    --paper: #f3eee4;
+    --sand: #faf7f1;
+    --ink: #1c1915;
+    --ink-soft: #4a433a;
+    --line: #cfc6b6;
+    --line-soft: #e3dbcc;
+    --cinnabar: #b8431f;
+    --cinnabar-soft: #f8e8e0;
+    --pine: #1d3c36;
+    --pine-2: #2f5c52;
+    --pine-soft: #e0ece8;
+    --gold: #7a6420;
+    --gold-soft: #f1ead2;
+    --shadow: 0 18px 40px rgba(28, 25, 21, 0.08);
+    --serif: "Noto Serif SC", "Songti SC", "STSong", "SimSun", Georgia, serif;
+    --sans: "Noto Sans SC", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+    --mono: "IBM Plex Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+    --radius: 10px;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    color: var(--ink);
+    background:
+      radial-gradient(1200px 500px at 100% -10%, rgba(184, 67, 31, 0.08), transparent 55%),
+      linear-gradient(180deg, #f7f3eb 0%, var(--paper) 220px);
+    font-family: var(--sans);
+    font-size: 16.5px;
+    line-height: 1.78;
+    -webkit-font-smoothing: antialiased;
+  }
+  a { color: var(--cinnabar); text-underline-offset: 3px; }
+  a:hover { text-decoration-thickness: 2px; }
+  :focus-visible { outline: 2px solid var(--cinnabar); outline-offset: .2rem; border-radius: 3px; }
+  strong { color: var(--ink); }
+  .wrap {
+    width: min(1180px, calc(100% - 32px));
+    margin: 0 auto;
+    display: grid;
+    grid-template-columns: 210px minmax(0, 1fr);
+    gap: 48px;
+    padding: 36px 0 80px;
+  }
+
+  /* ---------- Header ---------- */
+  header.mast {
+    grid-column: 1 / -1;
+    padding: 12px 0 8px;
+    border-bottom: 1px solid var(--ink);
+  }
+  .kicker {
+    font-family: var(--serif);
+    font-style: italic;
+    letter-spacing: 0.06em;
+    color: var(--cinnabar);
+    margin: 0 0 10px;
+    font-size: 14px;
+  }
+  header.mast h1 {
+    font-family: var(--serif);
+    font-weight: 700;
+    font-size: clamp(32px, 4.4vw, 52px);
+    line-height: 1.18;
+    letter-spacing: -0.03em;
+    margin: 0 0 16px;
+    overflow-wrap: anywhere;
+  }
+  .lede {
+    max-width: 78ch;
+    font-size: 18px;
+    color: var(--ink-soft);
+    margin: 0 0 18px;
+  }
+  .meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px 18px;
+    font-size: 13px;
+    color: var(--ink-soft);
+    padding-bottom: 18px;
+  }
+  .meta span { border-bottom: 1px solid var(--line); }
+  .readme {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 12px;
+    margin: 14px 0 0;
+    padding: 0;
+    list-style: none;
+  }
+  .readme li {
+    background: var(--sand);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 12px 14px;
+    font-size: 14px;
+    color: var(--ink-soft);
+    line-height: 1.6;
+  }
+  .readme b { display: block; color: var(--ink); font-family: var(--serif); font-size: 15px; margin-bottom: 2px; }
+
+  /* ---------- TOC ---------- */
+  nav.toc {
+    position: sticky;
+    top: 24px;
+    align-self: start;
+    grid-column: 1;
+    grid-row: 3;
+    padding-top: 8px;
+    max-height: calc(100vh - 48px);
+    overflow: auto;
+  }
+  nav.toc .toc-title {
+    display: block;
+    margin: 0 0 12px;
+    font-family: var(--serif);
+    font-size: 13px;
+    letter-spacing: 0.14em;
+    color: var(--cinnabar);
+    font-weight: 600;
+  }
+  nav.toc ol { list-style: none; padding: 0; margin: 0; counter-reset: toc; }
+  nav.toc a {
+    display: block;
+    color: var(--ink-soft);
+    text-decoration: none;
+    font-size: 14px;
+    line-height: 1.45;
+    padding: 7px 0 7px 12px;
+    border-left: 2px solid var(--line);
+    transition: color .15s ease, border-color .15s ease;
+  }
+  nav.toc a::before {
+    counter-increment: toc;
+    content: counter(toc, decimal-leading-zero) "  ";
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--line);
+    margin-right: 2px;
+  }
+  nav.toc a:hover, nav.toc a:focus-visible, nav.toc a.active {
+    color: var(--ink);
+    border-left-color: var(--cinnabar);
+  }
+  nav.toc a.active::before { color: var(--cinnabar); }
+
+  main { min-width: 0; grid-column: 2; grid-row: 3; }
+  section { padding: 42px 0 8px; scroll-margin-top: 16px; overflow-wrap: anywhere; }
+
+  /* ---------- Typography ---------- */
+  h2, h3, h4 { font-family: var(--serif); line-height: 1.3; }
+  h2 {
+    font-size: 30px;
+    margin: 0 0 14px;
+    letter-spacing: -0.02em;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--line);
+  }
+  h2 .no {
+    font-family: var(--mono);
+    font-size: 15px;
+    color: var(--cinnabar);
+    vertical-align: middle;
+    margin-right: 10px;
+    letter-spacing: 0.04em;
+  }
+  h3 { font-size: 21px; margin: 30px 0 10px; }
+  h4 { font-size: 17px; margin: 20px 0 6px; }
+  p { margin: 0 0 14px; }
+  main > section > ul, main > section > ol { padding-left: 1.35em; }
+  main li + li { margin-top: .5rem; }
+  main li::marker { color: var(--cinnabar); font-weight: 700; }
+  code {
+    font-family: var(--mono);
+    font-size: 0.86em;
+    background: #ece3d4;
+    padding: 0.1em 0.35em;
+    border-radius: 3px;
+    overflow-wrap: anywhere;
+  }
+  pre {
+    background: var(--ink);
+    color: #efe8dc;
+    padding: 16px 18px;
+    border-radius: var(--radius);
+    overflow-x: auto;
+    font: 13px/1.65 var(--mono);
+    margin: 14px 0 18px;
+  }
+  pre code { background: transparent; padding: 0; font-size: inherit; color: inherit; }
+  .small { font-size: 14px; color: var(--ink-soft); }
+
+  /* ---------- Accent helpers ---------- */
+  .a { --accent: var(--cinnabar); --accent-soft: var(--cinnabar-soft); }
+  .b { --accent: var(--pine-2); --accent-soft: var(--pine-soft); }
+  .c { --accent: var(--gold); --accent-soft: var(--gold-soft); }
+
+  .badge {
+    display: inline-block;
+    font: 600 11.5px/1 var(--sans);
+    letter-spacing: .06em;
+    padding: 4px 9px;
+    border-radius: 999px;
+    background: var(--accent-soft, var(--cinnabar-soft));
+    color: var(--accent, var(--cinnabar));
+    vertical-align: middle;
+    white-space: nowrap;
+  }
+  .badge.plain { background: #ece4d6; color: var(--ink-soft); }
+
+  /* ---------- Cards ---------- */
+  .cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+    gap: 16px;
+    margin: 18px 0 12px;
+  }
+  .card {
+    background: var(--sand);
+    border: 1px solid var(--line);
+    border-top: 3px solid var(--accent, var(--cinnabar));
+    border-radius: var(--radius);
+    padding: 18px 18px 16px;
+    box-shadow: 0 6px 18px rgba(28, 25, 21, 0.04);
+  }
+  .card h3 { margin: 8px 0 8px; font-size: 19px; }
+  .card p { font-size: 14.8px; color: var(--ink-soft); margin: 0 0 8px; }
+  .card p:last-child { margin-bottom: 0; }
+
+  /* ---------- Callouts ---------- */
+  .callout {
+    background: var(--sand);
+    border: 1px solid var(--line-soft);
+    border-left: 4px solid var(--accent, var(--cinnabar));
+    border-radius: 0 10px 10px 0;
+    padding: 14px 18px;
+    margin: 16px 0;
+  }
+  .callout .label {
+    display: block;
+    font: 600 12px/1 var(--sans);
+    letter-spacing: .12em;
+    color: var(--accent, var(--cinnabar));
+    margin-bottom: 8px;
+  }
+  .callout p:last-child, .callout ul:last-child { margin-bottom: 0; }
+  .callout.analogy { background: #fbf7ef; }
+  .callout.warn { --accent: var(--gold); background: #fbf6e6; }
+
+  /* ---------- Timeline (Agent loop) ---------- */
+  .loop {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 14px;
+    margin: 20px 0 10px;
+    counter-reset: loop;
+  }
+  .step {
+    position: relative;
+    background: var(--sand);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 14px 15px;
+  }
+  .step .num {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px; height: 26px;
+    border-radius: 50%;
+    background: var(--ink);
+    color: var(--paper);
+    font: 600 12.5px/1 var(--mono);
+  }
+  .step h4 { margin: 10px 0 4px; font-size: 17px; }
+  .step p { font-size: 13.8px; line-height: 1.65; color: var(--ink-soft); margin: 0; }
+  .step.wait { border-color: var(--cinnabar); background: linear-gradient(180deg, #fbf0e9, var(--sand)); }
+  .step.wait .num { background: var(--cinnabar); }
+  .step .tagline {
+    display: block;
+    margin-top: 10px;
+    padding-top: 8px;
+    border-top: 1px dashed var(--line);
+    font-size: 12.5px;
+    color: var(--cinnabar);
+    font-weight: 600;
+  }
+  .step:not(.wait) .tagline { color: var(--pine-2); }
+  .loop-note { font-size: 13px; color: var(--ink-soft); margin: 0 0 18px; }
+
+  /* ---------- Glossary cards ---------- */
+  .terms {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+    gap: 14px;
+    margin: 18px 0 12px;
+  }
+  .term {
+    background: var(--sand);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 15px 17px;
+  }
+  .term h4 {
+    margin: 0 0 6px;
+    font-size: 17px;
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .term h4 code { background: #ece3d4; font-family: var(--mono); font-size: 12.5px; padding: 2px 6px; border-radius: 4px; }
+  .term p { margin: 0; font-size: 14.5px; color: var(--ink-soft); line-height: 1.7; }
+
+  /* ---------- Tables ---------- */
+  .table-wrap {
+    overflow-x: auto;
+    margin: 16px 0 20px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--sand);
+    -webkit-overflow-scrolling: touch;
+  }
+  table { width: 100%; border-collapse: collapse; font-size: 14.5px; line-height: 1.65; }
+  thead th {
+    text-align: left;
+    font: 600 12.5px/1.4 var(--sans);
+    letter-spacing: .08em;
+    color: var(--ink-soft);
+    background: #ece4d6;
+    padding: 11px 14px;
+    border-bottom: 1px solid var(--line);
+    white-space: nowrap;
+  }
+  tbody td {
+    padding: 12px 14px;
+    vertical-align: top;
+    border-bottom: 1px solid var(--line-soft);
+  }
+  tbody tr:last-child td { border-bottom: 0; }
+  tbody tr:hover { background: #f6f0e5; }
+  td strong { font-weight: 600; }
+  table.compact { min-width: 560px; }
+  table.wide { min-width: 760px; }
+  .nowrap { white-space: nowrap; }
+
+  /* ---------- Calculator ---------- */
+  .calc {
+    background: var(--sand);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 20px 22px 18px;
+    margin: 22px 0;
+    box-shadow: var(--shadow);
+  }
+  .calc-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px 20px; flex-wrap: wrap; }
+  .calc-head h3 { margin: 4px 0 0; font-size: 20px; }
+  .calc-head .label {
+    font: 600 12px/1 var(--sans);
+    letter-spacing: .14em;
+    color: var(--cinnabar);
+  }
+  .calc-head .hint { font-size: 12.5px; color: var(--ink-soft); }
+  .calc-controls { display: grid; gap: 14px; margin-top: 16px; }
+  .range-row { display: flex; align-items: center; gap: 8px 14px; flex-wrap: wrap; font-size: 14.5px; }
+  .range-row > label, .range-row > .lbl { font-weight: 600; min-width: 148px; }
+  input[type="range"] {
+    flex: 1 1 220px;
+    min-width: 160px;
+    accent-color: var(--cinnabar);
+    height: 28px;
+    cursor: pointer;
+  }
+  .range-row output {
+    font-family: var(--mono);
+    font-size: 14px;
+    min-width: 96px;
+    text-align: right;
+    font-weight: 600;
+  }
+  .seg {
+    display: inline-flex;
+    flex-wrap: wrap;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    overflow: hidden;
+    background: #fff;
+  }
+  .seg button {
+    border: 0;
+    border-right: 1px solid var(--line);
+    background: transparent;
+    padding: 8px 13px;
+    font: 500 13px/1 var(--sans);
+    color: var(--ink-soft);
+    cursor: pointer;
+    transition: background .15s ease, color .15s ease;
+  }
+  .seg button:last-child { border-right: 0; }
+  .seg button:hover { color: var(--ink); background: #f7f1e7; }
+  .seg button[aria-pressed="true"] { background: var(--cinnabar); color: #fff; }
+  .stats {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 12px;
+    margin-top: 18px;
+  }
+  .stat {
+    background: #fff;
+    border: 1px solid var(--line-soft);
+    border-radius: 10px;
+    padding: 12px 14px;
+  }
+  .stat .k { font-size: 12px; letter-spacing: .04em; color: var(--ink-soft); }
+  .stat .v { font-family: var(--serif); font-size: 26px; font-weight: 700; line-height: 1.25; margin-top: 3px; }
+  .stat .s { font-size: 12.5px; color: var(--ink-soft); margin-top: 2px; line-height: 1.5; }
+  .bars { margin-top: 18px; display: grid; gap: 8px; }
+  .bar-row { display: grid; grid-template-columns: 112px 1fr; gap: 10px; align-items: center; font-size: 13.5px; color: var(--ink-soft); }
+  .bar-track { height: 20px; background: #ece4d6; border-radius: 6px; overflow: hidden; }
+  .bar-fill { height: 100%; border-radius: 6px; transition: width .25s ease; }
+  .bar-fill.bf16 { background: var(--pine-2); }
+  .bar-fill.mix { background: var(--cinnabar); }
+  .calc-note { margin: 14px 0 0; font-size: 13px; color: var(--ink-soft); line-height: 1.65; }
+
+  /* ---------- Flow steps ---------- */
+  .flow { display: grid; gap: 14px; margin: 18px 0; counter-reset: flow; }
+  .flow-item {
+    display: grid;
+    grid-template-columns: 44px 1fr;
+    gap: 14px;
+    background: var(--sand);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 15px 18px;
+  }
+  .flow-item .fnum {
+    width: 34px; height: 34px;
+    border-radius: 50%;
+    background: var(--accent-soft, var(--pine-soft));
+    color: var(--accent, var(--pine-2));
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font: 700 14px/1 var(--mono);
+  }
+  .flow-item h4 { margin: 4px 0 6px; font-size: 18px; }
+  .flow-item p { font-size: 14.8px; color: var(--ink-soft); margin: 0 0 8px; }
+  .flow-item p:last-child { margin-bottom: 0; }
+  .flow-item ul { margin: 6px 0 0; padding-left: 1.25em; font-size: 14.5px; color: var(--ink-soft); }
+
+  /* ---------- Roadmap ---------- */
+  .roadmap { display: grid; gap: 14px; margin: 18px 0; }
+  .mile {
+    display: grid;
+    grid-template-columns: 58px 1fr;
+    gap: 16px;
+    background: var(--sand);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 16px 18px;
+  }
+  .mile .p {
+    font-family: var(--serif);
+    font-size: 34px;
+    font-weight: 700;
+    color: var(--accent, var(--cinnabar));
+    line-height: 1;
+  }
+  .mile .p small { display: block; font-family: var(--sans); font-size: 11px; font-weight: 600; letter-spacing: .1em; color: var(--ink-soft); margin-top: 4px; }
+  .mile h3 { margin: 0 0 6px; font-size: 19px; }
+  .mile p { margin: 0 0 8px; font-size: 15px; color: var(--ink-soft); }
+  .mile .gate {
+    margin-top: 8px;
+    padding-top: 10px;
+    border-top: 1px dashed var(--line);
+    font-size: 14px;
+    color: var(--ink-soft);
+  }
+  .mile .gate strong { color: var(--ink); }
+
+  /* ---------- FAQ ---------- */
+  details.faq {
+    background: var(--sand);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    margin: 10px 0;
+  }
+  details.faq summary {
+    cursor: pointer;
+    list-style: none;
+    padding: 14px 18px;
+    font-family: var(--serif);
+    font-weight: 700;
+    font-size: 17px;
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+    align-items: center;
+  }
+  details.faq summary::-webkit-details-marker { display: none; }
+  details.faq summary::after {
+    content: "+";
+    font: 400 22px/1 var(--sans);
+    color: var(--cinnabar);
+    flex: none;
+  }
+  details.faq[open] summary::after { content: "−"; }
+  details.faq[open] summary { border-bottom: 1px solid var(--line-soft); }
+  details.faq .body { padding: 12px 18px 16px; }
+  details.faq .body p { margin: 0 0 10px; font-size: 15px; color: var(--ink-soft); }
+  details.faq .body p:last-child { margin-bottom: 0; }
+
+  /* ---------- Key numbers ---------- */
+  .numbers {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(168px, 1fr));
+    gap: 12px;
+    margin: 16px 0 8px;
+  }
+  .num-card {
+    background: var(--sand);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 14px 15px;
+  }
+  .num-card .v { font-family: var(--serif); font-weight: 700; font-size: 23px; line-height: 1.25; color: var(--accent, var(--cinnabar)); }
+  .num-card .k { font-size: 13px; color: var(--ink-soft); margin-top: 3px; line-height: 1.55; }
+
+  /* ---------- Source files ---------- */
+  .sources { list-style: none; padding: 0; margin: 14px 0; display: grid; gap: 10px; }
+  .sources li {
+    margin: 0 !important;
+    background: var(--sand);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 12px 16px;
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    font-size: 15px;
+  }
+  .sources a { font-weight: 600; text-decoration: none; border-bottom: 1px solid var(--cinnabar); }
+  .sources span { color: var(--ink-soft); font-size: 13.5px; }
+
+  footer.end {
+    grid-column: 1 / -1;
+    margin-top: 28px;
+    padding-top: 16px;
+    border-top: 1px solid var(--line);
+    font-size: 13px;
+    color: var(--ink-soft);
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  /* ---------- Responsive ---------- */
+  @media (max-width: 920px) {
+    .wrap { grid-template-columns: 1fr; gap: 18px; padding: 20px 0 60px; }
+    header.mast, .readme, footer.end { grid-column: 1; }
+    nav.toc {
+      position: static;
+      grid-column: 1;
+      grid-row: auto;
+      max-height: none;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: var(--sand);
+      padding: 12px 14px;
+    }
+    nav.toc .toc-title { margin-bottom: 8px; }
+    nav.toc ol { display: flex; flex-wrap: wrap; gap: 6px; }
+    nav.toc a {
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      padding: 5px 10px;
+      font-size: 13px;
+    }
+    nav.toc a.active { border-color: var(--cinnabar); }
+    main { grid-column: 1; grid-row: auto; }
+    .loop { grid-template-columns: 1fr 1fr; }
+    section { padding-top: 34px; }
+  }
+  @media (max-width: 560px) {
+    body { font-size: 16px; }
+    h2 { font-size: 25px; }
+    .loop { grid-template-columns: 1fr; }
+    .mile { grid-template-columns: 1fr; gap: 8px; }
+    .mile .p { display: flex; align-items: baseline; gap: 8px; }
+    .mile .p small { margin-top: 0; }
+    .flow-item { grid-template-columns: 1fr; gap: 8px; }
+    .bar-row { grid-template-columns: 92px 1fr; }
+    .range-row > label, .range-row > .lbl { min-width: 100%; }
+    .calc { padding: 16px 14px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    .bar-fill, nav.toc a, .seg button { transition: none; }
+  }
+  @media print {
+    body { background: #fff; }
+    .wrap { display: block; width: 100%; padding: 0; }
+    nav.toc { display: none; }
+    .calc { box-shadow: none; break-inside: avoid; }
+    .card, .term, .flow-item, .mile, .table-wrap, details.faq { break-inside: avoid; }
+    details.faq { display: block; }
+    details.faq summary::after { display: none; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="mast">
+    <p class="kicker">技术调研 · 通俗解读版</p>
+    <h1>Agent 混合精度推理调研<br>把难懂的结论讲明白</h1>
+    <p class="lede">面向「多轮工具调用 Agent」的推理加速调研。原文是四份文档（调研规划、技术调研报告、昇腾工程选型报告、原型详细设计），这里把它们合成一篇更直白的说明：<strong>问题是什么、要怎么做、能拿到什么、怎么算做成了</strong>。所有数字和结论都来自原文，没有新增事实。</p>
+    <div class="meta">
+      <span>2026-12-18</span>
+      <span>昇腾（Ascend）为主，GPU 对照</span>
+      <span>原型 A + 原型 B，C8 单独立项</span>
+      <span>性质：资料调研 + 原型详案，NPU 实测在原型阶段</span>
+    </div>
+  </header>
+
+  <ul class="readme" aria-label="阅读路线">
+    <li><b>只有 3 分钟</b>看第 1 节「一分钟看懂」，再翻第 11 节常见疑问。</li>
+    <li><b>想搞懂方案</b>按顺序读第 2–9 节，概念都在第 3 节解释过。</li>
+    <li><b>要去落地实验</b>直接看第 9–10 节：分步路线、实验矩阵和验收门槛。</li>
+  </ul>
+
+  <nav class="toc" aria-label="目录">
+    <span class="toc-title">目录</span>
+    <ol>
+      <li><a href="#tldr">一分钟看懂</a></li>
+      <li><a href="#why">Agent 推理为什么特殊</a></li>
+      <li><a href="#terms">先懂 8 个词</a></li>
+      <li><a href="#overview">两条主线总览</a></li>
+      <li><a href="#proto-a">原型 A：冷 KV 压缩</a></li>
+      <li><a href="#proto-b">原型 B：W8A8 与敏感层回退</a></li>
+      <li><a href="#papers">公开研究速览</a></li>
+      <li><a href="#ascend">昇腾双栈选型</a></li>
+      <li><a href="#roadmap">分步实施路线</a></li>
+      <li><a href="#acceptance">实验矩阵与验收</a></li>
+      <li><a href="#faq">常见疑问</a></li>
+      <li><a href="#reference">数字速查与原文</a></li>
+    </ol>
+  </nav>
+
+  <main>
+
+    <!-- ==================== 1 ==================== -->
+    <section id="tldr">
+      <h2><span class="no">01</span>一分钟看懂：三个结论</h2>
+      <p>这次调研的目标很朴素：<strong>让 Agent 在多轮工具调用中少算一点、少占一点内存，跑得更快，同时工具调用的准确率不下降。</strong>调研完的结论是三条，按推进顺序排列：</p>
+
+      <div class="cards">
+        <article class="card a">
+          <span class="badge">结论 1 · 优先做</span>
+          <h3>原型 A：压缩「冷」的 KV 缓存</h3>
+          <p>Agent 等工具返回时（实验里约 40 秒），之前攒下的历史笔记（KV Cache）暂时没人用。趁这段空闲，把 CPU 里的冷历史块压成 INT8；恢复时解压回原来的 BF16，再进 Attention 计算。</p>
+          <p>不改模型、可随时关掉回退，风险最低。首个原型主要回答一个问题：<strong>同样的 CPU 内存能多存多少历史、能少重算多少。</strong></p>
+        </article>
+        <article class="card b">
+          <span class="badge">结论 2 · 并行做</span>
+          <h3>原型 B：W8A8 打底，敏感层回退 BF16</h3>
+          <p>让模型主干用 INT8 算（W8A8），再把对工具调用最敏感的层留回 BF16。用同源模型对比「全量 W8A8」和「W8A8 + BF16 回退」。</p>
+          <p>昇腾 A3 / MindIE-Motor 已有 W8A8 配置，所以重点不是「从零上 W8A8」，而是<strong>相对现有 W8A8 的增量收益</strong>。</p>
+        </article>
+        <article class="card c">
+          <span class="badge">结论 3 · 单独立项</span>
+          <h3>方向 C：设备内 C8（KV 直接 INT8）</h3>
+          <p>让 Attention 直接在 NPU 上读写 INT8 的 KV，既能省 HBM 显存，又能省读取带宽，收益最直接。</p>
+          <p>但它要求模型、芯片、推理引擎、Attention 后端和 scale 格式全部匹配，当前证据不足，<strong>先不混进原型，等条件明确再立项。</strong></p>
+        </article>
+      </div>
+
+      <div class="callout">
+        <span class="label">验收目标（暂定，待实测验证）</span>
+        <ul>
+          <li><strong>质量红线：</strong>闭环任务成功率下降不超过 <strong>1 个百分点</strong>（统计口径为差值单侧 95% 下界 ≥ −1 pp）。</li>
+          <li><strong>性能目标：</strong>在预指定的目标场景中，成功任务吞吐提升 <strong>≥ 15%</strong>，<em>或</em> 恢复 TTFT P95 降低 <strong>≥ 20%</strong>。</li>
+          <li>成功任务吞吐 = 每秒完成多少个「通过验收」的任务，而不是每秒吐多少 token。</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- ==================== 2 ==================== -->
+    <section id="why">
+      <h2><span class="no">02</span>Agent 推理为什么和聊天机器人不一样</h2>
+      <p>普通的一问一答是：提问 → 模型生成 → 结束。Agent 干一件事要来回好几轮：思考 → 调工具 → 等结果 → 再思考……历史越攒越长，而且中间有大量时间模型其实在「干等」。调研里用的典型实验设定是 <strong>25 请求/秒、25% 的请求会从工具等待中恢复、工具等待约 40 秒</strong>。</p>
+
+      <div class="loop" role="list" aria-label="Agent 多轮工具调用循环">
+        <div class="step" role="listitem">
+          <span class="num">1</span>
+          <h4>模型思考</h4>
+          <p>读入对话和工具说明（Prefill），再逐字生成：调哪个工具、传什么参数（Decode）。</p>
+          <span class="tagline">路线 B 作用在这里</span>
+        </div>
+        <div class="step" role="listitem">
+          <span class="num">2</span>
+          <h4>调用工具</h4>
+          <p>模型输出结构化的工具名和参数，交给外部系统执行。</p>
+        </div>
+        <div class="step wait" role="listitem">
+          <span class="num">3</span>
+          <h4>等待工具返回</h4>
+          <p>外部系统执行，约 40 秒。这段时间模型空闲，之前攒下的 KV 变成「冷数据」，却还占着位置。</p>
+          <span class="tagline">路线 A 作用在这里</span>
+        </div>
+        <div class="step" role="listitem">
+          <span class="num">4</span>
+          <h4>结果返回，恢复推理</h4>
+          <p>工具结果拼进上下文，模型接着往下想。需要把历史的 KV 重新装回来（恢复 Prefill）。</p>
+          <span class="tagline">路线 A / B 都作用在这里</span>
+        </div>
+      </div>
+      <p class="loop-note">循环 1 → 2 → 3 → 4 → 再回到 1，一个任务通常重复多轮；上下文从 4K 一路涨到 64K 甚至更长。</p>
+
+      <h3>这个循环里有三处「浪费」</h3>
+      <div class="cards">
+        <article class="card a">
+          <span class="badge">浪费 ①</span>
+          <h3>贵的显存被冷笔记占着</h3>
+          <p>NPU 上的 HBM 显存又小又贵（实验预算 11 GiB），CPU 内存又大又便宜（48 GiB）。等工具时，大量历史 KV 暂时不用却仍占着显存或原样躺在 CPU 里。把冷块压缩，同样的 CPU 内存就能存下更多历史，恢复时命中更多、重算更少。</p>
+          <p><strong>→ 对应原型 A</strong></p>
+        </article>
+        <article class="card b">
+          <span class="badge">浪费 ②</span>
+          <h3>每一步都用 BF16 在算</h3>
+          <p>BF16 每个数占 2 字节。其实不少层、不少计算对精度没那么敏感，用 INT8（1 字节）也能算对；但工具调用这种结构化输出又特别怕算错。所以不是一刀切，而是「大部分降精度 + 关键少数保精度」。</p>
+          <p><strong>→ 对应原型 B</strong></p>
+        </article>
+        <article class="card c">
+          <span class="badge">浪费 ③</span>
+          <h3>长上下文时反复读 KV</h3>
+          <p>逐字生成（Decode）时，每出一个 token 都要把历史 KV 从 HBM 读一遍。上下文越长，读得越多，瓶颈在带宽。如果 Attention 能直接读 INT8 的 KV，读取量能减半。</p>
+          <p><strong>→ 对应方向 C（设备内 C8）</strong></p>
+        </article>
+      </div>
+    </section>
+
+    <!-- ==================== 3 ==================== -->
+    <section id="terms">
+      <h2><span class="no">03</span>先懂 8 个词，后面就不难了</h2>
+      <p>原文里最容易劝退人的是一堆缩写。其实只要建立几个直觉，剩下的都能顺下来。</p>
+
+      <div class="terms">
+        <div class="term">
+          <h4>KV Cache <code>笔记</code></h4>
+          <p>模型读过的每个词都会算出一对 Key / Value 向量存起来，后面每一步 Attention 直接查，不用把整段话重算一遍。就像读完书做的<strong>笔记</strong>：笔记越多，占的地方越大，翻起来也越慢。</p>
+        </div>
+        <div class="term">
+          <h4>BF16 与 INT8 <code>格子宽度</code></h4>
+          <p>记录一个数用多宽的格子。BF16 是 16 位（2 字节），INT8 是 8 位（1 字节）。位宽减半，<strong>占的空间和搬运量都约减半</strong>，代价是数值有舍入误差。</p>
+        </div>
+        <div class="term">
+          <h4>量化与 Scale <code>缩放系数</code></h4>
+          <p>把浮点数压成整数存，同时记一个缩放系数：存入时 <code>q = round(x / s)</code>，还原时 <code>q × s</code>。scale 自己也要占点空间（通常用 FP32 存），所以实际压缩比会略低于理论值。</p>
+        </div>
+        <div class="term">
+          <h4>W8A8 / W4A16 / W4A8 / C8 <code>谁被量化</code></h4>
+          <p><strong>W</strong> = 权重（weights），<strong>A</strong> = 激活（activations），<strong>C</strong> = KV Cache。后面的数字是位宽：W8A8 是权重和激活都用 INT8；W4A16 是权重 4 bit、激活仍 BF16；C8 是 KV Cache 用 INT8。</p>
+        </div>
+        <div class="term">
+          <h4>Prefill 与 Decode <code>两段耗时</code></h4>
+          <p><strong>Prefill</strong>：把整段输入一次算完，决定要等多久才出第一个字。工具返回后重新读历史，就是「恢复 Prefill」→ 恢复 TTFT。<strong>Decode</strong>：一个字一个字往外蹦，每步都要读历史 KV → TPOT。</p>
+        </div>
+        <div class="term">
+          <h4>TTFT / 恢复 TTFT / TPOT <code>三个体感指标</code></h4>
+          <p><strong>TTFT</strong> 首字延迟；<strong>恢复 TTFT</strong> 是工具返回后重新出第一个字的时间，Agent 场景最敏感；<strong>TPOT</strong> 是平均每个输出 token 的耗时。P95 / P99 表示最慢的那 5% / 1% 请求有多慢。</p>
+        </div>
+        <div class="term">
+          <h4>冷与热 <code>冷热分层</code></h4>
+          <p>马上要用的 KV（当前活跃对话）放在 NPU HBM 里，叫<strong>热</strong>；等工具期间暂时不用的历史下沉到 CPU 内存，叫<strong>冷</strong>。策略由近期访问、在途请求和工具等待预测综合判断。</p>
+        </div>
+        <div class="term">
+          <h4>成功任务吞吐 <code>不刷分的指标</code></h4>
+          <p>每秒完成了多少个通过验收的任务，以及每成功任务花了多少 NPU 时间。只看 token/s 会被「多试几次总能蒙对」骗到，所以要结合任务成功率和工具调用质量一起看。</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 4 ==================== -->
+    <section id="overview">
+      <h2><span class="no">04</span>两条主线，一张总览</h2>
+      <p>整个方案就是两条并行主线加一个后置方向。它们改的东西完全不同，所以可以分开验证、分开算收益。</p>
+
+      <div class="table-wrap">
+        <table class="wide">
+          <thead>
+            <tr>
+              <th>路线</th>
+              <th>优化谁</th>
+              <th>一句话做法</th>
+              <th>主要收益</th>
+              <th>风险 / 代价</th>
+              <th>怎么推进</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><span class="badge">原型 A</span></td>
+              <td><strong>KV Cache</strong><br>（CPU 侧冷块）</td>
+              <td>等工具时把冷的完整历史块压成 INT8；恢复时解压回 BF16 再算 Attention</td>
+              <td>同 CPU 内存装更多历史 → 命中更多、重算更少、压力档恢复 TTFT 下降</td>
+              <td>多了编解码开销；有损压缩需要质量验证；首版<i>不</i>减少链路搬运字节</td>
+              <td>优先启动。独立 vLLM-Ascend 实验栈，复用现有 SLIM-KV 冷热判定与恢复回放</td>
+            </tr>
+            <tr>
+              <td><span class="badge">原型 B</span></td>
+              <td><strong>模型权重与激活</strong></td>
+              <td>主干用 W8A8，逐组把最敏感的 Linear 层回退成 BF16（累计 ≤ 10% 可量化参数）</td>
+              <td>单次前向更快、更省算力和带宽；少量回退守住工具调用质量</td>
+              <td>要校准、导出新制品；小 batch 量化开销、融合核被打断可能吃掉收益</td>
+              <td>与 A 并行。A3 上同源 Qwen3-8B 三臂对照（BF16 / W8A8 / W8A8+回退）</td>
+            </tr>
+            <tr>
+              <td><span class="badge">方向 C</span></td>
+              <td><strong>设备内 KV</strong><br>（C8 Attention）</td>
+              <td>Attention 直接读 / 算 INT8 的 KV，不再扩展成 BF16</td>
+              <td>直接省 HBM 容量和 Attention 读带宽，缓解长上下文 Decode</td>
+              <td>模型、芯片、引擎、Attention 后端、scale 格式必须全部匹配</td>
+              <td>后置单独立项，先限定在明确支持的目标硬件组合里</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout">
+        <span class="label">为什么是这个顺序？</span>
+        <p><strong>原型 A 不动模型</strong>，只在缓存存储层做文章，可以复用已有的会话冷热判定和会话生命周期，关掉开关就回到原路径，容易隔离变量、容易回退。<strong>原型 B 要动模型制品</strong>，需要校准数据、敏感性实验和重新导出，周期更长，所以并行推进。<strong>方向 C 依赖底层内核支持</strong>，在条件明确前投入产出不确定，所以先攒证据、后立项。</p>
+      </div>
+    </section>
+
+    <!-- ==================== 5 ==================== -->
+    <section id="proto-a">
+      <h2><span class="no">05</span>原型 A：给「冷笔记」打个压缩包</h2>
+      <p><span class="badge">CPU 冷 KV INT8</span> <span class="badge plain">优先启动</span></p>
+
+      <div class="callout analogy">
+        <span class="label">打个比方</span>
+        <p>把 NPU 的 HBM 想成<strong>书桌</strong>，又小又贵；CPU 内存是<strong>书架</strong>，又大又便宜。Agent 等工具时，桌上的旧草稿暂时用不到，就被挪到书架。原型 A 做的事是：<strong>旧草稿搬上书架时，顺手压缩成小一号的压缩包（INT8）；要用的时候再原样还原成 BF16 搬回书桌。</strong>注意：搬上搬下的过程中它还是原尺寸（BF16），省的是书架空间，不是搬运时间。</p>
+      </div>
+
+      <h3>它具体做了什么</h3>
+      <div class="cards">
+        <article class="card a">
+          <span class="badge">时机</span>
+          <h3>只在「下沉」时压</h3>
+          <p>复用现有 SLIM-KV 的冷热判定：近期访问、在途请求、工具等待预测（沿用 5/30 秒规则与长等待预测）。只有原策略已经选择下沉到 CPU 的块，才考虑编码。热块、活跃块从头到尾不碰。</p>
+        </article>
+        <article class="card a">
+          <span class="badge">资格</span>
+          <h3>只压放心的块</h3>
+          <p>必须是完整块、归属和观测可信、状态全是 COLD。近期尾块（<code>preserve_tail_blocks: 1</code>）、跨会话共享块、有在途引用的块，都按原策略走 BF16。队列或暂存区没空位时也回退原路径，并计数。</p>
+        </article>
+        <article class="card a">
+          <span class="badge">格式</span>
+          <h3>K 按通道，V 按 Token</h3>
+          <p>沿用 KIVI 的经典分工：Key 的数值差异稳定体现在通道维度，所以每个通道一个 scale；Value 的差异稳定体现在 token 维度，所以每个 token 一个 scale。都是 INT8 存储 + FP32 scale，解码时 <code>cast_bf16(float32(q) × s)</code>。</p>
+        </article>
+        <article class="card a">
+          <span class="badge">安全</span>
+          <h3>宁可重算，不给出错的结果</h3>
+          <p>每块一条记录，带版本、原 dtype、形状、长度、校验和。全部层写完才发布；槽位带 generation 做 compare-and-swap；所有层的 H2D 完成才向引擎确认「命中」；失配、CRC 错或读回失败就从首个缺块开始重算。</p>
+        </article>
+      </div>
+
+      <h3>数据格式与编码规则</h3>
+      <ul>
+        <li><strong>逻辑形状</strong>统一为每层 <code>[T, H, D]</code>（T=token 数，H=KV head 数，D=head dim），对原生布局用明确的 pack / unpack 适配。</li>
+        <li><strong>K 的 scale</strong> 形状 <code>[H, D]</code>，沿 T 取 max-abs；<strong>V 的 scale</strong> 形状 <code>[T, H]</code>，沿 D 取 max-abs。</li>
+        <li><strong>量化公式</strong>：非零范围 <code>s = max_abs / 127</code>，零范围 <code>s = 1</code>；FP32 下四舍五入到偶数（round-to-nearest-even），截断到 [−127, 127]；解码 <code>cast_bf16(float32(q) × s)</code>。</li>
+        <li><strong>异常处理</strong>：遇到非有限数据（NaN / Inf）拒绝编码，尝试按原始格式备份。</li>
+        <li><strong>避免二次有损</strong>：同一内容再次下沉时复用现有记录；如果手里的 BF16 本来就是从 INT8 还原的，下沉副本沿用原 dtype 存，不再压第二次。</li>
+        <li><strong>缓存身份</strong>：复用引擎的前缀 hash 和租户隔离域；索引上再附模型制品、adapter、布局和 TP/PP 标识。权重或 tokenizer 模板变了，就以新 namespace 启动。会话 ID 管策略，prefix hash 管内容查找。</li>
+      </ul>
+
+      <h3>写入和读回：伪代码在做什么</h3>
+      <pre><code>store(block, key, expected_generation):
+    reserve bounded staging and retain source
+    submit original-dtype D2H
+    on D2H completion:
+        record = encode_if_eligible_else_raw(block)
+        admit record under byte budget and publish if generation matches
+        retire source/staging after completion, report committed or miss
+
+load(key, target_generation):
+    pin compatible committed record
+    validate header, lengths and checksum
+    decode into bounded original-dtype staging if compressed
+    submit H2D and wait for completion before reporting prefix hit
+    on failure retire transfer, then let scheduler recompute missing suffix</code></pre>
+      <p class="small">白话：写入时先占好有限暂存区、保住源数据，等原格式 D2H 搬完再决定「压缩还是原样」，预算够、代次对得上才发布。读取时先锁住记录，验头验长度验校验和，需要的话解压回原 dtype，等 H2D 真正搬完才告诉调度器「命中」；任何一步失败就回收，让调度器把缺的后缀重算。取消已提交的 DMA 只算逻辑撤销，必须等它真正完成才能回收内存；淘汰跳过被 pin 住的记录。</p>
+
+      <h3>动手算算：到底能省多少空间？</h3>
+      <div class="calc" aria-labelledby="calc-title">
+        <div class="calc-head">
+          <div>
+            <span class="label">交互估算</span>
+            <h3 id="calc-title">同样的 KV 数据，压缩后省多少？</h3>
+          </div>
+          <span class="hint">按 Qwen2.5-1.5B（28 层 · 2 KV heads · head dim 128 · TP=1）估算</span>
+        </div>
+        <div class="calc-controls">
+          <div class="range-row">
+            <label for="kvTokens">上下文长度</label>
+            <input type="range" id="kvTokens" min="1024" max="65536" step="1024" value="16384">
+            <output id="kvTokensOut" for="kvTokens">16K tokens</output>
+          </div>
+          <div class="range-row">
+            <span class="lbl" id="shareLabel">冷块压成 INT8 的比例</span>
+            <div class="seg" role="group" aria-labelledby="shareLabel">
+              <button type="button" data-share="0" aria-pressed="false">0% 全 BF16</button>
+              <button type="button" data-share="0.25" aria-pressed="false">25%</button>
+              <button type="button" data-share="0.5" aria-pressed="true">50%</button>
+              <button type="button" data-share="0.75" aria-pressed="false">75%</button>
+              <button type="button" data-share="1" aria-pressed="false">100%</button>
+            </div>
+          </div>
+        </div>
+        <div class="bars" aria-hidden="true">
+          <div class="bar-row"><span>全部 BF16</span><div class="bar-track"><div class="bar-fill bf16" id="barBf16" style="width:100%"></div></div></div>
+          <div class="bar-row"><span>当前混合方案</span><div class="bar-track"><div class="bar-fill mix" id="barMix" style="width:75.8%"></div></div></div>
+        </div>
+        <div class="stats" aria-live="polite">
+          <div class="stat"><div class="k">全部 BF16 占用</div><div class="v" id="outBf16">—</div><div class="s" id="outBf16Blocks">—</div></div>
+          <div class="stat"><div class="k">混合精度占用</div><div class="v" id="outMix">—</div><div class="s" id="outMixPerTok">—</div></div>
+          <div class="stat"><div class="k">节省空间</div><div class="v" id="outSave">—</div><div class="s">相对全 BF16 总量</div></div>
+          <div class="stat"><div class="k">同内存可多装</div><div class="v" id="outRatio">—</div><div class="s">容量倍率（理想上限 1.94×）</div></div>
+        </div>
+        <p class="calc-note" id="calcNote">—</p>
+      </div>
+
+      <div class="table-wrap">
+        <table class="compact">
+          <thead>
+            <tr><th>每个 128-token 块</th><th>全 BF16</th><th>INT8 冷块</th><th>说明</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><strong>K / V 数据</strong></td><td class="nowrap">3.5 MiB</td><td class="nowrap">1.75 MiB</td><td>28 KiB/token × 128；INT8 每元素 1 字节，刚好减半</td></tr>
+            <tr><td><strong>FP32 scale</strong></td><td>无</td><td class="nowrap">56 KiB</td><td>28 层 ×（K 256 + V 256 个 scale）× 4 字节</td></tr>
+            <tr><td><strong>合计</strong></td><td class="nowrap">3.5 MiB</td><td class="nowrap">≈ 1.805 MiB</td><td>未计索引、对齐、在途缓冲和 allocator 开销</td></tr>
+            <tr><td><strong>容量倍率</strong></td><td>1×</td><td class="nowrap">≈ 1.94×（理想上界）</td><td>实际按高精度块占比统计；一半块压缩时，总量约减少 24.2%</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout warn">
+        <span class="label">注意两个边界</span>
+        <ul>
+          <li><strong>首个原型不减少搬运字节。</strong>主机侧编码路径里，D2H（NPU→CPU）和 H2D（CPU→NPU）传的仍是原 dtype（BF16）。要减少链路字节，得在 NPU 上完成「D2H 前量化 + H2D 后反量化」，或者链路两端用其他支持压缩格式的实现。这是另一项工作，和冷缓存原型分开评估。</li>
+          <li><strong>公式只适用于普通 GQA 布局。</strong>DeepSeek-V4 这类混合缓存布局（压缩注意力状态、滑窗、索引缓存）要按运行时 cache group 逐个识别、单独确认格式，不能套「K/V 两张量」公式。</li>
+        </ul>
+      </div>
+
+      <h3>已有的实验底子：SLIM-KV 基线</h3>
+      <p>原型 A 不是凭空开始。之前已经在真实 NPU 上跑通了 SLIM-KV 的会话生命周期管理和索引优化，环境是：单张 Ascend 910、Qwen2.5-1.5B、TP=1、NPU / CPU 的 KV 预算 11 / 48 GiB、25 req/s、25% 恢复、工具等待约 40 秒。</p>
+      <div class="numbers">
+        <div class="num-card"><div class="v">492.92 → 272.84 ms</div><div class="k">恢复 TTFT P95（约 −44.6%）</div></div>
+        <div class="num-card"><div class="v">579,186 → 21,490</div><div class="k">历史重算 token 数（约 −96.3%）</div></div>
+        <div class="num-card"><div class="v">≈ 398–399 tok/s</div><div class="k">输出吞吐，接近该负载约 400 tok/s 的上限</div></div>
+      </div>
+      <div class="callout warn">
+        <span class="label">别把这些数字当成 INT8 收益</span>
+        <p>上面这组数据测的是 <strong>SLIM-KV 生命周期管理与索引优化合用</strong> 的效果，还不是 INT8 压缩的收益；而且输出吞吐已经贴近负载上限，饱和吞吐仍待测。原型 A 要先复现这个 BF16 基线，再叠加 INT8 冷块，对比才有意义。</p>
+      </div>
+
+      <h3>怎么接进现有实验栈</h3>
+      <ul>
+        <li><strong>复现起点</strong>：MindAgent-Boost 快照（<code>15abbb252e48f2c8bfe106f2ef8d18cfde585cba</code>），锁定 vLLM 0.26.0 + vLLM-Ascend 0.26.0rc1；核对补丁 commit 并执行 <code>git apply --check</code>。注意 readiness 实验引用的短哈希在本地未解析，复现时要记录配置差异。</li>
+        <li><strong>接入点</strong>：调度层沿用 <code>HeatScheduler</code> 的候选筛选和完成事件；在 worker 侧新增编解码与 CPU 缓存索引，挂到 <code>MindAgentNPUHeatConnector</code> 的 store / load 批次。若现有 CPU 物理页是固定大小，就在实验 connector 里用变长字节区存压缩备份，把原生 CPU tensor pool 缩到只够暂存。需要实测进程保留内存——如果固定 BF16 物理池还常驻，容量实验就无效。</li>
+        <li><strong>首版配置</strong>：只接受单 cache group、标准 GQA 的完整不可变块；开启 prefix caching；KV dtype 用 BF16 / 默认；block size 128、max model len 4096、max batched tokens 4096、max sequences 32、同步调度；保持 11 GiB NPU + 48 GiB CPU 的物理预算为起点。要更大压力时，对所有实验臂同步下调 CPU 预算或提高并发。</li>
+        <li><strong>三种对照模式</strong>：新模式 <code>hint_cache_int8</code>，对照 <code>hint_cache</code>（BF16 下沉）和 <code>native_lru</code>（原生 LRU）。启动时锁定模型、布局和格式；不支持 INT8 的布局要在启用 INT8 臂时直接启动报错，防止静默测成 BF16。切换模式前先排空、等事件、清两级缓存，结果目录独立。</li>
+      </ul>
+
+      <h4>新增配置（拟在实验 connector 中增加）</h4>
+      <pre><code>cold_kv:
+  enabled: false
+  codec: int8_k_channel_v_token_v1
+  workers: 2
+  max_inflight_blocks: 8
+  preserve_tail_blocks: 1</code></pre>
+      <p class="small">CPU 暂存区、压缩区和主机缓存管理器的计费统一按<strong>实际保留字节</strong>计算，并有固定队列上限。关闭实验开关时，用原 connector 配置重启并清除实验缓存命名空间即可回到原状。</p>
+
+      <h4>以后要迁到 MindIE-Motor</h4>
+      <p>先在合设模式（PD 不分离）下，把同一套编解码器接到 <code>AscendStoreConnector</code> worker 的 put / load 边界，保留 Motor 原有的路由和控制协议。多 group、多 rank 的完整提交由调度侧在全体兼容的 group / rank 都完成后确认。先在同构 GQA 上验收，再逐个验证 DeepSeek-V4 对应 cache group 的形状、dtype 与恢复语义。</p>
+    </section>
+
+    <!-- ==================== 6 ==================== -->
+    <section id="proto-b">
+      <h2><span class="no">06</span>原型 B：主干用 W8A8，关键层留 BF16</h2>
+      <p><span class="badge">静态 W8A8 + 敏感层回退</span> <span class="badge plain">与 A 并行</span></p>
+
+      <div class="callout analogy">
+        <span class="label">打个比方</span>
+        <p>让整个团队都改用速记符号写会议记录——更快、更省纸。但负责「写工具调用参数」和「判断任务是否结束」的关键岗位，还是用正式文字记录，防止关键信息记错。团队整体提速，关键岗位保准确，这就是混合精度。<strong>而且我们优先选静态方案</strong>：一开始就定好哪些层用 BF16，而不是跑一半再动态切换。</p>
+      </div>
+
+      <h3>五步做出一个可验证的制品</h3>
+      <div class="flow">
+        <div class="flow-item b">
+          <span class="fnum">1</span>
+          <div>
+            <h4>基线与三套制品</h4>
+            <p>在 A3 上选同源 <strong>Qwen3-8B</strong> 的 BF16、W8A8、W8A8 + BF16 回退三套制品。三臂固定同一 tokenizer、chat template、工具解析器、推理开关、TP 和上下文上限，<strong>KV dtype 固定为原始高精度</strong>（先把变量隔离干净）。</p>
+            <p>先用官方 0.26 系列对应的 recipe 做短样本启动和工具调用 smoke，检查这个精确版本能不能用。若目标构建加载不了该模型，记录失败，改用官方 Qwen3 教程推荐、三臂通用的兼容构建；<strong>不要</strong>把新引擎直接套上旧的 Hint 补丁。</p>
+          </div>
+        </div>
+        <div class="flow-item b">
+          <span class="fnum">2</span>
+          <div>
+            <h4>拿真实 Agent 轨迹做校准</h4>
+            <p>初始用 <strong>256 段互不重叠</strong>的真实或脱敏回放前缀，按任务类型各取 64 段：① 规划；② 工具选择与参数生成；③ 长工具返回后的续推理；④ 任务总结。保留真实模板和工具 schema。</p>
+            <p>另设与校准任务 ID 隔离的验证集和测试集。工具返回过长时按目标模型分词限制裁剪，但保留前后关联与关键字段。数据不足时如实报告实际覆盖数。</p>
+          </div>
+        </div>
+        <div class="flow-item b">
+          <span class="fnum">3</span>
+          <div>
+            <h4>敏感性筛选：一组一组地退回 BF16</h4>
+            <ul>
+              <li>以加载器实际识别的 Linear 为单位，分成 attention 投影和 MLP 投影两组；先确认融合 QKV、gate/up 是否强制同一量化方案。</li>
+              <li>在 W8A8 制品上逐组回退，看两个指标：固定验证轨迹上的<strong>结构化调用错误</strong>，以及<strong>工具 token 的 NLL</strong>（越小越接近原模型）。</li>
+              <li>优先选「能恢复最多调用错误、且增加的字节最少」的组；NLL 用来平分，最后在闭环任务里验证最佳候选。</li>
+              <li>从零回退开始，<strong>每轮最多加一组，累计回退到可量化参数的 10% 为止</strong>。recipe 已经排除的模块保持原格式。MoE 单列——只有 loader 支持专家粒度时才试，并记录专家路由和融合核状态。</li>
+            </ul>
+          </div>
+        </div>
+        <div class="flow-item b">
+          <span class="fnum">4</span>
+          <div>
+            <h4>导出与部署</h4>
+            <p>用核实过的 msModelSlim recipe 和 <code>disable_names</code>（或该版本等效的回退覆盖）导出到新目录。写 manifest 记录：源模型 SHA、recipe / 工具版本、校准集 hash、各模块 dtype、布局、scale 参数、出包 hash。</p>
+            <p>用目标镜像检查量化描述和真实 kernel：BF16 用标准引擎启动，量化制品用官方教程的 <code>--quantization ascend</code>；同镜像同参数跑闭环测试（BF16 臂去掉量化参数）。如果目标引擎还不支持混合层加载，先完成 W8A8 与 BF16 的对照，并记录需要引擎开发的粒度。</p>
+          </div>
+        </div>
+        <div class="flow-item b">
+          <span class="fnum">5</span>
+          <div>
+            <h4>现有 Motor 的增量验证</h4>
+            <p>现网形态是 A3 + MindIE-Motor + DeepSeek-V4-Flash-0731 W8A8。把它默认的 W8A8 配置和同镜像同模型下的原型 A 做对比，看已量化部署上的增量收益。</p>
+            <p>权重量化回退（比如 W4A16）需要同源高精度制品和官方转换支持，拿到后再增加 B 对照。PD 分离阶段单独验证，只在明确支持时评估兼容的 P/D 量化配置和 KV 交换，缓存键与回退实例都要隔离。</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="callout warn">
+        <span class="label">W8A8 不一定自动更快</span>
+        <p>这些情况都可能把收益吃掉：小 batch 下量化开销占比变大、融合核被打断、MoE 路由或通信成为主导、工具服务等待成为主导、模型本身重试多。<strong>敏感层回退还会增加计算成本</strong>，它带来质量收益，但最终是否提高有效吞吐，取决于任务重试率和内核表现，必须用闭环的成功任务吞吐来回答。</p>
+      </div>
+    </section>
+
+    <!-- ==================== 7 ==================== -->
+    <section id="papers">
+      <h2><span class="no">07</span>公开研究速览：别人试过什么</h2>
+      <p>调研没有闭门造车，而是把公开的 KV Cache 压缩和权重 / 激活量化工作过了一遍，重点看「它到底做了什么」和「搬到 Agent + 昇腾上要注意什么」。</p>
+
+      <h3>KV Cache 方向（对应原型 A 和方向 C）</h3>
+      <div class="table-wrap">
+        <table class="wide">
+          <thead>
+            <tr><th>方法</th><th>白话思路</th><th>论文公开结果</th><th>对 Agent / 昇腾的启示</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>KIVI</strong><br><a href="https://arxiv.org/abs/2402.02750" target="_blank" rel="noopener">原文</a></td>
+              <td>Key 按通道、Value 按 Token 做非对称 2 bit 量化；最近还没用完的 token 留一个高精度缓冲。</td>
+              <td>Llama / Falcon / Mistral 系列峰值内存约为对照的 1/2.6（含权重）；通过扩大批次，端到端吞吐提升 2.35–3.47 倍。</td>
+              <td>「K 按通道、V 按 token」值得做消融。<strong>吞吐收益依赖扩大批次和专用实现</strong>，不能当成冷缓存原型的预期结果。</td>
+            </tr>
+            <tr>
+              <td><strong>KVQuant</strong><br><a href="https://arxiv.org/abs/2401.18079" target="_blank" rel="noopener">原文</a></td>
+              <td>量化放在 RoPE 之前（Pre-RoPE），逐层非均匀码本，稠密值和异常值分开处理。</td>
+              <td>3 bit 下 WikiText-2 / C4 的困惑度（PPL）只增加不到 0.1；示意 LLaMA-7B 单张 A100 80GB 能放百万 token。</td>
+              <td>Pre-RoPE 要改 KV 生成和读取路径；码本和稀疏异常值还要专用布局与算子，<strong>适合当后续对照</strong>。</td>
+            </tr>
+            <tr>
+              <td><strong>MiKV / ZipCache</strong><br><a href="https://arxiv.org/abs/2402.18096" target="_blank" rel="noopener">MiKV</a> · <a href="https://papers.nips.cc/paper_files/paper/2024/file/7e57131fdeb815764434b65162c88895-Paper-Conference.pdf" target="_blank" rel="noopener">ZipCache</a></td>
+              <td>MiKV：重要 token 留高精度，不重要的仍然保留、但用低精度。ZipCache：把 token 显著性和量化粒度一起考虑。</td>
+              <td>两者都在「哪些 token 值得多给精度」上做文章。</td>
+              <td>可以试验保护工具 schema、实体 ID、错误反馈这类区段。但 Attention 重要性评分和语义标签<b>各自</b>需要质量验证，混合页布局也会让读取更复杂。</td>
+            </tr>
+            <tr>
+              <td><strong>MiniKV / KVmix</strong><br><a href="https://arxiv.org/abs/2411.18077" target="_blank" rel="noopener">MiniKV</a> · <a href="https://arxiv.org/abs/2506.08018" target="_blank" rel="noopener">KVmix</a></td>
+              <td>MiniKV：针对层间差异设计低比特缓存和融合计算。KVmix：用梯度估计每层的重要性，再分配 KV 位宽。</td>
+              <td>层与层对精度的敏感度差别很大。</td>
+              <td>可参考其敏感性排序方法；专用低精度 Attention 留给方向 C。<strong>首版在缓存连接器里先测单一的 INT8 冷块格式</strong>就够。</td>
+            </tr>
+            <tr>
+              <td><strong>CoMixKV</strong><br><a href="https://arxiv.org/abs/2611.10096" target="_blank" rel="noopener">预印本</a></td>
+              <td>多 Agent 场景，按运行时敏感度联合分配各层缓存位宽。</td>
+              <td>Gemma-4-31B-it 平均 3 bit 设置下平均分 68.35%，比最强量化对照高约 0.59 个百分点。</td>
+              <td>可参考其共享预算分配；对冷块生命周期、链路收益和工具恢复 P95 仍需单独验证。</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout">
+        <span class="label">落地时怎么选粒度</span>
+        <ul>
+          <li><strong>冷热分层</strong>（原型 A 的选择）：只在「下沉」那一刻决定编码，天然可以保留共享块和活跃块全精度，改动最小。</li>
+          <li><strong>Token 级</strong>：要处理块内混排和重要性评分的开销。</li>
+          <li><strong>Layer / Head 级</strong>：需要校准，并核对内核与分片布局，可以先逐层做实验。</li>
+          <li><strong>混合缓存布局</strong>：DeepSeek-V4 等模型有压缩注意力状态、滑窗、索引缓存等多种 cache group，必须从运行时 cache group 出发逐个确认格式。</li>
+        </ul>
+      </div>
+
+      <h3>权重与激活方向（对应原型 B）</h3>
+      <div class="table-wrap">
+        <table class="wide">
+          <thead>
+            <tr><th>方法</th><th>白话思路</th><th>公开结果</th><th>工程判断</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>SmoothQuant</strong><br><a href="https://proceedings.mlr.press/v202/xiao23c.html" target="_blank" rel="noopener">原文</a></td>
+              <td>激活里偶尔有特别大的异常值，很难量化。它用等价的缩放，把这部分「幅度」转移一点给权重，让两边都好量化。</td>
+              <td>W8A8 吞吐 / 延迟测试最高 1.56 倍加速、约 2 倍内存缩减（限于论文所测模型和实现）。</td>
+              <td>第一轮直接用引擎已支持的 W8A8 制品，但校准数据要引入完整工具轨迹。逐张量静态 A8 和逐 Token 动态 A8 要分开跑。</td>
+            </tr>
+            <tr>
+              <td><strong>AWQ / GPTQ</strong><br><a href="https://arxiv.org/abs/2306.00978" target="_blank" rel="noopener">AWQ</a> · <a href="https://arxiv.org/abs/2210.17323" target="_blank" rel="noopener">GPTQ</a></td>
+              <td>AWQ 看激活统计，保护重要通道；GPTQ 用近似二阶信息做离线权重量化。两者都是典型的「权重低比特」方法。</td>
+              <td>W4A16 是它们最常见的用法。</td>
+              <td>W4A16 主要省权重带宽和容量；实际收益取决于反量化、权重打包和矩阵形状。AWQ 的重要通道缩放可以在统一低比特权重里实现。</td>
+            </tr>
+            <tr>
+              <td><strong>OmniQuant / QuaRot / SpinQuant</strong><br><a href="https://arxiv.org/abs/2308.13137" target="_blank" rel="noopener">OmniQuant</a> · <a href="https://arxiv.org/abs/2404.00456" target="_blank" rel="noopener">QuaRot</a> · <a href="https://arxiv.org/abs/2405.16406" target="_blank" rel="noopener">SpinQuant</a></td>
+              <td>用数学变换或可学习的旋转，把数值里的异常值「抹平」，从而挑战更低的位宽（如 W4A4KV4）。</td>
+              <td>SpinQuant 在 LLaMA-2 7B 零样本任务上，把与全精度的差距降到 2.9 分。</td>
+              <td>适合作为低比特质量研究参考。新格式、旋转算子，以及与通信 / 图编译的融合都要额外投入，暂不作为首轮方案。</td>
+            </tr>
+            <tr>
+              <td><strong>分层、专家与阶段混合</strong><br><a href="https://www.hiascend.com/document/detail/en/mindstudio/2610/TITools/msModelSlim/docs/en/user_guide/feature_guide/sensitive_layer_analysis/usage.md" target="_blank" rel="noopener">敏感层分析</a> · <a href="https://docs.vllm.ai/projects/ascend/en/latest/developer_guide/Design_Documents/quantization.html" target="_blank" rel="noopener">vLLM-Ascend 量化设计</a></td>
+              <td>msModelSlim 提供敏感层分析和回退配置；新版 vLLM-Ascend 有 W8A8_MIX 示例——PD 分离时 P 和 D 可以用不同的激活量化粒度，但权重和激活位宽仍是 INT8。</td>
+              <td>—</td>
+              <td>先在制品里静态保留敏感 Linear 的 BF16。MoE 只试加载器明确支持的粒度。<strong>每阶段切换整套权重</strong>要额外常驻权重和编译图，模型语义或 KV 命名空间还得重新验证，成本高，单独立项。</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- ==================== 8 ==================== -->
+    <section id="ascend">
+      <h2><span class="no">08</span>在昇腾上怎么落地：两套栈怎么选</h2>
+      <p>昇腾侧有两条可以动手的路径：<strong>独立 vLLM-Ascend 实验栈</strong>（本地打了补丁，迭代快，已有真实 NPU 实验数据）和 <strong>MindIE-Motor 部署态</strong>（MindIE-Motor 负责实例管理和调度，真正执行量化的是镜像里的引擎，即 vLLM-Ascend worker）。</p>
+
+      <div class="callout">
+        <span class="label">选型结论</span>
+        <p><strong>首选在独立 vLLM-Ascend 实验栈做 CPU 冷 KV INT8</strong>，等质量和收益都通过验收，再迁移到 Motor 所带的 vLLM-Ascend worker。并行在 A3 上做 Qwen3-8B 的 BF16、W8A8 和敏感层回退对照。Motor 配置里的 DeepSeek-V4-Flash W8A8 作为<strong>现网形态基线</strong>，聚焦「已经量化过的部署还能再拿到什么增量收益」。</p>
+      </div>
+
+      <div class="table-wrap">
+        <table class="wide">
+          <thead>
+            <tr><th>能力</th><th>独立 vLLM-Ascend（实验栈）</th><th>经 MindIE-Motor（部署态）</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>会话策略</strong></td>
+              <td>本地补丁锁定 vLLM v0.26.0、vLLM-Ascend v0.26.0rc1。SLIM-KV 在 readiness 实验以原生 CPU connector 为基础，已有真实 NPU 结果。</td>
+              <td>本地 Motor 补丁基于 all_in_one 的 <code>4b7e276</code>，涉及 Hint、Progress-TTL 和路由。官方架构中 Motor 管实例管理和调度，量化执行在镜像内的引擎。</td>
+            </tr>
+            <tr>
+              <td><strong>冷 KV 压缩</strong></td>
+              <td>现有证据支持从实验 connector 增加变长主机缓存；先在 TP=1、单一同构 GQA cache group 上做闭环。</td>
+              <td>本地 A3 配置走 AscendStoreConnector + memcache，<strong>是另一条缓存数据通路</strong>。先审计对象长度、内存注册、拷贝和索引契约；固定长度后端需要新增兼容记录区或改后端。</td>
+            </tr>
+            <tr>
+              <td><strong>W8A8</strong></td>
+              <td>0.26 系列发布说明包含 DeepSeek-V4 Flash 0731；Qwen3-Dense 教程列出 W8A8，但所选芯片、模型制品和实际构建仍需加载测试。</td>
+              <td>A3 风格配置启用 <code>quantization: ascend</code>，用 DeepSeek-V4-Flash-0731-w8a8 路径，TP=4、EP 开启、block size 32。注意：<strong>源码配置本身不等于本次运行验证</strong>。</td>
+            </tr>
+            <tr>
+              <td><strong>W4A16 / W4A8</strong></td>
+              <td>最新量化设计文档的通用表描述了 MoE 专家路径的 W4A16 / W4A8_DYNAMIC；0.26 Qwen3-Dense 文档另有 W4A8 模型范例，需按具体 recipe 和内核检查。</td>
+              <td>同一量化制品要过镜像内的 loader、图捕获和 EP 内核检查，再验证模板与工具解析。当前 A3 配置没有对应的低精度对照。</td>
+            </tr>
+            <tr>
+              <td><strong>原生 C8</strong></td>
+              <td>新版 GLM-5.2 / 5.3 文档有 A3 INT8 C8 配置；0.34 RC 的 Qwen3.6-27B MXFP8 C8 示例需要 950PR / 950DT、量化制品和 QFA 路径，块长应为 512 的倍数。</td>
+              <td>A3 DeepSeek 默认配置没有显式指定 KV dtype，先从运行时确认 cache group、实际 dtype 和算子。本地 A5 的 DeepSeek-V4-Flash-a5cal 另有 FP8 KV 路径，须按其图、TP、索引及连接器配置复验。</td>
+            </tr>
+            <tr>
+              <td><strong>PD 分离</strong></td>
+              <td>新版文档已列 W8A8_MIX：P 用动态、D 用静态激活量化。目标版本要匹配制品、后端与 KV 传输格式。</td>
+              <td>Motor 已提供 PD 部署入口。首轮用合设模式隔离变量，后续在同模型、同镜像、同传输配置下核对 producer / consumer 的 dtype、layout 和分片一致。</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>GPU 对照是干什么的</h3>
+      <p>GPU 在这里不是第二主战场，而是<strong>参照系</strong>：在支持相应后端的 NVIDIA GPU 上，用同源 GQA 模型跑 BF16 KV 与 vLLM FP8 KV，固定权重、批次、上下文和生成量，记录 Attention 后端以及 per-tensor / per-head scale 的选择（文档也给出了 FlashAttention 3 对 Q 的量化行为）。目的是解释「HBM 上的 Attention 路径」性能为什么变化。注意：对冷缓存原型，GPU 侧也得用同样的 BF16 计算和主机压缩策略，比较的才是<strong>主机层收益</strong>，而不是 GPU 原生低精度 KV 的优势。</p>
+
+      <h3>启动前必须锁定的变量</h3>
+      <p class="small">来源：昇腾工程选型报告「顺序与通过条件」。目的只有一个——让每次对比都能复现。</p>
+      <ul>
+        <li>镜像 digest、芯片型号与显存、驱动 / CANN、<code>torch_npu</code>、vLLM、vLLM-Ascend、Motor commit；</li>
+        <li>量化制品与 tokenizer 的 SHA；cache group 的实际布局与 dtype；</li>
+        <li>候选 C8 用<strong>相同模型权重格式</strong>验证两臂；如果官方 C8 制品必须同时更换 W/A 格式，就把结果标为「联合配置比较」，不要说是 C8 单独的功劳；</li>
+        <li>本地快照为 MindAgent-Boost <code>15abbb25</code>（跟踪文件干净）。发布说明把 v0.26.0rc1 标为「模型受限版」，Qwen2.5-1.5B 可沿已验证的 SLIM-KV 实验复现，后续模型以能跑通的组合为准。</li>
+      </ul>
+
+      <h3>本地证据和代码接线位置</h3>
+      <div class="cards">
+        <article class="card a">
+          <span class="badge plain">控制面</span>
+          <h3>冷热判定在 session_heat.py</h3>
+          <p>综合近期访问、在途请求（in-flight）和有效的工具等待预测来判断会话冷热。现有 Motor pause 只是生命周期状态，只有显式 context edit 才请求下沉（offload）。</p>
+          <p>原型复用冷热与归属信息，<strong>在连接器里选择编码格式</strong>，不需要在工具 pause 请求里加数据格式字段——控制面和数据面解耦，改动面小。</p>
+        </article>
+        <article class="card b">
+          <span class="badge plain">Motor 数据面</span>
+          <h3>先把通路审清楚再改</h3>
+          <p>A3 配置经 <code>kv_cache_affinity</code> 路由，AscendStoreConnector 读写 memcache。先核查 <code>pool_worker</code> 的数据提交与完成边界，以及 <code>memcache_backend</code> 对对象长度的能力。</p>
+          <p>现有补丁包含 connector、pool scheduler、worker 和 memcache backend 的差异，<strong>不能据此推断已经有压缩</strong>——审计完契约再动手。</p>
+        </article>
+      </div>
+    </section>
+
+    <!-- ==================== 9 ==================== -->
+    <section id="roadmap">
+      <h2><span class="no">09</span>分步实施路线：每一步的过关标准</h2>
+      <p>四个工作包，按优先级排。原则是「小步走、有证据再进下一步」，每个工作包都要拿到明确的通过证据才允许往下走。</p>
+
+      <div class="roadmap">
+        <div class="mile a">
+          <div class="p">1<small>优先</small></div>
+          <div>
+            <h3>独立栈复现 BF16 offload，再加入冷块 INT8</h3>
+            <p>先把现有的 SLIM-KV BF16 下沉复现出来（基线数字对得上），再打开 <code>hint_cache_int8</code> 做 INT8 冷块，和 <code>native_lru</code>、<code>hint_cache</code> 三臂对照。</p>
+            <div class="gate"><strong>过关证据：</strong>缓存<strong>实际字节</strong>减少；物理拷贝和重算审计通过；压力场景下命中和恢复 P95 有可重复的改善；闭环质量通过。</div>
+          </div>
+        </div>
+        <div class="mile b">
+          <div class="p">2<small>并行</small></div>
+          <div>
+            <h3>A3 上用同源 Qwen3-8B 做 W8A8 和 BF16 回退</h3>
+            <p>三套制品（BF16 / W8A8 / W8A8 + 敏感层回退）同镜像、同参数跑校准、敏感性筛选和闭环。</p>
+            <div class="gate"><strong>过关证据：</strong>制品和算子命中日志可验证；闭环工具指标符合验收；明确说清相对于纯 BF16 和纯 W8A8 各自的代价。</div>
+          </div>
+        </div>
+        <div class="mile a">
+          <div class="p">3<small>迁移</small></div>
+          <div>
+            <h3>Motor 合设接入，随后验证 PD / 多 rank</h3>
+            <p>在同一镜像引擎下把原型 A 的编解码器接到 Motor 的缓存数据通路上，先合设模式，再 PD 分离和多 rank。</p>
+            <div class="gate"><strong>过关证据：</strong>同镜像引擎对照通过；格式和版本隔离清楚；缓存对象变长支持（或替代实现）验证通过。</div>
+          </div>
+        </div>
+        <div class="mile c">
+          <div class="p">4<small>后置</small></div>
+          <div>
+            <h3>原生 C8 或设备端压缩</h3>
+            <p>只在目标硬件的明确支持组合里限定范围尝试，不泛化到「所有模型都能开 C8」。</p>
+            <div class="gate"><strong>过关证据：</strong>核对 kernel profile、scale 布局和字节审计，满足端到端的质量与效率条件。</div>
+          </div>
+        </div>
+      </div>
+
+      <p class="small">当前交付基于源码、已有实验记录与公开资料，<strong>尚缺</strong>目标 Motor 镜像的读取结果和本轮 NPU 实测数据；这些数据在原型阶段补齐。</p>
+    </section>
+
+    <!-- ==================== 10 ==================== -->
+    <section id="acceptance">
+      <h2><span class="no">10</span>怎么判断做成了：实验矩阵与验收</h2>
+      <p>这块决定「结论可不可信」。调研定了四类实验、一套回放方法、一套闭环任务判定，以及几个非常具体的数字门槛。</p>
+
+      <h3>四类实验</h3>
+      <div class="table-wrap">
+        <table class="wide">
+          <thead>
+            <tr><th>实验</th><th>对照与变量</th><th>看什么 / 怎么算通过</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>存储与正确性 smoke</strong></td>
+              <td>无缓存、BF16 下沉、INT8 冷块下沉。覆盖暂停后恢复、取消、重复请求、共享前缀、重启、CRC 错、旧完成事件和空间不足。</td>
+              <td>BF16 臂保持原有的确定性相等断言。INT8 臂检查 shape、解码误差、前缀键、连续命中、传输完成关系，工具参数用结构化判定。出现<strong>错误命中、内存越界或资源泄漏即失败</strong>。</td>
+            </tr>
+            <tr>
+              <td><strong>KV 容量与压力</strong></td>
+              <td>原生 LRU、SLIM-KV BF16、SLIM-KV INT8。两种预算口径：固定主机<strong>实际字节</strong>预算；固定<strong>有效块容量</strong>。</td>
+              <td>记录实际常驻与峰值、暂存字节、迁移物理字节、命中前缀和冷重算。固定容量能估额外编解码成本；固定字节能测净收益。</td>
+            </tr>
+            <tr>
+              <td><strong>W/A 与原生 C8</strong></td>
+              <td>纯 BF16、W8A8 + 原始 KV、敏感层回退 + 原始 KV。能跑同源组合时扩展 BF16 + C8、W8A8 + C8。</td>
+              <td>记录 HBM、算子、图模式、TPOT 和端到端质量。原生 C8 还需提供后端和 scale 的运行时证据。</td>
+            </tr>
+            <tr>
+              <td><strong>联合与双栈</strong></td>
+              <td>同一硬件和 checkpoint 做 2×2：W/A 用已过门槛的一种配置，KV 用原始或 INT8 冷存储。Motor 用同镜像同参数对照原始实现。</td>
+              <td>请求结构和到达时刻一致。分开计算单项收益和交互收益。各栈不可共用同源配置时，各自输出相对本栈基线的结果。</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>固定回放：先把机制跑准，再逐档加压</h3>
+      <ul>
+        <li><strong>入口</strong>：用现有 <code>Benchmark/http_session_heat.py</code> 参数，跑三轮，160 秒预热 + 120 秒正式期，25 req/s、25% 恢复、约 40 秒等待。驱动 <code>--modes</code> 加新臂后可跑 <code>native_lru hint_cache hint_cache_int8</code>。</li>
+        <li><strong>加压方式</strong>：先复现，再逐档升压直到队列持续积压，报告「最后稳定档」和「首个过载档」。轮换各臂顺序，预热与正式期分开统计。</li>
+        <li><strong>覆盖范围</strong>：机制实验用 2K 输入；规模验证覆盖 4K / 16K / 32K / 64K，支持时补 128K，输出预算保持一致。模拟等待覆盖 1 / 10 / 40 秒，工具轮数覆盖 1 / 3 / 6，优先压力档和典型档。</li>
+        <li><strong>为什么同时用回放和闭环</strong>：固定回放控制历史、输入输出 token 数、请求到达和工具等待，便于归因；闭环任务检验真实效果。两者并行。</li>
+      </ul>
+
+      <h3>闭环任务：成功率和吞吐一起看</h3>
+      <ul>
+        <li><strong>任务集</strong>：用 BFCL 的解析 / 参数维度和 τ-bench / 本地可判定的最终状态任务。以工具名、结构化参数和最终状态判定成功，同时记录量化是否改变了生成长度、轮数、无效调用和重试。MLCommons 的 Edge Agentic 工作负载也把工具调用精度和 Agent 回放性能配对，可借鉴其分工。通用 PPL 和零样本准确率只用于诊断，质量验收用真实工具任务。</li>
+        <li><strong>统计</strong>：任务、随机种子、工具快照配对；按任务分层 bootstrap 给差值 95% 置信区间。</li>
+        <li><strong>四臂对照</strong>：BF16/BF16、W8A8/BF16、BF16/INT8、W8A8/INT8（W=权重精度 / KV=缓存精度），外加现有 W8A8 工程基线。</li>
+      </ul>
+
+      <div class="cards">
+        <article class="card a">
+          <span class="badge">质量门槛</span>
+          <h3>成功率不低于 −1 个百分点</h3>
+          <p>闭环成功率差值的<strong>单侧 95% 下界 ≥ −1 pp</strong>。另报 schema、工具名、参数、重试及错误状态更新；工具执行失败要区分是外部故障还是模型错误。</p>
+        </article>
+        <article class="card b">
+          <span class="badge">性能门槛</span>
+          <h3>吞吐 +15% 或 P95 −20%</h3>
+          <p>在预指定的工具等待、长上下文和缓存压力档中，<strong>成功任务吞吐提升 ≥ 15%</strong> 或 <strong>恢复 TTFT P95 降低 ≥ 20%</strong>。性能阈值按预指定档的点估计与区间一起汇报。</p>
+        </article>
+        <article class="card c">
+          <span class="badge">诚实原则</span>
+          <h3>区间太宽就说「证据不足」</h3>
+          <p>样本区间过宽就扩样，或者标为证据不足；<strong>不能把「没有显著差异」当成通过</strong>。</p>
+        </article>
+      </div>
+
+      <h3>观测：每个数都要能追溯到事件</h3>
+      <ul>
+        <li>客户端和 worker 的逐请求 / 逐块事件关联，记录：TTFT、恢复 TTFT、TPOT、P95 / P99、任务总耗时、成功任务 / 秒、每成功任务 NPU 时间、队列深度、各层保留字节、实际 DMA、重算 token、编解码与追踪开销。</li>
+        <li><strong>TTFT 端到端独立统计</strong>，各分段的 P95 不能相加。</li>
+        <li>固定服务配置和观测级别，归档环境、输入、结果及实际执行路径。</li>
+        <li>通过 smoke、回放和闭环后，先在独立实例回放代表性流量，再用短时小流量配置观察恢复延迟、错误调用和主机内存。任一正确性断言失败就撤回实验实例，并清除它的缓存命名空间。</li>
+      </ul>
+
+      <h3>三个直觉模型：先估上界，再看实测</h3>
+      <div class="cards">
+        <article class="card a">
+          <span class="badge plain">冷缓存路径</span>
+          <h3>压缩不一定变快</h3>
+          <p>恢复 P95 由排队、传输、解码和历史重算共同决定。固定 CPU 预算下，如果保留下来的历史前缀省下的重算时间，抵不过读回和反量化的额外开销，压缩扩大了容量但未必改善延迟。所以 P95 逐请求实测，不靠直觉。</p>
+        </article>
+        <article class="card b">
+          <span class="badge plain">设备端传输压缩</span>
+          <h3>省的是 DMA 时间</h3>
+          <p>理论单次 DMA 时间差 ≈ <code>(S_BF16 − S_INT8) / BW_effective</code>。按 D2H 和 H2D 各自的有效带宽估算，再扣掉关键路径上的编解码、同步和暂存。主机侧编解码的路径不计这项收益——这也是首个原型不承诺减少链路字节的原因。</p>
+        </article>
+        <article class="card c">
+          <span class="badge plain">W/A 量化</span>
+          <h3>算力或带宽，谁先卡住</h3>
+          <p>对单个热点算子估算上界：<code>max(计算量/有效算力, 数据流量/有效带宽)</code>，再记录量化算子、通信和未融合部分的时间。统计 W4 / W8 实际打包大小、scale、BF16 模块、工作区及图内存。最终用闭环成功任务吞吐验证——工具等待、重试和路由都会影响结果。</p>
+        </article>
+      </div>
+    </section>
+
+    <!-- ==================== 11 ==================== -->
+    <section id="faq">
+      <h2><span class="no">11</span>常见疑问（读原文时最容易卡住的地方）</h2>
+
+      <details class="faq" open>
+        <summary>压缩了 KV，恢复时不是还要解压吗？会不会更慢？</summary>
+        <div class="body">
+          <p>会多出读回和解码的开销，所以不一定更快。关键是算总账：固定 CPU 预算下，压缩让更多历史能留在 CPU 里，恢复时命中的前缀更多、需要重算的部分更少；<strong>只有省下的重算时间大于多出的读回 + 解压开销，延迟才会改善。</strong>这也是为什么验收看逐请求的恢复 TTFT P95，而不是拍脑袋估压缩比。</p>
+        </div>
+      </details>
+
+      <details class="faq">
+        <summary>KV 压成 INT8，模型会不会变笨、工具调用出错？</summary>
+        <div class="body">
+          <p>风险是存在的，所以设计上尽量收紧：首个原型<strong>只压「冷块」</strong>——按原策略本来就要下沉到 CPU、且状态全为 COLD 的完整块；活跃块、共享块、近期尾块、在途块全部保持 BF16 原样。同时有质量红线和闭环工具指标把关（schema、工具名、参数、重试、最终状态）。</p>
+        </div>
+      </details>
+
+      <details class="faq">
+        <summary>为什么不直接做设备内 C8？收益看起来更大啊。</summary>
+        <div class="body">
+          <p>C8 的收益确实最直接——HBM 容量和 Attention 读字节都能省。但它要求模型、芯片、引擎、Attention 后端和 scale 格式全部匹配，当前各栈的支持情况零散（例如 MXFP8 C8 需要特定芯片和块长约束，A3 默认配置没显式指定 KV dtype）。所以调研的结论是<strong>单独立项、限定在明确支持的组合里</strong>，不要和冷缓存原型的收益混在一起算。</p>
+        </div>
+      </details>
+
+      <details class="faq">
+        <summary>为什么原型 A 不减少 NPU 和 CPU 之间的传输量？</summary>
+        <div class="body">
+          <p>因为首版是在<strong>主机侧（CPU 侧）编码</strong>：D2H 搬下去的还是原 dtype（BF16），压缩发生在搬运完成之后；H2D 读回前先解压回 BF16，再按原格式搬上来。它隔离出的收益是「CPU 容量变大 → 命中更多、重算更少」。要减少链路字节，需要在 NPU 上 D2H 之前就量化、H2D 之后反量化，或者链路两端采用支持压缩格式的实现——那是另一项工作。</p>
+        </div>
+      </details>
+
+      <details class="faq">
+        <summary>原型 A 和原型 B 一起上，收益能相加或者相乘吗？</summary>
+        <div class="body">
+          <p>不能假设。同时量化会改变 KV 的数值分布、误差特性和可用批次大小，两个单项收益不能相乘。所以实验矩阵里有 2×2 联合对照（BF16 / W8A8 × 原始 KV / INT8 冷存储），分开算单项收益和交互收益。</p>
+        </div>
+      </details>
+
+      <details class="faq">
+        <summary>换成 W8A8 就一定更快吗？为什么还要搞「敏感层回退」？</summary>
+        <div class="body">
+          <p>不一定。小 batch 下量化开销占比变大、融合核被打断、MoE 路由或通信成为主导、工具服务等待本身就占大头、模型因质量下降而重试更多，都会吃掉速度收益。敏感层回退还会增加计算成本，它的价值是保护工具参数、结束条件和状态更新这类对精度最敏感的地方；是否提高有效吞吐，取决于重试率和内核表现，得用闭环的成功任务吞吐来回答。</p>
+        </div>
+      </details>
+
+      <details class="faq">
+        <summary>原型 B 为什么优先静态回退，而不做运行时动态切换？</summary>
+        <div class="body">
+          <p>静态方案是「一开始就在制品里把某些敏感层保留 BF16」，加载一次就好。动态方案要在执行阶段切换整套权重，意味着要额外常驻一份权重和编译图，还可能需要重新验证模型语义或 KV 命名空间，成本和风险都高。所以先静态组合，动态阶段切换单独验证。</p>
+        </div>
+      </details>
+
+      <details class="faq">
+        <summary>标准 GQA 的容量公式能直接套到 DeepSeek-V4 上吗？</summary>
+        <div class="body">
+          <p>不能。调研里的 <code>2 × L × T × Hkv × D × 2</code> 公式只适用于标准 GQA 布局。DeepSeek-V4 这类模型是混合缓存布局，有压缩注意力状态、滑窗、索引缓存等不同 cache group，要从运行时实际 cache group 出发逐个确认格式和 dtype，否则估算会失真。</p>
+        </div>
+      </details>
+
+      <details class="faq">
+        <summary>现有的 SLIM-KV 数据（492.92 → 272.84 ms）算不算这次调研的成果？</summary>
+        <div class="body">
+          <p>它是很重要的基础，但<strong>不是 INT8 冷块的收益</strong>。这组数测的是 SLIM-KV 生命周期管理和索引优化合用的效果，而且当时输出吞吐 398–399 tok/s 已经接近该负载约 400 tok/s 的上限。原型 A 的价值是在这个 BF16 基线上继续叠加 INT8 压缩，再证明压力场景下还有可重复的增量改善。</p>
+        </div>
+      </details>
+    </section>
+
+    <!-- ==================== 12 ==================== -->
+    <section id="reference">
+      <h2><span class="no">12</span>数字速查与原文</h2>
+
+      <div class="numbers">
+        <div class="num-card"><div class="v">28 KiB</div><div class="k">Qwen2.5-1.5B 每个 token 的 BF16 KV（TP=1）</div></div>
+        <div class="num-card"><div class="v">3.5 MiB</div><div class="k">BF16 KV 每个 128-token 块</div></div>
+        <div class="num-card"><div class="v">≈ 1.805 MiB</div><div class="k">INT8 冷块每块（含 FP32 scale）</div></div>
+        <div class="num-card"><div class="v">≈ 1.94×</div><div class="k">理想容量倍率上界</div></div>
+        <div class="num-card"><div class="v">≈ 24.2%</div><div class="k">一半块压缩时 KV 总量降幅</div></div>
+        <div class="num-card"><div class="v">−44.6%</div><div class="k">SLIM-KV 基线恢复 TTFT P95 降幅</div></div>
+        <div class="num-card"><div class="v">−96.3%</div><div class="k">SLIM-KV 基线历史重算 token 降幅</div></div>
+        <div class="num-card"><div class="v">11 / 48 GiB</div><div class="k">实验起点：NPU / CPU 的 KV 预算</div></div>
+        <div class="num-card"><div class="v">25% / 40 s</div><div class="k">回放负载：恢复比例 / 工具等待</div></div>
+        <div class="num-card"><div class="v">256 段</div><div class="k">原型 B 校准前缀（4 类任务各 64 段）</div></div>
+        <div class="num-card"><div class="v">≤ 10%</div><div class="k">敏感层回退累计上限（可量化参数占比）</div></div>
+        <div class="num-card"><div class="v">−1 pp / +15% / −20%</div><div class="k">验收：成功率下界 / 吞吐提升 / 恢复 TTFT P95 降幅</div></div>
+      </div>
+
+      <h3>原文文件（同目录）</h3>
+      <ul class="sources">
+        <li><a href="调研规划.md">调研规划.md</a><span>目标、范围、调研路线、实验与交付安排</span></li>
+        <li><a href="技术调研报告.md">技术调研报告.md</a><span>三条结论、KV Cache 与权重激活方法表、可检验假设</span></li>
+        <li><a href="昇腾工程选型报告.md">昇腾工程选型报告.md</a><span>独立栈与 Motor 对照、本地证据、容量与延迟模型、工作包</span></li>
+        <li><a href="原型详细设计.md">原型详细设计.md</a><span>原型 A / B 的接入、数据格式、配置、实验矩阵与验收</span></li>
+      </ul>
+
+      <div class="callout warn">
+        <span class="label">证据边界</span>
+        <p>本调研的交付范围是<strong>资料调研和原型详案</strong>；NPU 实测安排在原型阶段。当前结论基于源码、已有实验记录与公开资料，尚缺目标 Motor 镜像的读取结果和本轮 NPU 实测数据。文中所有性能目标均为暂定，待实测验证。</p>
+      </div>
+    </section>
+
+  </main>
+
+  <footer class="end">
+    <span>整理自 2026-12-18《Agent 混合精度推理调研》四份文档 · 结论与数字均未改动</span>
+    <span>交互估算器按原文容量模型计算，仅作直观示意</span>
+  </footer>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  /* ---------- TOC active highlighting ---------- */
+  var tocLinks = Array.prototype.slice.call(document.querySelectorAll('nav.toc a'));
+  var targets = tocLinks
+    .map(function (a) { return document.querySelector(a.getAttribute('href')); })
+    .filter(Boolean);
+
+  function setActive(id) {
+    tocLinks.forEach(function (a) {
+      var on = a.getAttribute('href') === '#' + id;
+      a.classList.toggle('active', on);
+      if (on) { a.setAttribute('aria-current', 'true'); }
+      else { a.removeAttribute('aria-current'); }
+    });
+  }
+
+  if ('IntersectionObserver' in window && targets.length) {
+    var visible = new Map();
+    var obs = new IntersectionObserver(function (entries) {
+      entries.forEach(function (e) {
+        if (e.isIntersecting) { visible.set(e.target.id, e.boundingClientRect.top); }
+        else { visible.delete(e.target.id); }
+      });
+      if (visible.size) {
+        var best = null, bestTop = Infinity;
+        visible.forEach(function (top, id) {
+          if (top < bestTop) { bestTop = top; best = id; }
+        });
+        if (best) setActive(best);
+      }
+    }, { rootMargin: '-12% 0px -65% 0px', threshold: 0 });
+    targets.forEach(function (t) { obs.observe(t); });
+  }
+
+  /* ---------- KV cache calculator ---------- */
+  var BLOCK_TOKENS = 128;
+  var BF16_BLOCK_MIB = 3.5;          // 128 tokens * 28 KiB/token
+  var INT8_BLOCK_MIB = 1.8046875;    // 1.75 MiB payload + 56 KiB FP32 scales
+  var CPU_BUDGET_MIB = 48 * 1024;    // 48 GiB
+  var NPU_BUDGET_MIB = 11 * 1024;    // 11 GiB
+
+  var slider = document.getElementById('kvTokens');
+  var sliderOut = document.getElementById('kvTokensOut');
+  var shareBtns = Array.prototype.slice.call(document.querySelectorAll('.seg button[data-share]'));
+  var els = {
+    bf16: document.getElementById('outBf16'),
+    bf16Blocks: document.getElementById('outBf16Blocks'),
+    mix: document.getElementById('outMix'),
+    mixPerTok: document.getElementById('outMixPerTok'),
+    save: document.getElementById('outSave'),
+    ratio: document.getElementById('outRatio'),
+    barBf16: document.getElementById('barBf16'),
+    barMix: document.getElementById('barMix'),
+    note: document.getElementById('calcNote')
+  };
+
+  function fmtSize(mib) {
+    if (mib >= 1024) return (mib / 1024).toFixed(2) + ' GiB';
+    return Math.round(mib) + ' MiB';
+  }
+  function fmtTokens(n) {
+    if (n >= 1e6) return (n / 1e6).toFixed(2) + 'M';
+    if (n >= 1e3) return (n / 1e3).toFixed(1) + 'K';
+    return String(Math.round(n));
+  }
+  function fmtCount(tokens) {
+    if (tokens >= 1024) return (tokens / 1024) + 'K tokens';
+    return tokens + ' tokens';
+  }
+
+  var share = 0.5;
+
+  function update() {
+    if (!slider) return;
+    var tokens = parseInt(slider.value, 10);
+    sliderOut.textContent = fmtCount(tokens);
+
+    var blocks = tokens / BLOCK_TOKENS;
+    var perBlockMix = (1 - share) * BF16_BLOCK_MIB + share * INT8_BLOCK_MIB;
+    var bf16MiB = blocks * BF16_BLOCK_MIB;
+    var mixMiB = blocks * perBlockMix;
+    var savedPct = bf16MiB > 0 ? (1 - mixMiB / bf16MiB) * 100 : 0;
+    var ratio = bf16MiB / mixMiB;
+
+    els.bf16.textContent = fmtSize(bf16MiB);
+    els.bf16Blocks.textContent = fmtTokens(tokens) + ' tokens · ' + Math.round(blocks) + ' 块';
+    els.mix.textContent = fmtSize(mixMiB);
+    els.mixPerTok.textContent = '≈ ' + (perBlockMix * 1024 / BLOCK_TOKENS).toFixed(1) + ' KiB/token';
+    els.save.textContent = (share === 0 ? '0' : savedPct.toFixed(1)) + '%';
+    els.ratio.textContent = ratio.toFixed(2) + '×';
+
+    els.barBf16.style.width = '100%';
+    els.barMix.style.width = (mixMiB / bf16MiB * 100) + '%';
+
+    var cpuBf16 = CPU_BUDGET_MIB / BF16_BLOCK_MIB * BLOCK_TOKENS;
+    var cpuMix = CPU_BUDGET_MIB / perBlockMix * BLOCK_TOKENS;
+    var npuBf16 = NPU_BUDGET_MIB / BF16_BLOCK_MIB * BLOCK_TOKENS;
+    var npuMix = NPU_BUDGET_MIB / perBlockMix * BLOCK_TOKENS;
+
+    els.note.textContent =
+      '按同样的 48 GiB CPU 内存预算估算：全 BF16 约能驻留 ' + fmtTokens(cpuBf16) +
+      ' tokens，当前方案约 ' + fmtTokens(cpuMix) + ' tokens（' + (cpuMix / cpuBf16).toFixed(2) + '×）。' +
+      '若放进 11 GiB NPU HBM：全 BF16 约 ' + fmtTokens(npuBf16) + ' tokens，当前方案约 ' + fmtTokens(npuMix) + ' tokens。' +
+      ' 估算只计 KV 数据和 FP32 scale，不含索引、对齐、在途缓冲和 allocator 开销；DeepSeek-V4 等混合缓存布局不能直接套这个公式。';
+  }
+
+  if (slider) {
+    slider.addEventListener('input', update);
+    shareBtns.forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        share = parseFloat(btn.getAttribute('data-share'));
+        shareBtns.forEach(function (b) {
+          b.setAttribute('aria-pressed', b === btn ? 'true' : 'false');
+        });
+        update();
+      });
+    });
+    update();
+  }
+})();
+</script>
+</body>
+</html>
