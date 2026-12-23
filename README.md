@@ -19,6 +19,8 @@ bash algorithm/run-modelarts.sh --baseline-precisions bf16
 
 使用解压后的算法包时，直接运行其中的 `bash run-modelarts.sh`。可通过 `MIXKV_MODELARTS_PYTHON` 指定入口 Python，通过 `MIXKV_CANN_ENV` 指定 CANN 9.1.0 环境脚本，也可用 `--vllm-path`、`--model-dir` 和 `--jiuwenswarm-bin-dir` 覆盖路径。
 
+保存镜像前，work 盘不会进入镜像。飞廉已经 editable 安装在 `feilian910` 时，不要再 `pip install -e`：拷贝源码通常没有 `.git`，setuptools-scm 会找不到版本，重编还可能冲掉已能用的 A2 构建。先停掉还在跑的 vllm-ascend，把飞廉源码拷到 `feilian910` 环境内的 `src/`，只改 `site-packages` 里的 editable 指针；再把 JiuwenSwarm venv 拷到 conda 的 `jiuwenswarm-venv` 并改入口脚本 shebang。两条 `__file__` 都不能再指向 work 盘。`jiuwenswarm-process --help` 需包含 `--kv-precision-policy`。用开发机普通用户保存镜像。保存后的作业显式传入 `--vllm-path` 指向 `feilian910`，`--jiuwenswarm-bin-dir` 指向 conda 环境中的 `jiuwenswarm-venv/bin`。完整步骤见 [ModelArts 环境说明](docs/资料/2026-12-22_Modelarts环境说明.md)。
+
 JiuwenSwarm 尚未安装时，可在 ModelArts 容器内用 `verl910` 的 Python 创建独立 venv。以下示例假定 overlay wheel 已下载到开发机的 `jiuwenswarm-wheels/`。[Wheel 所在 Release](https://github.com/wei0py/MixPrecision/releases/tag/untagged-cfdbac99fcb675fc6723)
 
 ```bash
