@@ -35,9 +35,22 @@ print(f"mixkv_backend={backend}", flush=True)
 """
 
 
-def parse_task_args(parser):
+def normalize_task_args(parser, argv):
+    # Only normalize the names of registered options. Asset keys and values may
+    # contain underscores or hyphens with their own meaning.
+    normalized = []
+    for token in argv:
+        key, equals, value = token.partition("=")
+        option = "--" + key.removeprefix("--").replace("_", "-")
+        if (key.startswith("--") or equals) and option in parser._option_string_actions:
+            token = option + equals + value
+        normalized.append(token)
+    return normalized
+
+
+def parse_task_args(parser, argv=None):
     # WiseMLOps 的资产路径既可能以命令行字段注入，也可能来自环境变量。
-    args, extra = parser.parse_known_args()
+    args, extra = parser.parse_known_args(normalize_task_args(parser, sys.argv[1:] if argv is None else argv))
     asset_names = {args.model_asset_arg, args.dataset_asset_arg, args.vllm_asset_arg}
     assets = {}
     unknown = []
@@ -300,8 +313,34 @@ def check_environment(output_dir):
 def baseline_precisions(value):
     names = [name.strip() for name in value.split(",")]
     if not set(names) <= PRECISIONS.keys() or len(names) != len(set(names)):
-        raise argparse.ArgumentTypeError("请从 bf16,int8,int4 选择，以逗号分隔且不要重复")
+        raise argparse.ArgumentTypeError("请从 bf16,fp16,int8,int4 选择，以逗号分隔且不要重复")
     return names
+
+
+def baseline_device_list(args, backend, logical_devices):
+    parallelism = min(args.baseline_parallelism, len(args.baseline_precisions))
+    if not args.npu_devices and parallelism == 1:
+        return ""
+    if backend == "ascend":
+        known = logical_devices or modelarts.configure_devices(os.environ)
+        available = modelarts.device_ids(known) if known else []
+        selected = modelarts.device_ids(args.npu_devices) if args.npu_devices else available
+        if available and not set(selected).issubset(available):
+            raise ValueError("npu_devices 必须是平台已分配的逻辑 NPU 子集")
+    else:
+        if args.npu_devices:
+            raise ValueError("npu_devices 需要 Ascend 后端")
+        mask = os.environ.get("CUDA_VISIBLE_DEVICES", "").strip()
+        selected = mask.split(",") if mask else []
+        if len(selected) != len(set(selected)) or any(not device for device in selected):
+            raise ValueError("CUDA_VISIBLE_DEVICES 包含空编号或重复编号")
+    required = parallelism * args.tensor_parallel_size
+    if len(selected) < required:
+        raise ValueError(
+            f"并行度 {parallelism} × TP {args.tensor_parallel_size} 需要 {required} 张卡，"
+            f"当前可确认 {len(selected)} 张。请检查平台设备列表或用 npu_devices 指定已分配的逻辑卡。"
+        )
+    return ",".join(map(str, selected))
 
 
 def build_parser():
@@ -310,10 +349,16 @@ def build_parser():
     )
     parser.add_argument("--profile", choices=(modelarts.PROFILE,),
                         help="使用 ModelArts 910B4 / Qwen3.5-4B 的运行参数")
-    parser.add_argument("--mode", choices=("check", "baseline", "4", "8", "dual", "experiment", "agent-baseline"),
+    parser.add_argument("--mode", type=lambda value: value.replace("_", "-"),
+                        choices=("check", "baseline", "4", "8", "dual", "experiment", "agent-baseline"),
                         default=os.environ.get("MODE"))
     parser.add_argument("--baseline-precisions", type=baseline_precisions,
-                        help="Agent 基线逐个运行的 KV 精度，逗号分隔，可加 int4")
+                        help="Agent 基线 KV 精度，逗号分隔")
+    parser.add_argument("--baseline-parallelism", type=positive_int, default=1,
+                        help="每批并行运行的 Agent 基线精度数")
+    parser.add_argument("--model-dtype", choices=("bfloat16", "float16"),
+                        help="各实例的模型计算 dtype")
+    parser.add_argument("--npu-devices", help="并行基线可使用的逻辑 NPU 列表，以逗号分隔")
     parser.add_argument("--baseline-repeats", type=positive_int, default=1,
                         help="每档 Agent 基线中整个评测集的重复次数")
     parser.add_argument("--model-dir", type=Path)
@@ -372,7 +417,17 @@ def main():
             os.environ.setdefault("VLLM_WORKER_MULTIPROC_METHOD", "spawn")
             os.environ.setdefault("TRANSFORMERS_VERBOSITY", "error")
     args.mode = args.mode or "dual"
-    args.baseline_precisions = args.baseline_precisions or ["bf16", "int8"]
+    reference = "fp16" if args.model_dtype == "float16" else "bf16"
+    args.baseline_precisions = args.baseline_precisions or [reference, "int8"]
+    if args.model_dtype is None:
+        uses_fp16 = args.mode == "agent-baseline" and "fp16" in args.baseline_precisions
+        args.model_dtype = "float16" if uses_fp16 else "bfloat16"
+    if args.mode == "agent-baseline":
+        incompatible = "bf16" if args.model_dtype == "float16" else "fp16"
+        if incompatible in args.baseline_precisions:
+            parser.error(f"{incompatible} 的 auto KV 与 model_dtype={args.model_dtype} 不匹配")
+    elif args.baseline_parallelism != 1 or args.npu_devices:
+        parser.error("baseline_parallelism 和 npu_devices 仅用于 mode=agent_baseline")
     if args.gpu_memory_utilization is None:
         args.gpu_memory_utilization = 0.85
     agent_modes = {"experiment", "agent-baseline"}
@@ -387,7 +442,7 @@ def main():
         single_bf16 = args.mode == "baseline" or (
             args.mode == "agent-baseline" and args.baseline_precisions == ["bf16"]
         )
-        if evaluator != "jiuwenswarm" or not single_bf16:
+        if evaluator != "jiuwenswarm" or not single_bf16 or args.model_dtype != "bfloat16":
             parser.error("--jiuwenswarm-precision-policy 需要 JiuwenSwarm 单档 BF16 基线")
     if args.mode == "agent-baseline" and args.evaluator == "direct":
         parser.error("--mode agent-baseline 使用 JiuwenSwarm 评测器")
@@ -429,6 +484,10 @@ def main():
 
     if backend == "auto":
         backend = "ascend" if importlib.util.find_spec("vllm_ascend") else "cuda"
+    try:
+        baseline_devices = baseline_device_list(args, backend, logical_devices)
+    except ValueError as error:
+        parser.error(str(error))
 
     max_model_len = args.max_model_len or (16384 if evaluator == "jiuwenswarm" else 4096)
     qwen35 = config.get("model_type", "").startswith("qwen3_5")
@@ -459,6 +518,7 @@ def main():
         MIXKV_PYTHON=sys.executable,
         MIXKV_LOGICAL_DEVICES=logical_devices,
         MIXKV_BACKEND=backend,
+        MIXKV_MODEL_DTYPE=args.model_dtype,
         MIXKV_TP=str(args.tensor_parallel_size),
         MIXKV_MAX_LEN=str(max_model_len),
         MIXKV_MEMORY=str(args.gpu_memory_utilization),
@@ -471,6 +531,10 @@ def main():
         MIXKV_AGENT_WHEELHOUSE=str(args.jiuwenswarm_wheelhouse.resolve()) if args.jiuwenswarm_wheelhouse else "",
         MIXKV_AGENT_PRECISION_POLICY=args.jiuwenswarm_precision_policy or "",
         MIXKV_BASELINE_PRECISIONS=" ".join(args.baseline_precisions),
+        MIXKV_BASELINE_PARALLELISM=str(args.baseline_parallelism),
+        MIXKV_BASELINE_DEVICES=baseline_devices,
+        MIXKV_BASELINE_STAGE="",
+        MIXKV_BASELINE_SERVE_HELP="",
         MIXKV_BASELINE_REPEATS=str(args.baseline_repeats),
     )
     run_script = str(Path(__file__).resolve().with_name("run.sh"))

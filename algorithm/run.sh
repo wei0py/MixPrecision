@@ -20,11 +20,12 @@ MIXKV_BACKEND=${MIXKV_BACKEND:-cuda}
 MIXKV_TP=${MIXKV_TP:-1}
 MIXKV_MAX_LEN=${MIXKV_MAX_LEN:-4096}
 MIXKV_MEMORY=${MIXKV_MEMORY:-0.85}
+MIXKV_MODEL_DTYPE=${MIXKV_MODEL_DTYPE:-bfloat16}
 MIXKV_STARTUP_TIMEOUT=${MIXKV_STARTUP_TIMEOUT:-900}
 default_evaluator=direct
 if [[ "$MODE" == experiment || "$MODE" == agent-baseline ]]; then default_evaluator=jiuwenswarm; fi
 export MIXKV_EVALUATOR=${MIXKV_EVALUATOR:-$default_evaluator}
-export MIXKV_BACKEND MIXKV_TP MIXKV_MAX_LEN MIXKV_MEMORY MODEL
+export MIXKV_BACKEND MIXKV_TP MIXKV_MAX_LEN MIXKV_MEMORY MIXKV_MODEL_DTYPE MODEL
 mkdir -p "$OUT" "$LOG_DIR"
 if [[ ! -r "$MODEL/config.json" || ! -r "$DATA" ]]; then
   echo "检查挂载 $MODEL 和 $DATA" >&2
@@ -38,14 +39,18 @@ else
   device_var=CUDA_VISIBLE_DEVICES
   visible_devices=${CUDA_VISIBLE_DEVICES:-0,1}
 fi
+if [[ "$MODE" == agent-baseline && -n "${MIXKV_BASELINE_DEVICES:-}" ]]; then
+  visible_devices=$MIXKV_BASELINE_DEVICES
+fi
 IFS=, read -ra devices <<< "$visible_devices"
 
 pids=()
+baseline_pids=()
 stage_results=()
 evaluate_pid=
 setup_pid=
 agent_dir=
-serve_help=
+serve_help=${MIXKV_BASELINE_SERVE_HELP:-}
 # vLLM 和安装器各有进程组，清理时可以一并终止其工作进程。
 new_session=("$worker_python" -c 'import os, sys; os.setsid(); os.execvp(sys.argv[1], sys.argv[1:])')
 
@@ -68,6 +73,9 @@ stop_pools() {
 }
 
 cleanup() {
+  local pid
+  for pid in ${baseline_pids[@]+"${baseline_pids[@]}"}; do kill -TERM "$pid" 2>/dev/null || true; done
+  for pid in ${baseline_pids[@]+"${baseline_pids[@]}"}; do wait "$pid" 2>/dev/null || true; done
   if [[ -n "$setup_pid" ]]; then stop_group "$setup_pid"; fi
   if [[ -n "$evaluate_pid" ]]; then
     kill -TERM "$evaluate_pid" 2>/dev/null || true
@@ -170,7 +178,7 @@ with socket.socket() as sock:
   printf '启动 KV%s，TP=%s，设备组=%s，API=%s，日志=%s\n' \
     "$bits" "$MIXKV_TP" "${group:-平台分配}" "$api_base" "$log_file"
   "${new_session[@]}" "${vllm_command[@]}" serve "$MODEL" --served-model-name qwen \
-    --host 127.0.0.1 --port "$port" --dtype bfloat16 "${serve_args[@]}" \
+    --host 127.0.0.1 --port "$port" --dtype "$MIXKV_MODEL_DTYPE" "${serve_args[@]}" \
     --tensor-parallel-size "$MIXKV_TP" --max-model-len "$MIXKV_MAX_LEN" \
     --max-num-seqs 4 --gpu-memory-utilization "$MIXKV_MEMORY" --enforce-eager --no-enable-prefix-caching \
     >"$log_file" 2>&1 &
@@ -295,8 +303,25 @@ run_experiment() {
   run_evaluation "$result_dir" experiment "${stage_results[@]}"
 }
 
+run_baseline_stage() {
+  local result_dir=$1 precision=$2 group=$3 bits
+  case "$precision" in
+    bf16|fp16) bits=16;;
+    int8) bits=8;;
+    int4) bits=4;;
+    *) echo "未知基线精度 $precision" >&2; return 2;;
+  esac
+  if ! start_pool "$bits" "$group"; then
+    return 5
+  fi
+  mkdir -p "$result_dir/$precision"
+  export MIXKV_STAGE_DEVICE_GROUP="$group"
+  run_worker agent_baseline.py "$result_dir/$precision" "$precision"
+}
+
 run_agent_baseline() {
-  local result_dir precision bits status
+  local result_dir precision group status first slot
+  local parallelism=${MIXKV_BASELINE_PARALLELISM:-1}
   local -a precisions
   read -ra precisions <<< "${MIXKV_BASELINE_PRECISIONS:-bf16 int8}"
   result_dir=$(mktemp -d "$OUT/agent-baseline.XXXXXX")
@@ -304,28 +329,32 @@ run_agent_baseline() {
   mkdir -p "$LOG_DIR"
   printf 'Agent 基线结果目录 %s\n服务日志目录 %s\n' "$result_dir" "$LOG_DIR"
   prepare_agent || true
+  read_serve_help
 
-  for precision in "${precisions[@]}"; do
-    case "$precision" in
-      bf16) bits=16;;
-      int8) bits=8;;
-      int4) bits=4;;
-      *) echo "未知基线精度 $precision" >&2; return 2;;
-    esac
-    if ! start_pool "$bits"; then
-      record_stage "$precision" startup_failed
-      continue
-    fi
-    mkdir -p "$result_dir/$precision"
-    status=0
-    run_worker agent_baseline.py "$result_dir/$precision" "$precision" || status=$?
-    case "$status" in
-      0) record_stage "$precision" completed;;
-      3) record_stage "$precision" probe_failed;;
-      4) record_stage "$precision" completed_with_errors;;
-      *) record_stage "$precision" evaluation_failed;;
-    esac
-    stop_pools
+  for ((first=0; first<${#precisions[@]}; first+=parallelism)); do
+    for ((slot=0; slot<parallelism && first+slot<${#precisions[@]}; slot++)); do
+      precision=${precisions[first+slot]}
+      group=
+      if [[ -n "${MIXKV_BASELINE_DEVICES:-}" ]]; then group=$(device_group "$((slot * MIXKV_TP))"); fi
+      # A separate runner owns each engine process group and its cleanup trap.
+      MIXKV_BASELINE_STAGE="$precision" MIXKV_STAGE_DEVICE_GROUP="$group" \
+        MIXKV_BASELINE_SERVE_HELP="$serve_help" OUT="$result_dir" \
+        /bin/bash "$algorithm_dir/run.sh" "${vllm_command[@]}" &
+      baseline_pids[slot]=$!
+    done
+    for slot in "${!baseline_pids[@]}"; do
+      precision=${precisions[first+slot]}
+      status=0
+      wait "${baseline_pids[slot]}" || status=$?
+      unset 'baseline_pids[slot]'
+      case "$status" in
+        0) record_stage "$precision" completed;;
+        3) record_stage "$precision" probe_failed;;
+        4) record_stage "$precision" completed_with_errors;;
+        5) record_stage "$precision" startup_failed;;
+        *) record_stage "$precision" evaluation_failed;;
+      esac
+    done
   done
   run_worker agent_baseline.py "$result_dir" summary "${stage_results[@]}"
 }
@@ -336,7 +365,11 @@ main() {
     return
   fi
   if [[ "$MODE" == agent-baseline ]]; then
-    run_agent_baseline
+    if [[ -n "${MIXKV_BASELINE_STAGE:-}" ]]; then
+      run_baseline_stage "$OUT" "$MIXKV_BASELINE_STAGE" "${MIXKV_STAGE_DEVICE_GROUP:-}"
+    else
+      run_agent_baseline
+    fi
     return
   fi
 

@@ -13,7 +13,7 @@
 | `reasoning` 多步计算 | 两项求和、再扣退回、再加转入 | 返回计算出的整数 |
 | `file_lookup` 文件工具 | 工作目录内有 4、12、32 条打乱的记录 | `read_file` 结果含目标校验码，且最终答案正确 |
 
-`--mode agent-baseline` 固定 BF16 模型计算和同一设备分配，逐档启动独立实例。WiseMLOps 默认依次请求 BF16 KV（`auto`）和 INT8 KV（`int8_per_token_head`），ModelArts 默认只请求 BF16 KV。可加 INT4（`int4_per_token_head`）。每档都先做直接模型解码探测和一次 Agent 热身，随后按相同顺序串行评测。各档独立初始化 JiuwenSwarm 工作区，各任务分别使用临时任务目录，按相同 `id` 和重复轮次做配对。请求温度固定为 0，各档关闭前缀缓存，精度选择来自实例启动参数。模型目录、TP、上下文上限、解析器和超时在一个作业内共用。[WiseMLOps 作业参数](README.md#wisemlops-单精度基线) · [ModelArts 参数](README.md#modelarts-开发机)
+`mode=agent_baseline` 在每档启动独立实例。同一作业的模型计算 dtype 固定，BF16 和 FP16 的 KV 基线均通过 `auto` 跟随该 dtype。WiseMLOps 默认依次请求 BF16 KV 和 INT8 KV（`int8_per_token_head`），ModelArts 默认只请求 BF16 KV。生产作业可配置 `baseline_parallelism`，让每批实例使用互不重叠的卡组。每档都先做直接模型解码探测和一次 Agent 热身，随后按相同顺序评测。各档独立初始化 JiuwenSwarm 工作区，各任务分别使用临时目录，按相同 `id` 和重复轮次做配对。请求温度固定为 0，各档关闭前缀缓存，模型目录、TP、上下文上限、解析器和超时在一个作业内共用。[生产作业参数](README.md#生产环境-8-卡自动评测) · [ModelArts 参数](README.md#modelarts-开发机)
 
 每档保留探测、热身、逐题结果和服务日志。启动失败或无法解码时记录相应阶段状态，并继续尝试其他精度。任务超时或出错时写入该题结果后继续。报告中的 dtype 为请求值，实际 KV 存储类型需结合引擎日志或运行时 trace 确认。首次单轮 24 题用于兼容性和质量差异探测，报告 P95 时同时查看样本数和指标覆盖数。
 
@@ -30,7 +30,7 @@ AgentBench 按环境衡量 Agent 能力，LongBench v2 按任务和输入长度�
 | 模型延迟 P50/P95 | 每次 Chat Completions 转发到上游后直至响应结束的时间。首个含生成内容的流式事件给出 TTFT。首末生成事件间隔除以输出 token 数减一，估算 TPOT。只有满足观测条件的请求参与相应统计。 |
 | 请求与用量 | 每题模型调用次数、请求错误、长度截断、输入及输出 tokens，以及各指标的覆盖数。用量来自模型响应。 |
 | 串行正确任务/s | 成功任务数除以整档串行测量时间。测量窗口包含失败尝试，排除探测、热身和服务启动。 |
-| 相对 BF16 的配对差值 | 同一题同一轮的成功率差，以百分点表示。延迟使用双方均完成的配对，报告逐对延迟差中位数。 |
+| 相对 BF16 或 FP16 的配对差值 | 同一题同一轮的成功率差，以百分点表示。延迟使用双方均完成的配对，报告逐对延迟差中位数。 |
 
 每档的 `tasks.jsonl` 提供逐题数据，`metrics.json` 提供任务与难度聚合，`probe.json` 和 `warmup.json` 可排查冷启动与接线。根目录的 `report.md` 和 `report.json` 用于比较各档。P95 采用最近秩法，P50 采用中位数。
 

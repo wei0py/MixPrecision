@@ -29,91 +29,37 @@ jiuwenswarm-venv/bin/python -m pip install --no-deps \
   'jiuwenswarm-wheels/workswarm-0.2.10+mixprecision.1-py3-none-any.whl'
 ```
 
-## 生产环境 16 卡并行评测
+## 生产环境 8 卡自动评测
 
-下面以同一作业容器可见 16 张逻辑 NPU、同一份 Qwen3.5-35B-A3B 权重为例。三档各启动一个 TP=4 实例，并行执行相同的 24 条 JiuwenSwarm 样本。三组实际占用 12 张卡，剩余 4 张预留。容器保留平台设置的 `ASCEND_VISIBLE_DEVICES`，各实例用 `ASCEND_RT_VISIBLE_DEVICES` 选择逻辑卡组。
+上传本分支的 `algorithm.zip`，入口选 `main.py`，分配同一容器内的 8 张 NPU，并选择预装 Feilian 和 JiuwenSwarm 的生产镜像。示例使用 `omni_rl_data_zck` 中的 Qwen3.5-35B-A3B 和包内的 24 条评测样本。[算法包](algorithm.zip)
 
-| 对照组 | 逻辑 NPU | TP | 模型计算 dtype | 请求的 KV dtype |
-|---|---|---:|---|---|
-| FP16 KV | `0,1,2,3` | 4 | `float16` | `auto`，随模型使用 FP16 |
-| INT8 KV | `4,5,6,7` | 4 | `float16` | `int8_per_token_head` |
-| INT4 KV | `8,9,10,11` | 4 | `float16` | `int4_per_token_head` |
-| 预留 | `12,13,14,15` | — | — | — |
+在生产作业的 **Argument** 字段粘贴这一行。字段名和模式值都用下划线，参数可写成 `name=value`，也接受 `--name_with_underscores value`。
 
-在已加载生产 CANN 环境并预装 JiuwenSwarm 的容器内执行。调整 `FEILIAN_VLLM`、`MODEL_DIR` 和 `JIUWENSWARM_BIN_DIR` 为容器里的实际路径。模型目录应包含 `config.json`。从仓库根目录运行时，入口为 `algorithm/main.py`。从解压后的算法包运行时，入口为 `main.py`。
-
-现有评测入口默认传入 `--dtype bfloat16`。下面的启动器将三组统一设为 `--dtype float16`，因此三组对照只切换请求的 KV dtype。评测入口用 `bf16` 作为 `auto` 档的阶段键，FP16 组的结果在 `fp16/agent-baseline.*/bf16/`。解释该组结果时以实际启动的 `float16` 和引擎日志为准。
-
-```bash
-(
-  set -euo pipefail
-  export FEILIAN_VLLM=${FEILIAN_VLLM:-/opt/bin/feilian-vllm}
-  model_dir=${MODEL_DIR:-/model/Qwen3.5-35B-A3B}
-  agent_bin=${JIUWENSWARM_BIN_DIR:-/opt/jiuwenswarm/bin}
-  output_root=${OUTPUT_DIR:-/output}
-  entry=algorithm/main.py
-  [[ -f "$entry" ]] || entry=main.py
-  mkdir -p "$output_root"
-  run_dir=$(mktemp -d "$output_root/kv-tp4.XXXXXX")
-  printf '结果目录 %s\n' "$run_dir"
-
-  launcher="$run_dir/feilian-fp16"
-  cat > "$launcher" <<'SH'
-#!/usr/bin/env bash
-set -euo pipefail
-args=()
-while (( $# )); do
-  case "$1" in
-    --dtype) args+=(--dtype float16); shift 2 ;;
-    *) args+=("$1"); shift ;;
-  esac
-done
-exec "$FEILIAN_VLLM" "${args[@]}"
-SH
-  chmod +x "$launcher"
-
-  run_kv() {
-    local devices=$1 precision=$2 label=$3
-    mkdir -p "$run_dir/$label"
-    export ASCEND_RT_VISIBLE_DEVICES="$devices"
-    exec python3 -u "$entry" --mode agent-baseline --backend ascend \
-      --vllm-path "$launcher" --model-dir "$model_dir" \
-      --jiuwenswarm-bin-dir "$agent_bin" --tensor-parallel-size 4 \
-      --max-model-len 32768 --baseline-precisions "$precision" \
-      --startup-timeout 1800 --output-dir "$run_dir/$label" \
-      >"$run_dir/$label/job.log" 2>&1
-  }
-
-  run_kv 0,1,2,3 bf16 fp16 & fp16_pid=$!
-  run_kv 4,5,6,7 int8 int8 & int8_pid=$!
-  run_kv 8,9,10,11 int4 int4 & int4_pid=$!
-  pids=("$fp16_pid" "$int8_pid" "$int4_pid")
-  stop_jobs() {
-    kill -TERM "${pids[@]}" 2>/dev/null || true
-    wait "${pids[@]}" 2>/dev/null || true
-  }
-  trap 'stop_jobs; exit 130' INT
-  trap 'stop_jobs; exit 143' TERM
-
-  status=0
-  for pid in "${pids[@]}"; do
-    wait "$pid" || status=1
-  done
-  exit "$status"
-)
+```text
+mode=agent_baseline backend=ascend tensor_parallel_size=4 baseline_parallelism=2 baseline_precisions=fp16,int8,int4 model_dtype=float16 max_model_len=32768 startup_timeout=1800 jiuwenswarm_bin_dir=/opt/jiuwenswarm/bin
 ```
 
-每组在自己的目录写入 `job.log` 和 `agent-baseline.*/report.md`，完成后回收对应 vLLM 进程。各组报告使用相同的样本 ID，可对照任务成功率、Agent 延迟、TTFT 和 TPOT。35B 模型的 FP16 权重约 70 GB，每组还要容纳工作区和 KV cache。用各组 `kv16.log`、`kv8.log`、`kv4.log` 及设备侧记录确认实际 cache dtype。INT4 和 INT8 需要生产版本对该模型和 NPU 后端的支持，启动失败或回退的组应保留日志与状态。
+| 批次 | 精度 | 示例逻辑 NPU | 每实例 TP | 请求的 KV dtype |
+|---|---|---|---:|---|
+| 1 | FP16 | `0,1,2,3` | 4 | `auto`，随 `float16` 模型计算 |
+| 1 | INT8 | `4,5,6,7` | 4 | `int8_per_token_head` |
+| 2 | INT4 | `0,1,2,3` | 4 | `int4_per_token_head` |
+
+第一批两组并行，回收后再运行 INT4。程序使用平台分配的可见设备列表。平台未提供可解析的设备列表时，追加 `npu_devices=0,1,2,3,4,5,6,7`，按实际已分配的逻辑卡号填写。三组同时运行需要至少 12 张卡，可以在资源充足时将 `baseline_parallelism` 改为 `3`。
+
+如果镜像默认的 `vllm` 入口需要覆盖，追加 `vllm_path=实际的Feilian入口` 或指向含 `bin/python` 和 `bin/vllm` 的环境目录。模型资产路径需要覆盖时，追加 `model_dir=包含config.json的目录`。结果默认写入平台的 `OUTPUT_DIR`，也可用 `output_dir` 明确指定。
+
+同一个 `agent-baseline.*/report.md` 和 `report.json` 汇总三档的样本成功率、延迟及相对 FP16 的配对结果。每档有独立的 `tasks.jsonl` 和服务日志。一档启动失败时作业继续执行其他档位，汇总状态会标出失败组。以生产引擎日志或运行时 trace 核验 INT8 和 INT4 实际启用的 KV dtype。
 
 ## WiseMLOps 单精度基线
 
 上传本分支的 `algorithm.zip`，入口选 `main.py`。作业包内置 24 条基线样本，覆盖告警分类、上下文检索、多步计算和文件工具调用。需要单独注册数据资产时可用 `dataset.zip`。选择预装了 JiuwenSwarm 的 Feilian 镜像，并挂载模型资产。下面示例用 TP=4 和镜像内的 Feilian 启动器，按实际资源和路径调整。[算法包](algorithm.zip) · [评测数据包](dataset.zip)
 
 ```text
---mode agent-baseline --backend ascend --vllm-path /opt/bin/feilian-vllm --tensor-parallel-size 4 --baseline-precisions bf16,int8
+mode=agent_baseline backend=ascend vllm_path=/opt/bin/feilian-vllm tensor_parallel_size=4 baseline_precisions=bf16,int8
 ```
 
-先只验 BF16 时用 `--baseline-precisions bf16`。需要探测 INT4 时用 `--baseline-precisions bf16,int8,int4`。作业在同一设备分配上逐档启动实例，各档用同一批任务。默认每条任务执行一次，可用 `--baseline-repeats 3` 做重复测量。
+先只验 BF16 时用 `baseline_precisions=bf16`。需要探测 INT4 时用 `baseline_precisions=bf16,int8,int4`。作业默认逐档启动实例，各档用同一批任务。默认每条任务执行一次，可用 `baseline_repeats=3` 做重复测量。
 
 结果位于 `$OUTPUT_DIR/agent-baseline.*/report.md` 和 `report.json`。报告按精度、任务类型和难度统计答案准确率、任务完成及成功率、工具执行通过率、Agent 和模型请求延迟、TTFT、TPOT、用量及异常。每档的 `tasks.jsonl` 记录逐题结果和逐请求数据。[数据与评分口径](EXPERIMENT.md#jiuwenswarm-单精度基线)
 
@@ -136,7 +82,7 @@ SH
 假设数据资产原样挂载到了 `/data/`，且 `/output` 是平台收集结果的可写目录。在 WiseMLOps 的 **Argument** 字段粘贴下面一行，按容器里的实际挂载路径调整。
 
 ```text
---mode experiment --backend ascend --tensor-parallel-size 8 --dataset /data/dataset-jiuwenswarm-aarch64-py312.zip --jiuwenswarm-wheelhouse /data/dataset-jiuwenswarm-aarch64-py312.zip --output-dir /output
+mode=experiment backend=ascend tensor_parallel_size=8 dataset=/data/dataset-jiuwenswarm-aarch64-py312.zip jiuwenswarm_wheelhouse=/data/dataset-jiuwenswarm-aarch64-py312.zip output_dir=/output
 ```
 
 - 如果平台已将数据 ZIP 解压到 `/data/agent-benchmark`，使用 `--dataset /data/agent-benchmark --jiuwenswarm-wheelhouse /data/agent-benchmark/wheels`。
@@ -166,7 +112,7 @@ python3 -u main.py \
 在 Argument 字段填写以下参数。此任务无需挂载模型和数据集。
 
 ```text
---mode check
+mode=check
 ```
 
 保留 WiseMLOps 上的自定义变量即可。若平台把 `sys_*` 系统字段作为命令行参数传入，算法入口会接受这些字段，调度行为由平台管理。`ASCEND_PROCESS_LOG` 可以通过环境变量传入，也可以用 `--ASCEND_PROCESS_LOG=值` 传入，入口会在加载推理环境前设置该变量并传给子进程。
@@ -182,7 +128,7 @@ python3 -u main.py \
 如果资产名为 `vllm_runtime`，环境位于资产根目录下的 `venv/`，可先提交：
 
 ```text
---mode check --vllm-asset-arg vllm_runtime --vllm-path venv
+mode=check vllm_asset_arg=vllm_runtime vllm_path=venv
 ```
 
 平台可通过 `--vllm_runtime /挂载目录`、`vllm_runtime=/挂载目录` 或同名环境变量提供挂载路径。环境就位于资产根目录时，省略 `--vllm-path`。已知容器里的绝对路径时，也可单独传入 `--vllm-path /挂载目录/venv`。如果资产提供独立的 vLLM 启动文件，可把路径直接指向可执行文件。
@@ -194,13 +140,13 @@ python3 -u main.py \
 有网络的任务可在 vLLM 数据资产中提供经过验证的 `requirements-a3.txt`，固定适配目标平台的包版本或标准 wheel 的下载地址。清单应包含适配当前 Python、CPU 架构、glibc 和 CANN 的 vLLM、vLLM-Ascend、TorchNPU 及推理所需依赖。用下面的参数在任务内下载并安装：
 
 ```text
---mode check --backend ascend --vllm-asset-arg vllm_runtime --vllm-requirements requirements-a3.txt
+mode=check backend=ascend vllm_asset_arg=vllm_runtime vllm_requirements=requirements-a3.txt
 ```
 
 离线任务可将整套可由 pip 安装的 wheels 放在数据资产的 `wheels/` 下，每个包提供一个匹配的构建：
 
 ```text
---mode check --backend ascend --vllm-asset-arg vllm_runtime --vllm-wheelhouse wheels
+mode=check backend=ascend vllm_asset_arg=vllm_runtime vllm_wheelhouse=wheels
 ```
 
 已知容器内的绝对路径时，可直接传给 `--vllm-requirements` 或 `--vllm-wheelhouse`。任务在临时目录创建独立虚拟环境，执行依赖检查并验证 vLLM 识别到的推理后端。将相同参数带到 `--mode baseline` 即可用新环境跑推理。安装所需磁盘由任务的临时目录提供，可用 `TMPDIR` 指向平台的可写临时盘。
@@ -223,13 +169,13 @@ python3 -u main.py \
 昇腾单卡联调使用以下参数。任务让 vLLM 自动选择 Attention 后端，使用 BF16 模型计算和默认 KV 类型，继承 WiseMLOps 分配的设备。输出 `baseline.jsonl` 和 `kv16.log`。
 
 ```text
---mode baseline --model-dir /models/qwen --dataset /data/smoke.jsonl --output-dir /output
+mode=baseline model_dir=/models/qwen dataset=/data/smoke.jsonl output_dir=/output
 ```
 
 镜像检查显示 `backend=cuda` 且 `compatible=true` 时，可提交原方案的双池任务。
 
 ```text
---mode dual --model-dir /models/qwen --dataset /data/smoke.jsonl --output-dir /output
+mode=dual model_dir=/models/qwen dataset=/data/smoke.jsonl output_dir=/output
 ```
 
 `--model-dir` 传入直接包含 `config.json` 的解压后目录，`--dataset` 传入解压后的 JSONL 文件，`--output-dir` 传入结果目录。如果平台只提供一个数据挂载，可将 `qwen/` 和 `smoke.jsonl` 放到同一个数据资产中，再分别指定两个子路径。
@@ -270,7 +216,7 @@ docker build --platform linux/arm64 -f algorithm/Dockerfile.jiuwenswarm \
 在 WiseMLOps 上传本分支的 `algorithm.zip` 后，给预装镜像的 BF16 联调任务添加以下参数。示例假定 Feilian 启动器位于 `/opt/bin/feilian-vllm`，按实际部署补充模型、数据路径和 TP。
 
 ```text
---mode baseline --backend ascend --evaluator jiuwenswarm --vllm-path /opt/bin/feilian-vllm --jiuwenswarm-precision-policy placeholder
+mode=baseline backend=ascend evaluator=jiuwenswarm vllm_path=/opt/bin/feilian-vllm jiuwenswarm_precision_policy=placeholder
 ```
 
 `placeholder` 在每个任务的首次模型调用前按任务文本字符数粗分难度，各档均请求 BF16。Agent Core 在发给 `/v1/chat/completions` 的顶层 `agent_hint` 中携带 `task_id`、`session_id`、`difficulty`、`policy_id` 和 `requested_kv_precision`，同一任务的工具续轮复用该提示。Feilian 在服务端按实例配置执行 BF16 基线。请求级 KV dtype 调度和实机观测要由引擎接入。后续算法替换 fork 中的 `classify_precision()` 即可。[JiuwenSwarm 源码分支](https://github.com/wei0py/jiuwenswarm/tree/codex/vllm-kv-precision)

@@ -53,7 +53,7 @@ def configure_devices(env):
     else:
         env["ASCEND_RT_VISIBLE_DEVICES"] = logical_mask
     if runtime_ids != mapped:
-        print(f"ModelArts NPU 物理分配 {physical_mask}，运行时使用逻辑设备 {logical_mask}。",
+        print(f"Ascend NPU 物理分配 {physical_mask}，运行时使用逻辑设备 {logical_mask}。",
               file=sys.stderr, flush=True)
     return logical_mask
 

@@ -21,7 +21,7 @@ from evaluate import (
 from model_trace import TraceProxy
 
 
-PRECISIONS = {"bf16": "baseline", "int8": "8", "int4": "4"}
+PRECISIONS = {"bf16": "baseline", "fp16": "baseline", "int8": "8", "int4": "4"}
 WARMUP_ITEM = {"id": "warmup", "task": "warmup", "prompt": "请只回复 WARMUP_OK。", "expected": "WARMUP_OK"}
 
 
@@ -167,6 +167,8 @@ def run_precision(data, out, precision):
     overall = score(rows)
     write_json(out / "metrics.json", {
         "requested_precision": precision, "requested_kv_cache_dtype": REQUESTED_CACHE[mode],
+        "model_dtype": os.environ.get("MIXKV_MODEL_DTYPE", "bfloat16"),
+        "device_group": os.environ.get("MIXKV_STAGE_DEVICE_GROUP") or None,
         "repeats": repeats, "samples": len(items), "warmup_status": warmup["status"],
         "evaluation_wall_seconds": elapsed,
         "successful_tasks_per_second": overall["successful_tasks"] / elapsed,
@@ -210,15 +212,16 @@ def render(report):
     lines = [
         "# JiuwenSwarm 单精度基线", "",
         f"模型 `{report['model']}`，{report['backend']}，TP={report['tensor_parallel_size']}，"
-        f"上下文上限 {report['max_model_len']} tokens。",
+        f"模型计算 dtype={report['model_dtype']}，上下文上限 {report['max_model_len']} tokens。",
         f"评测集 `{report['dataset']}`，{report['samples']} 条，每档重复 {report['repeats']} 次。",
-        "", "| 精度 | 请求的 KV dtype | 阶段状态 | 完成 / 尝试 | 答案 EM | 任务成功率 | 正确任务/s |",
-        "|---|---|---|---:|---:|---:|---:|",
+        "", "| 精度 | 请求的 KV dtype | 卡组 | 阶段状态 | 完成 / 尝试 | 答案 EM | 任务成功率 | 正确任务/s |",
+        "|---|---|---|---|---:|---:|---:|---:|",
     ]
     for precision, status in report["stages"].items():
         metrics = report["precisions"].get(precision)
         requested = REQUESTED_CACHE[PRECISIONS[precision]]
-        prefix = f"| {precision.upper()} | `{requested}` | {STAGE_STATUS[status]} |"
+        group = report["device_groups"].get(precision) or "平台分配"
+        prefix = f"| {precision.upper()} | `{requested}` | {group} | {STAGE_STATUS[status]} |"
         if metrics is None:
             lines.append(f"{prefix} — | — | — | — |")
             continue
@@ -257,12 +260,15 @@ def render(report):
                 f"{fmt(stats['prompt_tokens'], 'd')} / {fmt(stats['completion_tokens'], 'd')} |"
             )
 
-    if report["vs_bf16"]:
+    for reference in ("bf16", "fp16"):
+        comparison = report[f"vs_{reference}"]
+        if not comparison:
+            continue
         lines.extend(["", "| 对照 | 配对尝试 | 任务成功率差（百分点） | 双方完成配对 | Agent 延迟差中位数（秒） |",
                       "|---|---:|---:|---:|---:|"])
-        for precision, stats in report["vs_bf16"].items():
+        for precision, stats in comparison.items():
             lines.append(
-                f"| {precision.upper()} − BF16 | {stats['paired_attempts']} | "
+                f"| {precision.upper()} − {reference.upper()} | {stats['paired_attempts']} | "
                 f"{stats['task_success_delta_pp']:+.1f} | {stats['completed_pairs']} | "
                 f"{fmt(stats['median_task_latency_delta_seconds'], '+.3f')} |"
             )
@@ -286,13 +292,23 @@ def summarize(data, out, stages):
             metrics[precision] = json.loads(path.read_text(encoding="utf-8"))
             with (path.parent / "tasks.jsonl").open(encoding="utf-8") as stream:
                 rows[precision] = [json.loads(line) for line in stream]
-    comparison = {}
-    if "bf16" in rows:
-        for precision, attempts in rows.items():
-            if precision != "bf16":
-                paired = compare(rows["bf16"], attempts)
-                if paired:
-                    comparison[precision] = paired
+    comparisons = {"vs_bf16": {}, "vs_fp16": {}}
+    for reference in ("bf16", "fp16"):
+        if reference in rows:
+            for precision, attempts in rows.items():
+                if precision != reference:
+                    paired = compare(rows[reference], attempts)
+                    if paired:
+                        comparisons[f"vs_{reference}"][precision] = paired
+    devices = os.environ.get("MIXKV_BASELINE_DEVICES")
+    parallelism = int(os.environ.get("MIXKV_BASELINE_PARALLELISM", "1"))
+    tp = int(os.environ["MIXKV_TP"])
+    device_groups = {}
+    if devices:
+        ids = devices.split(",")
+        for index, precision in enumerate(stages):
+            first = (index % parallelism) * tp
+            device_groups[precision] = ",".join(ids[first:first + tp])
     dataset_snapshot = json.dumps(items, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()
     completed = sum(status in {"completed", "completed_with_errors"} for status in stages.values())
     status = "failed"
@@ -301,13 +317,15 @@ def summarize(data, out, stages):
     report = {
         "status": status,
         "model": Path(os.environ["MODEL"]).name, "backend": os.environ.get("MIXKV_BACKEND"),
-        "tensor_parallel_size": int(os.environ["MIXKV_TP"]),
+        "tensor_parallel_size": tp,
+        "model_dtype": os.environ.get("MIXKV_MODEL_DTYPE", "bfloat16"),
+        "baseline_parallelism": parallelism, "device_groups": device_groups,
         "max_model_len": int(os.environ["MIXKV_MAX_LEN"]),
         "agent_timeout_seconds": int(os.environ.get("MIXKV_AGENT_TIMEOUT", "180")),
         "tool_call_parser": os.environ.get("MIXKV_TOOL_CALL_PARSER"),
         "dataset": Path(data).name, "dataset_sha256": hashlib.sha256(dataset_snapshot).hexdigest(),
         "samples": len(items), "repeats": int(os.environ.get("MIXKV_BASELINE_REPEATS", "1")),
-        "stages": stages, "precisions": metrics, "vs_bf16": comparison,
+        "stages": stages, "precisions": metrics, **comparisons,
         "log_dir": os.environ.get("LOG_DIR"),
     }
     if os.environ.get("MIXKV_PROFILE") == "modelarts":
