@@ -1,0 +1,547 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MixPrecision · 方案一上机审查</title>
+<style>
+  :root {
+    color-scheme: light;
+    --paper: #f3eee4;
+    --sand: #faf7f1;
+    --ink: #1c1915;
+    --ink-soft: #4a433a;
+    --line: #cfc6b6;
+    --cinnabar: #b8431f;
+    --pine: #1d3c36;
+    --pine-2: #2f5c52;
+    --shadow: 0 18px 40px rgba(28, 25, 21, 0.08);
+    --serif: "Noto Serif SC", "Songti SC", "STSong", "SimSun", Georgia, serif;
+    --sans: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+    --mono: "IBM Plex Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    color: var(--ink);
+    background:
+      radial-gradient(1200px 500px at 100% -10%, rgba(184, 67, 31, 0.08), transparent 55%),
+      linear-gradient(180deg, #f7f3eb 0%, var(--paper) 220px);
+    font-family: var(--sans);
+    font-size: 16.5px;
+    line-height: 1.75;
+  }
+  a { color: var(--cinnabar); text-underline-offset: 3px; }
+  :focus-visible { outline: 2px solid var(--cinnabar); outline-offset: .2rem; }
+  .wrap {
+    width: min(1180px, calc(100% - 32px));
+    margin: 0 auto;
+    display: grid;
+    grid-template-columns: 200px minmax(0, 1fr);
+    gap: 48px;
+    padding: 36px 0 80px;
+  }
+  header.mast {
+    grid-column: 1 / -1;
+    padding: 12px 0 8px;
+    border-bottom: 1px solid var(--ink);
+  }
+  .kicker {
+    font-family: var(--serif);
+    font-style: italic;
+    letter-spacing: 0.06em;
+    color: var(--cinnabar);
+    margin: 0 0 10px;
+    font-size: 14px;
+  }
+  header.mast h1 {
+    font-family: var(--serif);
+    font-weight: 700;
+    font-size: clamp(34px, 4.6vw, 54px);
+    line-height: 1.15;
+    letter-spacing: -0.03em;
+    margin: 0 0 16px;
+    overflow-wrap: anywhere;
+  }
+  .lede {
+    max-width: 76ch;
+    font-size: 18px;
+    color: var(--ink-soft);
+    margin: 0 0 18px;
+  }
+  .meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px 18px;
+    font-size: 13px;
+    color: var(--ink-soft);
+    padding-bottom: 18px;
+  }
+  .meta span { border-bottom: 1px solid var(--line); }
+  nav.toc {
+    position: sticky;
+    top: 24px;
+    align-self: start;
+    grid-column: 1;
+    grid-row: 2;
+    padding-top: 8px;
+    max-height: calc(100vh - 48px);
+    overflow: auto;
+  }
+  nav.toc > strong, nav.toc .toc-title {
+    display: block;
+    margin: 0 0 12px;
+    font-family: var(--serif);
+    font-size: 13px;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--cinnabar);
+    font-weight: 600;
+  }
+  nav.toc ul { list-style: none; padding: 0; margin: 0; }
+  nav.toc a {
+    display: block;
+    color: var(--ink-soft);
+    text-decoration: none;
+    font-size: 14px;
+    padding: 6px 0 6px 12px;
+    border-left: 2px solid var(--line);
+  }
+  nav.toc a:hover, nav.toc a:focus-visible { color: var(--ink); border-left-color: var(--cinnabar); background: transparent; }
+  main { min-width: 0; grid-column: 2; grid-row: 2; }
+  section, article { min-width: 0; }
+  section { padding: 42px 0 8px; scroll-margin-top: 16px; overflow-wrap: anywhere; }
+  section:target { border-top: 2px solid var(--cinnabar); }
+  h2, h3 { font-family: var(--serif); line-height: 1.3; }
+  h2 {
+    font-size: 30px;
+    margin: 0 0 14px;
+    letter-spacing: -0.02em;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--line);
+  }
+  h3 { font-size: 20px; margin: 28px 0 8px; }
+  p { margin: 0 0 14px; }
+  ul, ol { padding-left: 1.4em; }
+  main li + li { margin-top: .55rem; }
+  main li::marker { color: var(--cinnabar); font-weight: 700; }
+  code, .mono {
+    font-family: var(--mono);
+    font-size: 0.88em;
+  }
+  code { background: #efe6d8; padding: 0.1em 0.35em; border-radius: 3px; overflow-wrap: anywhere; }
+  pre {
+    background: var(--ink);
+    color: var(--paper);
+    padding: 14px 16px;
+    overflow-x: auto;
+    font-size: 13.5px;
+    line-height: 1.6;
+    border-radius: 8px;
+    margin: 12px 0 18px;
+  }
+  pre code { background: none; padding: 0; color: inherit; }
+  .table-wrap { overflow-x: auto; margin: 12px 0 20px; }
+  table {
+    width: 100%;
+    min-width: 620px;
+    border-collapse: collapse;
+    font-size: 14.5px;
+    background: var(--sand);
+  }
+  th, td {
+    text-align: left;
+    vertical-align: top;
+    padding: 10px 12px;
+    border-bottom: 1px solid var(--line);
+    overflow-wrap: anywhere;
+  }
+  th {
+    font-weight: 700;
+    background: var(--pine);
+    color: #f6f1e7;
+    border-bottom: none;
+    white-space: nowrap;
+  }
+  tr:last-child td { border-bottom: none; }
+  .callout {
+    background: var(--sand);
+    border-left: 4px solid var(--cinnabar);
+    padding: 16px 18px;
+    margin: 18px 0;
+    box-shadow: var(--shadow);
+  }
+  .callout p:last-child { margin-bottom: 0; }
+  .summary { border-top: 3px solid var(--pine); margin-top: 12px; }
+  .quick-path {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px;
+    padding: 0;
+    list-style: none;
+    margin: 14px 0 22px;
+  }
+  .quick-path li, main .quick-path li + li {
+    margin: 0;
+    padding: 14px 16px;
+    background: var(--sand);
+    border: 1px solid var(--line);
+    border-top: 3px solid var(--pine);
+  }
+  .quick-path li:nth-child(2) { border-top-color: var(--pine-2); }
+  .quick-path li:nth-child(3) { border-top-color: var(--cinnabar); }
+  .quick-path a { font-family: var(--serif); font-weight: 700; font-size: 17px; text-decoration: none; }
+  .quick-path a:hover { text-decoration: underline; }
+  .quick-path p { color: var(--ink-soft); margin: 6px 0 0; font-size: 14px; }
+  .card-grid, .routes {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+    gap: 16px;
+    margin: 16px 0 18px;
+  }
+  .card, .route {
+    background: var(--sand);
+    border: 1px solid var(--line);
+    border-top: 3px solid var(--pine);
+    padding: 14px 16px;
+    min-width: 0;
+  }
+  .card:nth-child(2n), .route:nth-child(2n) { border-top-color: var(--cinnabar); }
+  .card h3, .route h3 { margin: 0 0 8px; font-size: 17px; }
+  .card p, .route p { font-size: 14.5px; }
+  .card p:last-child, .route p:last-child { margin-bottom: 0; }
+  .route { border-left: 3px solid var(--cinnabar); }
+  .flow-root { background: var(--sand); border: 1px solid var(--line); padding: 12px 14px; }
+  details.sources { margin: .6rem 0 0; font-size: .86rem; color: var(--ink-soft); }
+  details.sources summary { width: fit-content; cursor: pointer; color: var(--cinnabar); }
+  details.sources ul { padding-left: 1.1rem; margin-block: .25rem; list-style: none; }
+  details.sources li + li { margin-top: .25rem; }
+  details.sources code { background: none; padding: 0; font-size: .95em; }
+  svg { max-width: 100%; height: auto; }
+
+  /* Architecture diagram */
+  .diagram { margin: 18px 0 10px; }
+  .diagram-scroll {
+    overflow: auto;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--sand);
+    padding: 8px;
+  }
+  .diagram-scroll svg { display: block; width: 100%; min-width: 42rem; max-width: none; }
+  .diagram .link { fill: none; stroke: var(--pine-2); stroke-width: 2; }
+  .diagram .link.selected { stroke: var(--cinnabar); stroke-width: 3.6; }
+  .diagram .link-label { fill: var(--ink-soft); font: 12px var(--sans); }
+  .diagram .node { cursor: pointer; }
+  .diagram .node rect { fill: #fffdf9; stroke: var(--line); stroke-width: 1.5; }
+  .diagram .node text { fill: var(--ink); font: 600 15px var(--sans); pointer-events: none; }
+  .diagram .node .sub { fill: var(--ink-soft); font-size: 12px; font-weight: 400; }
+  .diagram .node:hover rect, .diagram .node:focus-visible rect, .diagram .node[aria-current="true"] rect {
+    fill: #f1e7d6; stroke: var(--cinnabar); stroke-width: 2.4;
+  }
+  .diagram-hint { color: var(--ink-soft); font-size: 13px; margin: 4px 0 12px; }
+  .node-detail {
+    background: var(--sand);
+    border: 1px solid var(--line);
+    border-left: 4px solid var(--cinnabar);
+    padding: 12px 16px;
+    margin-top: 10px;
+  }
+  .node-detail h3 { margin: 0 0 6px; font-size: 18px; }
+  .node-detail p:last-child { margin-bottom: 0; }
+
+  /* Walkthrough / sequence diagrams */
+  #walkthrough [hidden] { display: none !important; }
+  .case-options { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0; }
+  .case-options button, .step-controls button {
+    font: inherit;
+    font-family: var(--sans);
+    font-size: 13.5px;
+    line-height: 1.45;
+    min-height: 2.5rem;
+    padding: .35rem .8rem;
+    color: var(--pine);
+    background: var(--sand);
+    border: 1px solid var(--line);
+    border-radius: 4px;
+    cursor: pointer;
+  }
+  .case-options button[aria-pressed="true"] {
+    color: #f6f1e7;
+    background: var(--pine);
+    border-color: var(--pine);
+  }
+  .case-options button:hover:not([aria-pressed="true"]), .step-controls button:hover:enabled {
+    border-color: var(--cinnabar);
+    color: var(--cinnabar);
+    background: #fffdf9;
+  }
+  .step-controls button:disabled { color: #8b8172; border-color: var(--line); cursor: default; background: transparent; }
+  .case-panel { margin: 18px 0 8px; }
+  .case-panel > h3 { margin-top: 8px; font-size: 22px; }
+  .case-intro { color: var(--ink-soft); max-width: 60rem; }
+  .case-outcome {
+    padding: 10px 14px;
+    background: var(--sand);
+    border-left: 4px solid var(--pine-2);
+    margin: 10px 0 14px;
+    font-size: 14.5px;
+  }
+  .js-ready .branch-title { display: none; }
+  .sequence-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(16rem, .58fr);
+    gap: 16px;
+    align-items: start;
+  }
+  .sequence-board {
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    background: var(--sand);
+    overflow: hidden;
+  }
+  .sequence-actors {
+    display: grid;
+    grid-template-columns: repeat(var(--lane-count), minmax(0, 1fr));
+    background: var(--pine);
+    color: #f6f1e7;
+    border-bottom: 1px solid var(--pine);
+  }
+  .sequence-actor {
+    min-width: 0;
+    min-height: 3.65rem;
+    display: grid;
+    align-content: center;
+    justify-items: center;
+    padding: .4rem .15rem;
+    font-size: .86rem;
+    line-height: 1.2;
+    text-align: center;
+  }
+  .sequence-actor + .sequence-actor { border-left: 1px solid rgba(246, 241, 231, .22); }
+  .sequence-actor small { display: block; font-size: .74rem; color: #d7ccb9; margin-top: .17rem; }
+  .sequence-messages { position: relative; padding-bottom: .35rem; }
+  .sequence-lifelines {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    grid-template-columns: repeat(var(--lane-count), minmax(0, 1fr));
+    pointer-events: none;
+  }
+  .sequence-lifelines span { justify-self: center; height: 100%; border-left: 1px dashed #b3a691; }
+  .sequence-phase {
+    position: relative;
+    margin: 0;
+    padding: .3rem .45rem;
+    background: #eadfce;
+    font-size: .74rem;
+    color: var(--pine);
+    text-align: center;
+  }
+  .sequence-message {
+    position: relative;
+    display: block;
+    width: 100%;
+    min-height: 2.8rem;
+    padding: .2rem .25rem .82rem;
+    text-align: center;
+    text-decoration: none;
+    color: var(--ink-soft);
+    border-top: 1px solid transparent;
+    border-bottom: 1px solid transparent;
+  }
+  .sequence-message:hover, .sequence-message:focus-visible { background: #f0e5d3; }
+  .sequence-message:focus-visible { outline-offset: -3px; }
+  .sequence-message[aria-current="step"] {
+    background: #f1e2cc;
+    border-color: #d9b99a;
+    color: var(--pine);
+    font-weight: 700;
+  }
+  .message-text {
+    position: relative;
+    z-index: 1;
+    padding: 0 .25rem;
+    border-radius: 2px;
+    background: var(--sand);
+    font-size: .86rem;
+    line-height: 1.3;
+    box-decoration-break: clone;
+    -webkit-box-decoration-break: clone;
+  }
+  .sequence-message[aria-current="step"] .message-text,
+  .sequence-message:hover .message-text,
+  .sequence-message:focus-visible .message-text { background: transparent; }
+  .message-arrow { position: absolute; bottom: .37rem; left: var(--arrow-left); width: var(--arrow-width); border-top: 2px solid currentColor; }
+  .message-arrow::after {
+    content: "";
+    position: absolute;
+    top: -5px;
+    right: 0;
+    border-block: 4px solid transparent;
+    border-left: 7px solid currentColor;
+  }
+  .leftward .message-arrow::after {
+    right: auto;
+    left: 0;
+    border-left: 0;
+    border-right: 7px solid currentColor;
+  }
+  .reply .message-arrow { border-top-style: dashed; }
+  .async .message-arrow::after {
+    top: -4px;
+    width: .42rem;
+    height: .42rem;
+    border: solid currentColor;
+    border-width: 2px 2px 0 0;
+    transform: rotate(45deg);
+  }
+  .async.leftward .message-arrow::after { border-width: 0 0 2px 2px; }
+  .self .message-arrow { height: .59rem; border: 1px solid; border-left: 0; }
+  .self .message-arrow::after {
+    top: auto;
+    bottom: -4px;
+    right: auto;
+    left: 0;
+    border-left: 0;
+    border-right: 6px solid currentColor;
+  }
+  .self.reply .message-arrow { border-style: dashed; border-left: 0; }
+  .sequence-legend { color: var(--ink-soft); margin: 6px 0 0; font-size: 12.5px; }
+  .sequence-notes {
+    min-width: 0;
+    padding: 12px 14px;
+    border: 1px solid var(--line);
+    background: var(--sand);
+  }
+  .step-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .step-count { flex: 1 0 100%; margin: 0; font-variant-numeric: tabular-nums; font-size: 12.5px; color: var(--ink-soft); }
+  .step-controls strong { color: var(--ink); }
+  .step-note { scroll-margin-top: .6rem; }
+  .step-note h4 { margin: 12px 0 4px; line-height: 1.4; font-family: var(--serif); font-size: 16px; color: var(--pine); }
+  .step-note p, .step-note li { font-size: 14px; line-height: 1.6; }
+  .step-note p { margin: 6px 0; }
+  .step-note .step-lanes { color: var(--cinnabar); font-size: 12.5px; letter-spacing: .01em; }
+  .step-note pre { font-size: 12.5px; white-space: pre-wrap; overflow-wrap: anywhere; padding: 10px 12px; margin: 8px 0; }
+  .step-note pre code { font-size: inherit; }
+  .step-note .step-sources { padding-left: 1rem; margin: 6px 0 0; list-style: none; }
+  .step-note .step-sources li, .step-note .step-sources code { font-size: 12px; line-height: 1.45; }
+  .step-note .step-sources li + li { margin-top: 5px; }
+  .step-note .step-sources code { background: none; padding: 0; }
+  .sequence-return { display: none; font-size: 13px; margin-top: 8px; }
+  .case-reading { font-size: 14px; margin: .7rem 0 0; }
+  footer {
+    grid-column: 1 / -1;
+    margin-top: 36px;
+    padding-top: 16px;
+    border-top: 1px solid var(--ink);
+    color: var(--ink-soft);
+    font-size: 13px;
+  }
+  footer p { margin: 0 0 6px; }
+
+  /* Business-line / folding sequence layout (compatible with the business workflow variant) */
+  .business-catalog { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem 1.4rem; }
+  .business-catalog article { border-top: 2px solid var(--line); padding: .65rem 0 .35rem; }
+  .business-catalog h3 { margin: 0 0 .3rem; }
+  .business-catalog p { color: var(--ink-soft); font-size: .92rem; }
+  .business-catalog ul { margin: .3rem 0; padding-left: 1.2rem; }
+  .business-catalog li + li { margin-top: .33rem; }
+  .reader-entry { margin-top: .75rem; padding: .7rem .9rem; border-left: 3px solid var(--cinnabar); background: var(--sand); }
+  .reader-entry h3 { font-size: 1rem; margin: 0; }
+  .reader-entry p { margin-block: .32rem; }
+  .business-group > p { margin-top: -.35rem; color: var(--ink-soft); }
+  .business-line { border-top: 1px solid var(--line); margin-top: 1.35rem; padding-top: 1.05rem; scroll-margin-top: 1rem; }
+  .business-line:target h3 { color: var(--cinnabar); }
+  .business-line h3 { font-size: 1.26rem; margin: 0 0 .4rem; }
+  .business-job { font-size: 1.02rem; line-height: 1.65; margin-bottom: .6rem; max-width: 52rem; }
+  .business-fields { display: grid; grid-template-columns: 6.65rem minmax(0, 1fr); gap: .25rem .6rem; margin: .65rem 0 .9rem; }
+  .business-fields dt { font-weight: 650; font-size: .9rem; }
+  .business-fields dd { margin: 0; }
+  .business-insight { border-left: 3px solid var(--pine-2); background: var(--sand); margin: .7rem 0; padding: .55rem .8rem; }
+  .business-insight strong { display: block; font-size: .87rem; color: var(--cinnabar); }
+  .business-insight p { margin: .15rem 0 0; }
+  .business-line .sources li code { display: block; padding: 0; width: fit-content; background: none; color: var(--ink-soft); }
+  .access-boundary { color: var(--ink-soft); font-size: .87rem; }
+  .case-fold { border: 1px solid var(--line); border-radius: 6px; margin: .75rem 0 0; background: var(--sand); }
+  .case-fold > summary { color: var(--pine); background: #f1e9dc; padding: .55rem .75rem; cursor: pointer; font-weight: 650; }
+  .case-fold > summary:hover { background: #eadfce; }
+  .case-fold > div { padding: .25rem .65rem .7rem; }
+  .case-fold .case-intro { margin: .55rem 0; font-size: .89rem; }
+  .case-fold .case-options { margin: .45rem 0 .7rem; }
+  .case-fold .branch-title { margin: .65rem 0 .3rem; }
+  .case-fold h4 { line-height: 1.35; }
+  .case-outcome { margin-top: .65rem; }
+  @media (max-width: 36rem) {
+    .business-catalog { grid-template-columns: 1fr; gap: .55rem; }
+    .business-fields { display: block; }
+    .business-fields dd { margin-bottom: .5rem; }
+    .case-fold > div { padding: .25rem .4rem .55rem; }
+  }
+  @media (max-width: 67rem) and (min-width: 56.01rem), (max-width: 45rem) {
+    .sequence-layout { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+    .js-ready .sequence-return { display: inline-block; }
+  }
+  @media (max-width: 860px) {
+    .wrap { grid-template-columns: 1fr; gap: 24px; }
+    header.mast, nav.toc, main, footer { grid-column: 1; grid-row: auto; }
+    nav.toc { position: static; max-height: none; }
+    nav.toc ul { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: 0 12px; }
+    nav.toc a { border-left: 0; border-bottom: 2px solid var(--line); padding-left: 0; }
+    nav.toc a:hover, nav.toc a:focus-visible { border-bottom-color: var(--cinnabar); }
+    .quick-path { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 33rem) {
+    .sequence-actor { font-size: .73rem; }
+    .sequence-actor small { font-size: .69rem; }
+  }
+  @media print {
+    body { background: #fff; }
+    .wrap { display: block; width: 100%; padding: 0; }
+    nav.toc { display: none; }
+    header.mast { margin-bottom: 16px; }
+    section { padding: 18px 0 0; break-inside: avoid-page; }
+    :is(#walkthrough, [data-sequences]) .case-panel[hidden],
+    :is(#walkthrough, [data-sequences]) .case-branch[hidden],
+    :is(#walkthrough, [data-sequences]) .step-note[hidden] { display: block !important; }
+    :is(#walkthrough, [data-sequences]) .case-options,
+    :is(#walkthrough, [data-sequences]) .step-controls,
+    :is(#walkthrough, [data-sequences]) .sequence-return { display: none !important; }
+    :is(#walkthrough, [data-sequences]) .branch-title { display: block; }
+    .sequence-layout { display: block; }
+    .sequence-board, .step-note, .card, .route, .diagram-scroll { break-inside: avoid; }
+    .diagram-scroll svg { min-width: 0; }
+    .diagram-hint { display: none; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="mast">
+    <p class="kicker">Repository Walkthrough · Source Reading Report</p>
+    <h1>MixPrecision · 方案一上机审查</h1>
+    <p class="lede">适合先做单池联调。正式对照前需核实实际 KV 类型、验收状态和设备分组。</p>
+  </header>
+  <nav class="toc" aria-label="目录">
+    <p class="toc-title">Contents</p>
+    <ul><li><a href="#run">从平台提交开始</a></li><li><a href="#verify">正式验收前优先修正</a></li><li><a href="#test">上传包离线复现</a></li><li><a href="#perf">怎样判断双池是否值得</a></li><li><a href="#scope">审查范围</a></li></ul>
+  </nav>
+  <main>
+    
+    <section id="run" style="overflow-wrap:anywhere"><h2>从平台提交开始</h2><p>先使用已通过环境检查的昇腾镜像。若仍只有两个可见设备，且 TP=2 能装下模型，可用一次任务依次验证三档。</p>
+<pre style="white-space:pre-wrap">--mode experiment --backend ascend --tensor-parallel-size 2 --max-model-len 4096</pre>
+<p>入口 main.py 解析模型挂载和样本，随后 run.sh 先启动 BF16，再按可见设备列表选择串行探测或双池。evaluate.py 预热、请求、写入逐条结果并汇总。两设备下预期 route 为 skipped_device_layout。检查 OUTPUT_DIR/experiment.*/report.json 及 LOG_DIR 同名子目录的 kv16、kv4、kv8 日志。</p>
+<p>每组 TP=2 时双池需要同一容器至少四个互异设备及可切分列表。若 TP=2 内存不足，先测可用的单池 TP，再按两倍计算双池设备数。不要仅按卡数判断后端能力。</p>
+<p><a href="https://github.com/wei0py/MixPrecision/blob/1820a8b7eff9226b613a954980f7e1979ee786a4/algorithm/main.py#L195">algorithm/main.py:195</a>–221 · <a href="https://github.com/wei0py/MixPrecision/blob/1820a8b7eff9226b613a954980f7e1979ee786a4/algorithm/run.sh#L80">algorithm/run.sh:80</a>–133 · <a href="https://github.com/wei0py/MixPrecision/blob/1820a8b7eff9226b613a954980f7e1979ee786a4/algorithm/evaluate.py#L156">algorithm/evaluate.py:156</a>–184</p></section><section id="verify" style="overflow-wrap:anywhere"><h2>正式验收前优先修正</h2><h3>1　实际缓存类型仍需证据</h3><p>Ascend 检查只标记 unverified_on_ascend。启动参数指定 int4_per_token_head 和 int8_per_token_head，路由依据两次评测的退出码。报告中的 bits 来自目标端口，无法识别后端回退。建议逐池记录请求值、引擎实际值、Attention 后端、镜像版本及证据位置。无法确认时标记 unverified，回退时标记 mismatch。允许保留探测数据，只有两档均核实后才发布混合精度结论。</p><p><a href="https://github.com/wei0py/MixPrecision/blob/1820a8b7eff9226b613a954980f7e1979ee786a4/algorithm/main.py#L138">algorithm/main.py:138</a>–146 · <a href="https://github.com/wei0py/MixPrecision/blob/1820a8b7eff9226b613a954980f7e1979ee786a4/algorithm/run.sh#L41">algorithm/run.sh:41</a>–51、118–122 · <a href="https://github.com/wei0py/MixPrecision/blob/1820a8b7eff9226b613a954980f7e1979ee786a4/algorithm/evaluate.py#L76">algorithm/evaluate.py:76</a>–80、129–149</p>
+<h3>2　分开记录流程完成和验收通过</h3><p>现有退出码符合 EXPERIMENT.md 的探测约定。建议新增严格验收选项，保留默认探测行为。要求四阶段齐全、同一批唯一 ID、两档已核验、路由分配符合预期。单列空响应与截断，按预先约定的质量标准判断，失败时保存报告并返回非零。当前样本预期每阶段 12 条，混合组各 6 条。</p><p><a href="https://github.com/wei0py/MixPrecision/blob/1820a8b7eff9226b613a954980f7e1979ee786a4/algorithm/evaluate.py#L73">algorithm/evaluate.py:73</a>–92、117–123、156–167</p>
+<h3>3　校验设备与服务归属</h3><p>分组前清理空白，拒绝空项、重复编号和不足 TP 的显式列表。校验两个分组交集为空。启动前检查固定端口 8016、8004、8008 是否被占用，避免已有服务通过健康检查。给退出等待设超时，确认工作进程释放资源后再加载下一档。</p><p><a href="https://github.com/wei0py/MixPrecision/blob/1820a8b7eff9226b613a954980f7e1979ee786a4/algorithm/run.sh#L18">algorithm/run.sh:18</a>–22、48–78、93–105</p></section><section id="test" style="overflow-wrap:anywhere"><h2>上传包离线复现</h2><p>在临时目录解包 algorithm.zip，用模拟进程记录设备环境，用模拟 HTTP 响应替代健康检查和模型请求。TP=2。下列结果只反映控制流程。</p>
+<ul><li>0,1 分配给单池，三档顺序运行，跳过路由，partial，退出码 0。</li><li>0,1,2,3 上模拟两档量化请求异常，仅基线有指标，partial，退出码 0。</li><li>0,1,0,1 被接受，两个进程都收到 0,1。真实模型有争抢同一组设备的风险。</li><li>0,1,2,3 分组正确，路由 6/6。所有响应均为空且 finish_reason 为 length，每阶段截断 12 条，仍显示 completed。</li></ul>
+<p>bash -n 通过。ZIP 中四个算法文件与 dataset/smoke.jsonl 均逐字节一致。若改用 Dockerfile 构建，COPY 未包含样本，基础镜像也与文档中的昇腾环境不同，需另核对插件及数据挂载。见 <a href="https://github.com/wei0py/MixPrecision/blob/1820a8b7eff9226b613a954980f7e1979ee786a4/algorithm/Dockerfile#L1">algorithm/Dockerfile:1</a>–3。</p></section><section id="perf" style="overflow-wrap:anywhere"><h2>怎样判断双池是否值得</h2><p>前 6 条短分类全走 KV4，后 6 条较长检索全走 KV8。按请求各半不代表 KV 负载各半。先按实际 prompt_tokens 和 completion_tokens 汇总各池负载，再看每池峰值 KV 占用、可用缓存块和排队时间。长输入集中在 KV8 时，KV4 的容量收益可能很小。</p><p>12 条的最近秩 P95 就是最大值。串行请求无法测出双池吞吐。建议保持总卡数、模型、输入分布及到达率一致，对照双 KV8、双 KV4 与混合池，按长度和任务分层，交错发压并重复，报告准确率、首 token 延迟、P95、成功请求数/秒和每卡吞吐。另保留单实例 BF16 作为质量参照。现有关闭前缀缓存和强制 eager 的设置可保留作联调基线。</p><p><a href="https://github.com/wei0py/MixPrecision/blob/1820a8b7eff9226b613a954980f7e1979ee786a4/dataset/smoke.jsonl#L1">dataset/smoke.jsonl:1</a>–12 · <a href="https://github.com/wei0py/MixPrecision/blob/1820a8b7eff9226b613a954980f7e1979ee786a4/algorithm/evaluate.py#L57">algorithm/evaluate.py:57</a>–58、83–103、169–184 · <a href="https://github.com/wei0py/MixPrecision/blob/1820a8b7eff9226b613a954980f7e1979ee786a4/algorithm/run.sh#L51">algorithm/run.sh:51</a></p></section><section id="scope" style="overflow-wrap:anywhere"><h2>审查范围</h2><p>2026-12-21 · ~/Documents/ChatGPT/MixPrecision · main 与本地 origin/main 均为 1820a8b7eff9226b613a954980f7e1979ee786a4。跟踪文件干净，未跟踪的 mixkv-starter.zip 未参与测试。无法在线核对 GitHub 最新提交。未运行真实 vLLM、NPU 或 WiseMLOps 任务。</p></section>
+  </main>
+  <footer>
+    <p>本报告由本地源码与文档走读和模拟测试生成，自包含、可离线打开；不包含凭证、密钥或个人数据。</p>
+    <p>源码引用格式为「仓库相对路径:行号」。性能数字来自仓库内实验文档时，请按对应日期、硬件与负载条件解读。</p>
+  </footer>
+</div>
+</body></html>

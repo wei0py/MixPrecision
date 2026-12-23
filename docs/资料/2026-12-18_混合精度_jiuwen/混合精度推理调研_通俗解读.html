@@ -1,0 +1,2326 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Harness × 推理引擎：单实例混合精度推理 · 通俗解读版</title>
+<style>
+  :root {
+    color-scheme: light;
+    --paper: #f3eee4;
+    --sand: #faf7f1;
+    --ink: #1c1915;
+    --ink-soft: #4a433a;
+    --line: #cfc6b6;
+    --line-soft: #e3dbcc;
+    --cinnabar: #b8431f;
+    --cinnabar-soft: #f8e8e0;
+    --pine: #1d3c36;
+    --pine-2: #2f5c52;
+    --pine-soft: #e0ece8;
+    --gold: #7a6420;
+    --gold-soft: #f1ead2;
+    --shadow: 0 18px 40px rgba(28, 25, 21, 0.08);
+    --serif: "Noto Serif SC", "Songti SC", "STSong", "SimSun", Georgia, serif;
+    --sans: "Noto Sans SC", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, sans-serif;
+    --mono: "IBM Plex Mono", "SF Mono", ui-monospace, Menlo, Consolas, monospace;
+    --radius: 10px;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    color: var(--ink);
+    background:
+      radial-gradient(1200px 500px at 100% -10%, rgba(184, 67, 31, 0.08), transparent 55%),
+      linear-gradient(180deg, #f7f3eb 0%, var(--paper) 220px);
+    font-family: var(--sans);
+    font-size: 16.5px;
+    line-height: 1.78;
+    -webkit-font-smoothing: antialiased;
+  }
+  a { color: var(--cinnabar); text-underline-offset: 3px; }
+  a:hover { text-decoration-thickness: 2px; }
+  :focus-visible { outline: 2px solid var(--cinnabar); outline-offset: .2rem; border-radius: 3px; }
+  strong { color: var(--ink); }
+  .wrap {
+    width: min(1180px, calc(100% - 32px));
+    margin: 0 auto;
+    display: grid;
+    grid-template-columns: 210px minmax(0, 1fr);
+    gap: 48px;
+    padding: 36px 0 80px;
+  }
+
+  /* ---------- Header ---------- */
+  header.mast {
+    grid-column: 1 / -1;
+    padding: 12px 0 8px;
+    border-bottom: 1px solid var(--ink);
+  }
+  .kicker {
+    font-family: var(--serif);
+    font-style: italic;
+    letter-spacing: 0.06em;
+    color: var(--cinnabar);
+    margin: 0 0 10px;
+    font-size: 14px;
+  }
+  header.mast h1 {
+    font-family: var(--serif);
+    font-weight: 700;
+    font-size: clamp(32px, 4.4vw, 52px);
+    line-height: 1.18;
+    letter-spacing: -0.03em;
+    margin: 0 0 16px;
+    overflow-wrap: anywhere;
+  }
+  .lede {
+    max-width: 78ch;
+    font-size: 18px;
+    color: var(--ink-soft);
+    margin: 0 0 18px;
+  }
+  .meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px 18px;
+    font-size: 13px;
+    color: var(--ink-soft);
+    padding-bottom: 18px;
+  }
+  .meta span { border-bottom: 1px solid var(--line); }
+  .readme {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 12px;
+    margin: 14px 0 0;
+    padding: 0;
+    list-style: none;
+  }
+  .readme li {
+    background: var(--sand);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 12px 14px;
+    font-size: 14px;
+    color: var(--ink-soft);
+    line-height: 1.6;
+  }
+  .readme b { display: block; color: var(--ink); font-family: var(--serif); font-size: 15px; margin-bottom: 2px; }
+
+  /* ---------- TOC ---------- */
+  nav.toc {
+    position: sticky;
+    top: 24px;
+    align-self: start;
+    grid-column: 1;
+    grid-row: 3;
+    padding-top: 8px;
+    max-height: calc(100vh - 48px);
+    overflow: auto;
+  }
+  nav.toc .toc-title {
+    display: block;
+    margin: 0 0 12px;
+    font-family: var(--serif);
+    font-size: 13px;
+    letter-spacing: 0.14em;
+    color: var(--cinnabar);
+    font-weight: 600;
+  }
+  nav.toc ol { list-style: none; padding: 0; margin: 0; counter-reset: toc; }
+  nav.toc a {
+    display: block;
+    color: var(--ink-soft);
+    text-decoration: none;
+    font-size: 13.5px;
+    line-height: 1.45;
+    padding: 6px 0 6px 12px;
+    border-left: 2px solid var(--line);
+    transition: color .15s ease, border-color .15s ease;
+  }
+  nav.toc a::before {
+    counter-increment: toc;
+    content: counter(toc, decimal-leading-zero) "  ";
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--line);
+    margin-right: 2px;
+  }
+  nav.toc a:hover, nav.toc a:focus-visible, nav.toc a.active {
+    color: var(--ink);
+    border-left-color: var(--cinnabar);
+  }
+  nav.toc a.active::before { color: var(--cinnabar); }
+
+  main { min-width: 0; grid-column: 2; grid-row: 3; }
+  section { padding: 42px 0 8px; scroll-margin-top: 16px; overflow-wrap: anywhere; }
+
+  /* ---------- Typography ---------- */
+  h2, h3, h4 { font-family: var(--serif); line-height: 1.3; }
+  h2 {
+    font-size: 30px;
+    margin: 0 0 14px;
+    letter-spacing: -0.02em;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--line);
+  }
+  h2 .no {
+    font-family: var(--mono);
+    font-size: 15px;
+    color: var(--cinnabar);
+    vertical-align: middle;
+    margin-right: 10px;
+    letter-spacing: 0.04em;
+  }
+  h3 { font-size: 21px; margin: 30px 0 10px; }
+  h4 { font-size: 17px; margin: 20px 0 6px; }
+  p { margin: 0 0 14px; }
+  main > section > ul, main > section > ol { padding-left: 1.35em; }
+  main li + li { margin-top: .5rem; }
+  main li::marker { color: var(--cinnabar); font-weight: 700; }
+  code {
+    font-family: var(--mono);
+    font-size: 0.86em;
+    background: #ece3d4;
+    padding: 0.1em 0.35em;
+    border-radius: 3px;
+    overflow-wrap: anywhere;
+  }
+  pre {
+    background: var(--ink);
+    color: #efe8dc;
+    padding: 16px 18px;
+    border-radius: var(--radius);
+    overflow-x: auto;
+    font: 13px/1.65 var(--mono);
+    margin: 14px 0 18px;
+  }
+  pre code { background: transparent; padding: 0; font-size: inherit; color: inherit; }
+  .small { font-size: 14px; color: var(--ink-soft); }
+  .formula {
+    font-family: var(--serif);
+    font-size: 18px;
+    text-align: center;
+    background: var(--sand);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 12px 16px;
+    margin: 14px 0;
+    overflow-x: auto;
+    line-height: 1.6;
+  }
+
+  /* ---------- Accent helpers ---------- */
+  .a { --accent: var(--cinnabar); --accent-soft: var(--cinnabar-soft); }
+  .b { --accent: var(--pine-2); --accent-soft: var(--pine-soft); }
+  .c { --accent: var(--gold); --accent-soft: var(--gold-soft); }
+
+  .badge {
+    display: inline-block;
+    font: 600 11.5px/1 var(--sans);
+    letter-spacing: .06em;
+    padding: 4px 9px;
+    border-radius: 999px;
+    background: var(--accent-soft, var(--cinnabar-soft));
+    color: var(--accent, var(--cinnabar));
+    vertical-align: middle;
+    white-space: nowrap;
+  }
+  .badge.plain { background: #ece4d6; color: var(--ink-soft); }
+  .badge.ok { background: var(--pine-soft); color: var(--pine); }
+  .badge.bad { background: var(--cinnabar-soft); color: var(--cinnabar); }
+  .badge.warn { background: var(--gold-soft); color: var(--gold); }
+
+  /* ---------- Cards ---------- */
+  .cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+    gap: 16px;
+    margin: 18px 0 12px;
+  }
+  .card {
+    background: var(--sand);
+    border: 1px solid var(--line);
+    border-top: 3px solid var(--accent, var(--cinnabar));
+    border-radius: var(--radius);
+    padding: 18px 18px 16px;
+    box-shadow: 0 6px 18px rgba(28, 25, 21, 0.04);
+  }
+  .card h3 { margin: 8px 0 8px; font-size: 19px; }
+  .card p { font-size: 14.8px; color: var(--ink-soft); margin: 0 0 8px; }
+  .card p:last-child { margin-bottom: 0; }
+  .card ul { margin: 6px 0 0; padding-left: 1.2em; font-size: 14.5px; color: var(--ink-soft); }
+
+  /* ---------- Callouts ---------- */
+  .callout {
+    background: var(--sand);
+    border: 1px solid var(--line-soft);
+    border-left: 4px solid var(--accent, var(--cinnabar));
+    border-radius: 0 10px 10px 0;
+    padding: 14px 18px;
+    margin: 16px 0;
+  }
+  .callout .label {
+    display: block;
+    font: 600 12px/1 var(--sans);
+    letter-spacing: .12em;
+    color: var(--accent, var(--cinnabar));
+    margin-bottom: 8px;
+  }
+  .callout p:last-child, .callout ul:last-child { margin-bottom: 0; }
+  .callout.analogy { background: #fbf7ef; }
+  .callout.warn { --accent: var(--gold); background: #fbf6e6; }
+
+  /* ---------- Layered pipeline diagram ---------- */
+  .stages { display: grid; margin: 18px 0 14px; }
+  .stage {
+    background: var(--sand);
+    border: 1px solid var(--line);
+    border-left: 4px solid var(--accent, var(--line));
+    border-radius: 12px;
+    padding: 13px 18px;
+  }
+  .stage .ptag {
+    font: 600 11.5px/1 var(--sans);
+    letter-spacing: .12em;
+    color: var(--accent, var(--ink-soft));
+  }
+  .stage h4 { margin: 5px 0 4px; font-size: 18px; }
+  .stage p { margin: 0; font-size: 14.8px; color: var(--ink-soft); }
+  .stage.in { --accent: var(--ink-soft); }
+  .stage.h { --accent: var(--cinnabar); background: #fbf3ee; }
+  .stage.s { --accent: var(--pine-2); background: #f1f6f4; }
+  .stage.w { --accent: var(--gold); background: #fbf6e6; }
+  .arrow { text-align: center; color: var(--line); font-size: 20px; line-height: 1; padding: 6px 0; }
+  .arrow.two-way { font-size: 13px; line-height: 1.5; color: var(--ink-soft); padding: 8px 4px; }
+  .pools { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+  .pool {
+    border-radius: 12px;
+    padding: 13px 15px;
+    font-size: 13.8px;
+    line-height: 1.6;
+    border: 1px solid var(--line);
+    background: var(--sand);
+  }
+  .pool strong { display: block; font-family: var(--serif); font-size: 16.5px; margin-bottom: 3px; }
+  .pool span { color: var(--ink-soft); }
+  .pool.base { border-top: 3px solid var(--ink-soft); }
+  .pool.kvc { border-top: 3px solid var(--cinnabar); background: #fbf1ec; }
+  .pool.wac { border-top: 3px solid var(--pine-2); background: #eef5f2; }
+
+  /* ---------- Compare ---------- */
+  .compare { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+  .compare > * { margin-top: 0; }
+
+  /* ---------- Glossary cards ---------- */
+  .terms {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+    gap: 14px;
+    margin: 18px 0 12px;
+  }
+  .term {
+    background: var(--sand);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 15px 17px;
+  }
+  .term h4 {
+    margin: 0 0 6px;
+    font-size: 17px;
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .term h4 code { background: #ece3d4; font-family: var(--mono); font-size: 12.5px; padding: 2px 6px; border-radius: 4px; }
+  .term p { margin: 0; font-size: 14.5px; color: var(--ink-soft); line-height: 1.7; }
+
+  /* ---------- Tables ---------- */
+  .table-wrap {
+    overflow-x: auto;
+    margin: 16px 0 20px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--sand);
+    -webkit-overflow-scrolling: touch;
+  }
+  table { width: 100%; border-collapse: collapse; font-size: 14.5px; line-height: 1.65; }
+  thead th {
+    text-align: left;
+    font: 600 12.5px/1.4 var(--sans);
+    letter-spacing: .08em;
+    color: var(--ink-soft);
+    background: #ece4d6;
+    padding: 11px 14px;
+    border-bottom: 1px solid var(--line);
+    white-space: nowrap;
+  }
+  tbody td {
+    padding: 12px 14px;
+    vertical-align: top;
+    border-bottom: 1px solid var(--line-soft);
+  }
+  tbody tr:last-child td { border-bottom: 0; }
+  tbody tr:hover { background: #f6f0e5; }
+  td strong { font-weight: 600; }
+  table.compact { min-width: 560px; }
+  table.wide { min-width: 780px; }
+  .nowrap { white-space: nowrap; }
+
+  /* ---------- Paper block ---------- */
+  .paper {
+    background: var(--sand);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 18px 20px 14px;
+    margin: 16px 0;
+    box-shadow: 0 6px 18px rgba(28, 25, 21, 0.04);
+  }
+  .paper h3 { margin: 0 0 4px; font-size: 21px; }
+  .paper .meta-line { font-size: 12.8px; color: var(--ink-soft); margin: 0 0 12px; line-height: 1.6; }
+  .paper p, .paper li { font-size: 15px; }
+  .paper .takeaway {
+    margin-top: 12px;
+    padding-top: 10px;
+    border-top: 1px dashed var(--line);
+    font-size: 14.5px;
+    color: var(--ink-soft);
+  }
+  .paper .takeaway strong { color: var(--ink); }
+
+  /* ---------- Calculator ---------- */
+  .calc {
+    background: var(--sand);
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 20px 22px 18px;
+    margin: 22px 0;
+    box-shadow: var(--shadow);
+  }
+  .calc-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px 20px; flex-wrap: wrap; }
+  .calc-head h3 { margin: 4px 0 0; font-size: 20px; }
+  .calc-head .label {
+    font: 600 12px/1 var(--sans);
+    letter-spacing: .14em;
+    color: var(--cinnabar);
+  }
+  .calc-head .hint { font-size: 12.5px; color: var(--ink-soft); }
+  .calc-controls { display: grid; gap: 14px; margin-top: 16px; }
+  .range-row { display: flex; align-items: center; gap: 8px 14px; flex-wrap: wrap; font-size: 14.5px; }
+  .range-row > label, .range-row > .lbl { font-weight: 600; min-width: 148px; }
+  input[type="range"] {
+    flex: 1 1 220px;
+    min-width: 160px;
+    accent-color: var(--cinnabar);
+    height: 28px;
+    cursor: pointer;
+  }
+  .range-row output {
+    font-family: var(--mono);
+    font-size: 14px;
+    min-width: 96px;
+    text-align: right;
+    font-weight: 600;
+  }
+  .seg {
+    display: inline-flex;
+    flex-wrap: wrap;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    overflow: hidden;
+    background: #fff;
+  }
+  .seg button {
+    border: 0;
+    border-right: 1px solid var(--line);
+    background: transparent;
+    padding: 8px 13px;
+    font: 500 13px/1 var(--sans);
+    color: var(--ink-soft);
+    cursor: pointer;
+    transition: background .15s ease, color .15s ease;
+  }
+  .seg button:last-child { border-right: 0; }
+  .seg button:hover { color: var(--ink); background: #f7f1e7; }
+  .seg button[aria-pressed="true"] { background: var(--cinnabar); color: #fff; }
+  .stats {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: 12px;
+    margin-top: 18px;
+  }
+  .stat {
+    background: #fff;
+    border: 1px solid var(--line-soft);
+    border-radius: 10px;
+    padding: 12px 14px;
+  }
+  .stat .k { font-size: 12px; letter-spacing: .04em; color: var(--ink-soft); }
+  .stat .v { font-family: var(--serif); font-size: 26px; font-weight: 700; line-height: 1.25; margin-top: 3px; }
+  .stat .s { font-size: 12.5px; color: var(--ink-soft); margin-top: 2px; line-height: 1.5; }
+  .bars { margin-top: 18px; display: grid; gap: 8px; }
+  .bar-row { display: grid; grid-template-columns: 132px 1fr 96px; gap: 10px; align-items: center; font-size: 13.5px; color: var(--ink-soft); }
+  .bar-row .val { font-family: var(--mono); font-size: 12.5px; text-align: right; white-space: nowrap; }
+  .bar-row.active { color: var(--ink); font-weight: 600; }
+  .bar-track { height: 20px; background: #ece4d6; border-radius: 6px; overflow: hidden; }
+  .bar-fill { height: 100%; border-radius: 6px; transition: width .25s ease; }
+  .bar-fill.c1 { background: var(--ink-soft); }
+  .bar-fill.c2 { background: var(--cinnabar); }
+  .bar-fill.c3 { background: var(--pine-2); }
+  .bar-fill.c4 { background: var(--gold); }
+  .calc-note { margin: 14px 0 0; font-size: 13px; color: var(--ink-soft); line-height: 1.65; }
+
+  /* ---------- Flow steps ---------- */
+  .flow { display: grid; gap: 14px; margin: 18px 0; }
+  .flow-item {
+    display: grid;
+    grid-template-columns: 44px 1fr;
+    gap: 14px;
+    background: var(--sand);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 15px 18px;
+  }
+  .flow-item .fnum {
+    width: 34px; height: 34px;
+    border-radius: 50%;
+    background: var(--accent-soft, var(--cinnabar-soft));
+    color: var(--accent, var(--cinnabar));
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font: 700 14px/1 var(--mono);
+  }
+  .flow-item h4 { margin: 4px 0 6px; font-size: 18px; }
+  .flow-item p { font-size: 14.8px; color: var(--ink-soft); margin: 0 0 8px; }
+  .flow-item p:last-child { margin-bottom: 0; }
+  .flow-item ul { margin: 6px 0 0; padding-left: 1.25em; font-size: 14.5px; color: var(--ink-soft); }
+
+  /* ---------- FAQ ---------- */
+  details.faq {
+    background: var(--sand);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    margin: 10px 0;
+  }
+  details.faq summary {
+    cursor: pointer;
+    list-style: none;
+    padding: 14px 18px;
+    font-family: var(--serif);
+    font-weight: 700;
+    font-size: 17px;
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+    align-items: center;
+  }
+  details.faq summary::-webkit-details-marker { display: none; }
+  details.faq summary::after {
+    content: "+";
+    font: 400 22px/1 var(--sans);
+    color: var(--cinnabar);
+    flex: none;
+  }
+  details.faq[open] summary::after { content: "−"; }
+  details.faq[open] summary { border-bottom: 1px solid var(--line-soft); }
+  details.faq .body { padding: 12px 18px 16px; }
+  details.faq .body p { margin: 0 0 10px; font-size: 15px; color: var(--ink-soft); }
+  details.faq .body p:last-child { margin-bottom: 0; }
+
+  /* ---------- Key numbers ---------- */
+  .numbers {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+    gap: 12px;
+    margin: 16px 0 8px;
+  }
+  .num-card {
+    background: var(--sand);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 14px 15px;
+  }
+  .num-card .v { font-family: var(--serif); font-weight: 700; font-size: 23px; line-height: 1.25; color: var(--accent, var(--cinnabar)); }
+  .num-card .k { font-size: 13px; color: var(--ink-soft); margin-top: 3px; line-height: 1.55; }
+
+  /* ---------- Source files ---------- */
+  .sources { list-style: none; padding: 0; margin: 14px 0; display: grid; gap: 10px; }
+  .sources li {
+    margin: 0 !important;
+    background: var(--sand);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 12px 16px;
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+    font-size: 15px;
+  }
+  .sources a { font-weight: 600; text-decoration: none; border-bottom: 1px solid var(--cinnabar); }
+  .sources span { color: var(--ink-soft); font-size: 13.5px; }
+
+  footer.end {
+    grid-column: 1 / -1;
+    margin-top: 28px;
+    padding-top: 16px;
+    border-top: 1px solid var(--line);
+    font-size: 13px;
+    color: var(--ink-soft);
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  /* ---------- Responsive ---------- */
+  @media (max-width: 920px) {
+    .wrap { grid-template-columns: 1fr; gap: 18px; padding: 20px 0 60px; }
+    header.mast, .readme, footer.end { grid-column: 1; }
+    nav.toc {
+      position: static;
+      grid-column: 1;
+      grid-row: auto;
+      max-height: none;
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      background: var(--sand);
+      padding: 12px 14px;
+    }
+    nav.toc .toc-title { margin-bottom: 8px; }
+    nav.toc ol { display: flex; flex-wrap: wrap; gap: 6px; }
+    nav.toc a {
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      padding: 5px 10px;
+      font-size: 13px;
+    }
+    nav.toc a.active { border-color: var(--cinnabar); }
+    main { grid-column: 1; grid-row: auto; }
+    section { padding-top: 34px; }
+  }
+  @media (max-width: 640px) {
+    .pools { grid-template-columns: 1fr; }
+    .compare { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 560px) {
+    body { font-size: 16px; }
+    h2 { font-size: 25px; }
+    .flow-item { grid-template-columns: 1fr; gap: 8px; }
+    .range-row > label, .range-row > .lbl { min-width: 100%; }
+    .bar-row { grid-template-columns: 108px 1fr 84px; font-size: 12.5px; }
+    .calc { padding: 16px 14px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    .bar-fill, nav.toc a, .seg button { transition: none; }
+  }
+  @media print {
+    body { background: #fff; }
+    .wrap { display: block; width: 100%; padding: 0; }
+    nav.toc { display: none; }
+    .calc { box-shadow: none; break-inside: avoid; }
+    .card, .term, .flow-item, .table-wrap, details.faq, .stages, .paper { break-inside: avoid; }
+    details.faq { display: block; }
+    details.faq summary::after { display: none; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header class="mast">
+    <p class="kicker">多轮调研记录 · 通俗解读版</p>
+    <h1>Harness × 推理引擎<br>单实例混合精度推理</h1>
+    <p class="lede">原始记录是一份多轮问答汇总（约 9800 行、4 MB，其中大部分是工具日志与图片数据），围绕同一个想法反复追问：<strong>Harness 能不能根据任务情况，告诉推理引擎「这次请求用低精度还是高精度」，让同一个推理实例同时服务多种精度的权重和 KV？</strong>这里把分散在各轮里的结论、论文、数据和工程方案按主题重新整理成一篇。</p>
+    <div class="meta">
+      <span>2026-12-18</span>
+      <span>多轮工具调用 Agent</span>
+      <span>vLLM / SGLang / TensorRT-LLM / llama.cpp</span>
+      <span>性质：论文 + 源码 + 理论测算，未在目标集群实测</span>
+    </div>
+  </header>
+
+  <ul class="readme" aria-label="阅读路线">
+    <li><b>只有 3 分钟</b>看第 1 节「五分钟看懂」，再翻第 13 节常见疑问。</li>
+    <li><b>想搞懂方案</b>按顺序读第 2–5 节，再看第 12 节设计蓝图。</li>
+    <li><b>要读论文或改引擎</b>直接看第 6–11 节：论文地图、精读与 vLLM 改造评估。</li>
+  </ul>
+
+  <nav class="toc" aria-label="目录">
+    <span class="toc-title">目录</span>
+    <ol>
+      <li><a href="#tldr">五分钟看懂</a></li>
+      <li><a href="#terms">先懂这些词</a></li>
+      <li><a href="#truth">起点与修正</a></li>
+      <li><a href="#benefit">收益账本</a></li>
+      <li><a href="#routes">三条路线与六个难点</a></li>
+      <li><a href="#map">论文地图</a></li>
+      <li><a href="#kv">KV 精读：Allotrope / Downshift</a></li>
+      <li><a href="#weights">权重精读：一份权重多档精度</a></li>
+      <li><a href="#harness">Harness 协同：协议与先例</a></li>
+      <li><a href="#engines">引擎支持现状</a></li>
+      <li><a href="#vllm">改 vLLM 的工程量</a></li>
+      <li><a href="#blueprint">设计蓝图</a></li>
+      <li><a href="#faq">常见疑问</a></li>
+      <li><a href="#reference">数字速查与原文</a></li>
+    </ol>
+  </nav>
+
+  <main>
+
+    <!-- ==================== 1 ==================== -->
+    <section id="tldr">
+      <h2><span class="no">01</span>五分钟看懂：六条结论</h2>
+      <p>整份记录从「按任务难度选 KV 精度」这个原始想法出发，经过论文调研、源码核对和理论测算，结论可以压缩成六条：</p>
+
+      <div class="cards">
+        <article class="card a">
+          <span class="badge">结论 1 · 方向靠谱</span>
+          <h3>有先例，但别把「难度」当答案</h3>
+          <p>Harness 按任务情况选择推理精度，已经有一批直接先例（QuantClaw、DMR、HEAR、MetaKV 等）。但<strong>任务难度 ≠ 量化敏感度</strong>：真正要预测的是「同一任务用高精度而不是低精度，能多带来多少成功率」。</p>
+        </article>
+        <article class="card a">
+          <span class="badge">结论 2 · 先做这个（P0）</span>
+          <h3>请求级 KV 混合精度</h3>
+          <p>KV 是<strong>请求自己的状态</strong>。同一个 Batch 里每个请求自带精度，天然相互独立；降某个请求的 KV 精度，显存收益直接归它。Allotrope 和 Downshift 已经验证了同实例、同批、混合精度 KV Attention 的底层可行性。</p>
+        </article>
+        <article class="card b">
+          <span class="badge">结论 3 · 放第二、三阶段</span>
+          <h3>请求级权重混合精度（P1/P2）</h3>
+          <p>权重是<strong>整个 Batch 共享的资源</strong>。一份权重支持 W4/W8 存储已有成熟方案（NestMSQ、Any-Precision LLM）；但同批请求各自选精度很难，而且<strong>可能没有收益</strong>：只要有一个请求要 W8，整批可能都得读 8bit；拆批甚至更慢。</p>
+        </article>
+        <article class="card b">
+          <span class="badge">结论 4 · 引擎差最后一步</span>
+          <h3>静态能力已有，请求级 API 没有</h3>
+          <p>截至 2026 年 12 月，vLLM、SGLang、TensorRT-LLM 都已支持固定 W4/W8、按层混合精度、KV 4bit/8bit 量化，部分还有按 Token 位置的混合 KV 原型；但官方主线<strong>没有「同实例、同批、请求级独立选精度」的通用 API</strong>。</p>
+        </article>
+        <article class="card b">
+          <span class="badge">结论 5 · 工程量可控</span>
+          <h3>vLLM 首版原型 4–7 人周</h3>
+          <p>vLLM 的 Triton Attention 后端已经具备 INT4/INT8 KV 的写入、反量化与 Attention 算子。首版不用重写 GPU Kernel，只在 Attention 内按精度分组复用现有算子；改动集中在 <strong>KV Cache Manager、Model Runner、Attention Backend</strong>。</p>
+        </article>
+        <article class="card c">
+          <span class="badge">结论 6 · 真正的创新空间</span>
+          <h3>组合 + 任务语义才是空白</h3>
+          <p>三个点：① 任务感知的精度需求预测；② Harness 与引擎的精度协商（偏好 / 硬约束 / 执行反馈）；③ 保持连续批处理效率的异构 KV 执行。文献里每个单点都有先例，<strong>完整组合还没人做</strong>。</p>
+        </article>
+      </div>
+
+      <div class="callout warn">
+        <span class="label">证据边界</span>
+        <p>整份调研基于论文、官方源码、接口文档与理论测算，<strong>尚未在目标模型/集群上复现实验</strong>，也不能据此认定完整的联合方案具备学术首创性。文中所有 GPU 实测数字（多为 NVIDIA H100 / RTX 4090 / GB300）仅作背景参考。</p>
+      </div>
+    </section>
+
+    <!-- ==================== 2 ==================== -->
+    <section id="terms">
+      <h2><span class="no">02</span>先懂这些词，后面的论文和数据就好读了</h2>
+      <p>这份记录的讨论横跨「Agent 任务层」「推理服务层」「GPU 执行层」，先把最容易混淆的几个概念分清。</p>
+
+      <div class="terms">
+        <div class="term">
+          <h4>Harness <code>领班</code></h4>
+          <p>包在模型外面的任务执行框架。它知道任务类型、Agent 角色（规划 / 执行 / 验证）、处在哪个阶段、结果能不能自动核验、出错代价多大。<strong>它掌握的是「任务语义」。</strong></p>
+        </div>
+        <div class="term">
+          <h4>推理引擎 <code>工厂</code></h4>
+          <p>真正跑模型的服务端（vLLM、SGLang、TensorRT-LLM 等）。内部有调度器（Scheduler）、KV Cache 管理器、Attention 后端等。<strong>它掌握的是「系统负载和硬件能力」。</strong></p>
+        </div>
+        <div class="term">
+          <h4>KV 精度 <code>K4V4 / K8V8</code></h4>
+          <p>K = Key，V = Value，数字是位宽。K8V8 表示 K 和 V 都用 8bit 存，K4V4 是 4bit，K8V4 是混合（K 8bit、V 4bit）。位宽每减半，KV 的存储量和读取量约减半。</p>
+        </div>
+        <div class="term">
+          <h4>权重与激活精度 <code>W4A16 / W8A8</code></h4>
+          <p>W = 权重（所有请求共享），A = 激活（每个请求的中间结果），16 代表 BF16/FP16。W4A16 是权重 4bit、激活 16bit；W8A8 是权重和激活都 8bit。W4A4 又要降权重又要降激活，质量损失通常最大。</p>
+        </div>
+        <div class="term">
+          <h4>单实例多精度 vs 异精度混批 <code>两个能力</code></h4>
+          <p><strong>单实例多精度</strong>：同一个实例在不同时间能用不同精度（先 W4 再 W8）。<strong>异精度混批</strong>：同一个 Batch 里不同请求<em>同时</em>用不同精度。后者难得多，满足的论文也更少——这是整份调研反复强调的区分。</p>
+        </div>
+        <div class="term">
+          <h4>连续批处理 <code>Continuous Batching</code></h4>
+          <p>推理引擎把不同请求拼成一个 Batch 一起算，共享同一份权重，这是 GPU 利用率高的关键。也正因如此，权重精度很难按请求拆开——一个 Batch 只能以一种权重精度做同一次 GEMM。</p>
+        </div>
+        <div class="term">
+          <h4>前缀缓存 <code>Prefix Cache</code></h4>
+          <p>多轮对话里，前面相同的 token 可以直接复用上次算好的 KV，不用重算。一旦精度或权重版本变了，旧缓存可能就用不了了——省下来的算力可能被「重新 Prefill」吃掉。</p>
+        </div>
+        <div class="term">
+          <h4>嵌套量化 <code>一份权重多档精度</code></h4>
+          <p>把高精度权重编码拆成「粗 + 细」两部分（如高 4 位 + 低 4 位）：要 W4 就只读粗的部分，要 W8 就两部分都读。物理上只存一份权重，却能按请求读出不同精度。</p>
+        </div>
+        <div class="term">
+          <h4>量化敏感度 <code>不是难度</code></h4>
+          <p>同一任务在低精度下会不会失败、失败得多不多。它和「任务难不难」只有部分相关：长日志里找一个错误码，逻辑简单但极其依赖精确 token，量化敏感度反而很高。</p>
+        </div>
+        <div class="term">
+          <h4>有效推理效率 <code>最终指标</code></h4>
+          <p>在时延要求内<strong>正确完成</strong>的任务数 ÷ GPU 小时（或每 GPU 小时成功任务数）。它把低精度带来的错误、重试、缓存失效和重新 Prefill 的成本全部算了进去。</p>
+        </div>
+        <div class="term">
+          <h4>请求级 vs 会话级 <code>控制粒度</code></h4>
+          <p>会话级：整个 Agent 会话用一套默认精度，保证跨轮一致、前缀可复用。请求级：每次模型调用可以单独给偏好和约束。推荐做法是<strong>会话级默认 + 请求级覆盖</strong>。</p>
+        </div>
+        <div class="term">
+          <h4>算力亲和适配层 <code>决策中间层</code></h4>
+          <p>后来 PPT 里提出的概念：Harness 提交任务复杂度、可核验性、是否允许降精度等信息，中间适配层结合引擎的显存压力、计算收益和分组开销，决定这次请求实际用哪种精度。</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 3 ==================== -->
+    <section id="truth">
+      <h2><span class="no">03</span>起点与修正：为什么「任务难度」不等于「该降精度」</h2>
+      <p>原始想法很直接：<em>Harness 把任务分成不同难度，低难度的用低精度 KV（比如 K4V4），高难度的用高精度 KV（比如 K8V8）。</em>调研的回答是：技术上可行、值得作为研究方向，但<strong>最关键的问题是任务难度与 KV 量化敏感度并不完全等价</strong>。</p>
+
+      <h3>精度决策应该看四个维度</h3>
+      <div class="cards">
+        <article class="card a"><span class="badge">维度一</span><h3>任务难度</h3><p>是否涉及复杂推理和多步规划。</p></article>
+        <article class="card a"><span class="badge">维度二</span><h3>量化敏感度</h3><p>是否高度依赖历史上下文中的精确信息（数字、ID、关键证据）。</p></article>
+        <article class="card b"><span class="badge">维度三</span><h3>错误代价</h3><p>错误是否会影响后续决策，或触发真实的写操作、变更操作。</p></article>
+        <article class="card b"><span class="badge">维度四</span><h3>可验证性</h3><p>能否通过程序、工具或原始数据快速校验结果。</p></article>
+      </div>
+      <p class="small">以上初始判断都需要通过真实任务回放来校准。</p>
+
+      <h3>一个具体的例子：智算中心运维 Agent</h3>
+      <div class="table-wrap">
+        <table class="compact">
+          <thead><tr><th>子任务</th><th>推理难度</th><th>KV 敏感度预判</th><th>建议精度</th></tr></thead>
+          <tbody>
+            <tr><td>告警分类</td><td>低</td><td>低</td><td>K4V4</td></tr>
+            <tr><td>用户意图识别</td><td>低</td><td>低</td><td>K4V4</td></tr>
+            <tr><td>大量重复日志归纳</td><td>中</td><td>较低</td><td>K4V4</td></tr>
+            <tr><td>多个子 Agent 并行初筛异常</td><td>中</td><td>较低</td><td>K4V4</td></tr>
+            <tr><td>从长日志中精确提取故障卡号</td><td>低</td><td>高</td><td>K8V8</td></tr>
+            <tr><td>跨多份日志关联故障原因</td><td>高</td><td>高</td><td>K8V8</td></tr>
+            <tr><td>多轮根因推理</td><td>高</td><td>高</td><td>K8V8</td></tr>
+            <tr><td>生成集群变更方案</td><td>高</td><td>高</td><td>K8V8 / BF16</td></tr>
+            <tr><td>关键操作参数生成</td><td>中</td><td>高</td><td>K8V8 / BF16</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout analogy">
+        <span class="label">反例：为什么「难度低」也不能降精度</span>
+        <p>从一份 100K token 的日志中找到某个特定设备的错误码：<strong>逻辑推理可能非常简单，但需要模型准确关注极少数关键 token。</strong>KV 量化造成的注意力偏差可能直接导致检索失败。反过来，长输入也可能只是重复文本。所以「看长度」或「看难度」都不够，还要看量化敏感度和可验证性。</p>
+      </div>
+
+      <h3>从「任务级」走向「上下文级」三个层次</h3>
+      <div class="table-wrap">
+        <table class="compact">
+          <thead><tr><th>层次</th><th>精度决策粒度</th><th>主要价值</th></tr></thead>
+          <tbody>
+            <tr><td>第一层</td><td>Task-aware，任务级</td><td>按任务量化敏感度选择 KV 精度</td></tr>
+            <tr><td>第二层</td><td>Agent-aware，智能体级</td><td>根据不同 Agent 的角色分配精度与显存预算</td></tr>
+            <tr><td>第三层</td><td>Context-aware，上下文级</td><td>根据上下文的语义重要性分配不同精度</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>第二层的典型例子——一个复杂的故障诊断任务：<strong>Planner Agent</strong> 负责规划拆解 → K8V8；<strong>Log Agent × 10</strong> 并行日志归纳 → K4V4；<strong>Metric Agent × 5</strong> 指标初筛 → K4V4；<strong>Knowledge Agent</strong> 知识检索与精确引用 → K8V8；<strong>RCA Agent</strong> 根因综合推理 → K8V8；<strong>Verification Agent</strong> 结果验证 → K8V8。大量并行子 Agent 贡献显存和吞吐收益，少数关键决策 Agent 保留高精度。<sup><a href="https://arxiv.org/abs/2611.10096" target="_blank" rel="noopener">CoMixKV</a></sup> 已开始探索多 Agent 共享显存预算下的混合精度分配。</p>
+      <p>第三层的典型写法：系统提示词 K8V8、用户关键约束 K8V8、历史普通对话 K4V4、工具返回的大量日志 K4V4、关键故障证据 K8V8、近期推理上下文 K8V8。Allotrope 已在 vLLM 和 SGLang 上验证了这条技术路径。</p>
+
+      <h3>必须记住的三个修正</h3>
+      <div class="cards">
+        <article class="card c">
+          <span class="badge warn">修正 1</span>
+          <h3>预测「高精度能多换来多少成功」</h3>
+          <p>不要只预测任务难度，而要预测 <code>P(高精度成功|x) − P(低精度成功|x)</code>。一篇 2026 年 10 月的论文<sup><a href="https://arxiv.org/abs/2610.24346" target="_blank" rel="noopener">任务价值研究</a></sup>发现：把部分 Agent 决策换成 BF16，既能挽救原本失败的任务，也会破坏原本成功的任务，两者在部分实验中接近抵消。</p>
+        </article>
+        <article class="card c">
+          <span class="badge warn">修正 2</span>
+          <h3>权重精度变了，KV 内容也会变</h3>
+          <p>KV Cache 是权重参与计算得到的中间结果。即使两个请求都用 K8V8，W4 权重算出的 K8V8 和 W8 权重算出的 K8V8 也可能不同。所以严格的缓存兼容性判断要包含<strong>生成该缓存的权重版本与精度</strong><sup><a href="https://arxiv.org/abs/2609.38706" target="_blank" rel="noopener">来源追溯研究</a></sup>。</p>
+        </article>
+        <article class="card c">
+          <span class="badge warn">修正 3</span>
+          <h3>单次推理快了，整个 Agent 未必快</h3>
+          <p>2026 年 10 月 Texas A&amp;M 团队在缓存充足的四 Agent 并发实验中发现：Qwen3.5-9B 用 W4A16 相比 W8A8，固定请求回放省电约 10%–12%，但真实运行多生成了约 30% 的 Token，<strong>每个验证成功任务的能耗反而增加 49%</strong><sup><a href="https://arxiv.org/html/2610.41672v2" target="_blank" rel="noopener">论文</a></sup>。低精度导致的更多生成、错误工具调用和失败是主因。</p>
+        </article>
+      </div>
+    </section>
+
+    <!-- ==================== 4 ==================== -->
+    <section id="benefit">
+      <h2><span class="no">04</span>收益账本：能省多少显存、能快多少、有多少不确定</h2>
+
+      <h3>先算显存账：KV 占用公式</h3>
+      <div class="formula">M<sub>KV</sub> = 2 × L × H<sub>KV</sub> × D × S × (b / 8)</div>
+      <p class="small">L = 层数，H<sub>KV</sub> = KV 头数，D = 头维度，S = 上下文长度，b = 量化位宽（bit）。以 32 层、8 个 KV 头、128 维头大小为例：</p>
+
+      <div class="table-wrap">
+        <table class="compact">
+          <thead><tr><th>KV 精度</th><th>每 token 占用</th><th>32K 上下文</th><th>128K 上下文</th></tr></thead>
+          <tbody>
+            <tr><td>BF16</td><td>128 KiB</td><td>4 GiB</td><td>16 GiB</td></tr>
+            <tr><td>K8V8</td><td>64 KiB</td><td>2 GiB</td><td>8 GiB</td></tr>
+            <tr><td>K4V4</td><td>32 KiB</td><td>1 GiB</td><td>4 GiB</td></tr>
+            <tr><td>K8V4</td><td>48 KiB</td><td>1.5 GiB</td><td>6 GiB</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="small">以上未计入量化参数、内存对齐等额外开销；vLLM Triton 的每 token 每头量化会有额外的 scale 存储。</p>
+
+      <div class="calc" aria-labelledby="kvcalc-title">
+        <div class="calc-head">
+          <div>
+            <span class="label">动手算算</span>
+            <h3 id="kvcalc-title">KV 缓存到底占多少显存？</h3>
+          </div>
+          <span class="hint">示例模型：32 层 · 8 个 KV 头 · 头维度 128</span>
+        </div>
+        <div class="calc-controls">
+          <div class="range-row">
+            <label for="kvCtx">上下文长度</label>
+            <input type="range" id="kvCtx" min="1024" max="131072" step="1024" value="32768">
+            <output id="kvCtxOut" for="kvCtx">32K tokens</output>
+          </div>
+          <div class="range-row">
+            <span class="lbl" id="kvPresetLabel">KV 精度</span>
+            <div class="seg" role="group" aria-labelledby="kvPresetLabel">
+              <button type="button" data-kv="bf16" aria-pressed="false">BF16（16bit）</button>
+              <button type="button" data-kv="k8v8" aria-pressed="true">K8V8（8bit）</button>
+              <button type="button" data-kv="k4v4" aria-pressed="false">K4V4（4bit）</button>
+              <button type="button" data-kv="k8v4" aria-pressed="false">K8V4（平均 6bit）</button>
+            </div>
+          </div>
+        </div>
+        <div class="bars" id="kvRows" aria-hidden="true">
+          <div class="bar-row" data-row="bf16"><span>BF16</span><div class="bar-track"><div class="bar-fill c1" style="width:100%"></div></div><span class="val" data-val="bf16">—</span></div>
+          <div class="bar-row" data-row="k8v8"><span>K8V8</span><div class="bar-track"><div class="bar-fill c2" style="width:50%"></div></div><span class="val" data-val="k8v8">—</span></div>
+          <div class="bar-row" data-row="k4v4"><span>K4V4</span><div class="bar-track"><div class="bar-fill c3" style="width:25%"></div></div><span class="val" data-val="k4v4">—</span></div>
+          <div class="bar-row" data-row="k8v4"><span>K8V4</span><div class="bar-track"><div class="bar-fill c4" style="width:37.5%"></div></div><span class="val" data-val="k8v4">—</span></div>
+        </div>
+        <div class="stats" aria-live="polite">
+          <div class="stat"><div class="k">每 token 占用</div><div class="v" id="kvPerToken">—</div><div class="s" id="kvBits">—</div></div>
+          <div class="stat"><div class="k">当前上下文总占用</div><div class="v" id="kvTotal">—</div><div class="s">仅 KV 主体，不含 scale/对齐</div></div>
+          <div class="stat"><div class="k">相比 BF16 节省</div><div class="v" id="kvSave">—</div><div class="s">存储量与读取量约同比例</div></div>
+          <div class="stat"><div class="k">同样显存可多放</div><div class="v" id="kvRatio">—</div><div class="s">可驻留的 token 数倍率</div></div>
+        </div>
+        <p class="calc-note" id="kvNote">—</p>
+      </div>
+
+      <div class="callout warn">
+        <span class="label">最容易算错的一笔账</span>
+        <p><strong>真正影响整体收益的，是「允许降精度的任务占用了多少 KV」，而不是这类任务占请求总数的比例。</strong>记录里的一个测算例子：低精度会话占 70%，但如果它们的上下文短得多，整体 KV 占用可能只下降约 <strong>6%</strong>。所以优先寻找<strong>上下文长、量化敏感度低、结果容易验证</strong>的任务。</p>
+      </div>
+
+      <h3>再算速度账：四条路径，但别指望翻倍</h3>
+      <ul>
+        <li>减少显存占用 → 支持更大的 Batch、更多并发会话；</li>
+        <li>减少解码阶段的显存读取量 → 缓解 HBM 带宽瓶颈；</li>
+        <li>提高前缀缓存驻留能力 → 减少多轮 Agent 的重复 Prefill；</li>
+        <li>减少缓存抢占和重算 → 改善高负载下的尾延迟。</li>
+      </ul>
+      <p>但 K8V8 降到 K4V4 并不意味着速度翻倍：解包、反量化、注意力算子的执行效率都会影响实际结果。记录里用 <a href="https://arxiv.org/html/2606.20474v3" target="_blank" rel="noopener">UltraQuant</a>（2× AMD MI355X，MiniMax M2.5）的实验说明收益边界：</p>
+      <div class="table-wrap">
+        <table class="compact">
+          <thead><tr><th>测试场景</th><th>FP8 KV</th><th>优化后的 FP4 KV</th></tr></thead>
+          <tbody>
+            <tr><td>固定并发下输出吞吐（相对 BF16）</td><td>1.37×</td><td>1.38×</td></tr>
+            <tr><td>多轮编程 Agent 回放：600 秒内首 token 延迟达标的完成请求数</td><td>168</td><td><strong>209（约 +24%）</strong></td></tr>
+            <tr><td>SWE-bench Lite：100 个任务通过数</td><td>62</td><td>59</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="small">解读：固定并发下两种精度的吞吐几乎一样，但在多轮 Agent 场景里 4 位方案达标请求多了约 24%。注意这是特定 FP4 实现且部分层保留 BF16，不能直接当作 K4V4/K8V8 的性能承诺。</p>
+
+      <h3>收益的「确定性」并不一样</h3>
+      <div class="table-wrap">
+        <table class="compact">
+          <thead><tr><th>收益指标</th><th>确定性</th><th>原因</th></tr></thead>
+          <tbody>
+            <tr><td>KV 有效数据量减少</td><td><span class="badge ok">高</span></td><td>直接减少存储位宽</td></tr>
+            <tr><td>实际显存占用减少</td><td><span class="badge ok">较高</span></td><td>受元数据、分页碎片和缓存副本影响</td></tr>
+            <tr><td>KV 读取带宽需求下降</td><td><span class="badge ok">较高</span></td><td>需要原生低精度读取及融合反量化</td></tr>
+            <tr><td>最大并发能力提升</td><td><span class="badge ok">较高</span></td><td>KV 显存成为瓶颈时</td></tr>
+            <tr><td>单请求 Decode 加速</td><td><span class="badge warn">不确定</span></td><td>取决于 Attention 在总耗时中的占比</td></tr>
+            <tr><td>整体吞吐提升</td><td><span class="badge warn">取决于负载</span></td><td>取决于显存压力、计算瓶颈</td></tr>
+            <tr><td>任务准确率保持</td><td><span class="badge warn">不确定</span></td><td>取决于模型及任务敏感度</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <p>Allotrope 的实验直观展示了「负载不同、收益完全不同」：同一套 Qwen3-32B-FP8（4K 输入 / 4K 输出，关闭前缀缓存），Allotrope + KIVI-K4V2 相对 vLLM-FP8：</p>
+      <div class="table-wrap">
+        <table class="compact">
+          <thead><tr><th>并发数</th><th>vLLM FP8 吞吐</th><th>Allotrope + KIVI-K4V2</th><th>变化</th></tr></thead>
+          <tbody>
+            <tr><td>24</td><td>573</td><td>561</td><td>−2.1%</td></tr>
+            <tr><td>64</td><td>753</td><td>1,181</td><td>+56.8%</td></tr>
+            <tr><td>80</td><td>743</td><td>1,255</td><td>+68.9%</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="small">单位 tokens/s。显存压力越大，压缩 KV 的价值才越容易体现。</p>
+
+      <h3>质量风险：同一个模型，不同任务差得极远</h3>
+      <p>SGLang 官方公布的 GPT-OSS-120B 不同 KV 精度测试：</p>
+      <div class="table-wrap">
+        <table class="compact">
+          <thead><tr><th>测试任务</th><th>KV16</th><th>KV8（FP8）</th><th>KV4（FP4）</th><th>KV4 相比 KV8</th></tr></thead>
+          <tbody>
+            <tr><td>GSM8K</td><td>91.61%</td><td>91.63%</td><td>91.52%</td><td>−0.11 个百分点</td></tr>
+            <tr><td>AIME 2025</td><td>75.33%</td><td>76.67%</td><td>35.33%</td><td><strong>−41.34 个百分点</strong></td></tr>
+            <tr><td>GPQA Diamond</td><td>50.81%</td><td>54.34%</td><td>32.02%</td><td><strong>−22.32 个百分点</strong></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>同样，Allotrope 论文的 BFCL-v3 工具调用测试（Qwen3-32B-FP8，相对 BF16 KV 基线）显示：部分量化策略准确率下降 9.3–16.3 个百分点，另一些则明显更好。例如吞吐都提升到约 1.7× 的两种策略，KIVI-K4V2 准确率从 34.0% 掉到 24.8%，KVTuner 则是 32.0%。<strong>收益相近、质量损失可以差 7.2 个百分点</strong>——这正是 Harness 按任务验证精度建议的直接依据。</p>
+      <div class="callout">
+        <span class="label">一句话总结这一节</span>
+        <p>显存省下来是确定的，速度提升取决于负载和算子实现，准确率能不能守住取决于任务。所以精度决策必须<strong>同时看任务的量化敏感度和推理服务的实时负载</strong>。</p>
+      </div>
+    </section>
+
+    <!-- ==================== 5 ==================== -->
+    <section id="routes">
+      <h2><span class="no">05</span>三条工程路线，六个技术难点</h2>
+
+      <h3>三条路线：从最稳到最难</h3>
+      <div class="cards">
+        <article class="card b">
+          <span class="badge ok">方案一 · 可行性高 · 建议第一阶段</span>
+          <h3>双推理实例池，Harness 负责路由</h3>
+          <p>起两个/多个实例池，都是<strong>相同的模型权重</strong>，只是 KV 精度不同：池 A 用 K4V4，池 B 用 K8V8。Harness 侧的精度路由器按判断把请求送到对应池。</p>
+          <p>vLLM v0.35.0 的 Triton Attention 后端已经支持：池 A <code>--kv-cache-dtype int4_per_token_head</code>，池 B <code>--kv-cache-dtype int8_per_token_head</code>。工作区里 NeMo Relay 的路由配置样例（<code>routes.toml</code>）可以把原来的「两个模型」换成「同一模型的两个 KV 精度服务」。</p>
+          <p><strong>优点：</strong>不改推理引擎核心代码，快速验证算法价值。<br><strong>问题：</strong>两池可能负载不均；模型权重重复占显存；前缀缓存难以跨池复用。</p>
+        </article>
+        <article class="card a">
+          <span class="badge">方案二 · 可行性较高 · 产品化目标</span>
+          <h3>单推理引擎支持请求级 KV 精度</h3>
+          <p>一个实例同时服务 K4V4 / K8V8 请求，Harness 通过扩展请求字段传递精度策略。需要改造：Request、Scheduler、KV Cache Manager、Block Table、Attention Kernel、Continuous Batching、Prefix Cache、CUDA Graph。</p>
+          <p><strong>难点：</strong>KV 管理器与 Attention Kernel 难度高，CUDA Graph 要适配动态执行路径。初期可以先保持权重和 FFN 共享，只在 <strong>Attention 层按 KV 精度分组执行</strong>。</p>
+        </article>
+        <article class="card c">
+          <span class="badge warn">方案三 · 研究价值最高 · 工程难度最大</span>
+          <h3>同一个请求内部动态调整 KV 精度</h3>
+          <p>按上下文语义给不同片段分配不同精度：系统提示词和用户关键约束高精度，历史对话和工具日志低精度，关键故障证据和近期推理再回到高精度。</p>
+          <p>Allotrope 研究已经在 vLLM 和 SGLang 上验证了语义标签、异构 KV 内存管理和混合精度 Attention 的技术路径——说明这条路有实现基础，但离产品化还有距离。</p>
+        </article>
+      </div>
+      <div class="callout">
+        <span class="label">建议的推进顺序</span>
+        <p><strong>优先开展任务级双精度路由的原型验证（方案一），再投入单引擎混合精度改造（方案二），请求内动态调整（方案三）作为更远的研究目标。</strong>最有价值的创新点是利用 Harness 独有的任务语义、执行阶段和结果反馈，指导底层引擎做精度与资源分配。</p>
+      </div>
+
+      <h3>六个最核心的技术难点</h3>
+      <div class="flow">
+        <div class="flow-item a">
+          <span class="fnum">1</span>
+          <div>
+            <h4>如何准确预测量化敏感度</h4>
+            <p>这是整个方案里最值得研究的算法问题。做法是对同一批任务分别跑 K8V8 和 K4V4，用配对结果构造训练数据：</p>
+            <table class="compact" style="margin-top:6px">
+              <thead><tr><th>K8V8</th><th>K4V4</th><th>样本含义</th></tr></thead>
+              <tbody>
+                <tr><td>成功</td><td>成功</td><td>低精度候选</td></tr>
+                <tr><td>成功</td><td><strong>失败</strong></td><td>重点识别的「量化敏感」任务</td></tr>
+                <tr><td>失败</td><td>成功</td><td>需要重复验证推理波动</td></tr>
+                <tr><td>失败</td><td>失败</td><td>优先检查模型和任务本身（别把它当简单任务）</td></tr>
+              </tbody>
+            </table>
+            <p>然后训练一个轻量分类器预测 <code>P(K4 失败且 K8 成功 | 任务特征)</code>——这比单纯预测「任务难度」更有针对性。MetaKV 已经验证了「按输入特征预测不同 KV 压缩方案的质量、延迟和显存需求，再动态选配置」的可行性。</p>
+          </div>
+        </div>
+        <div class="flow-item c">
+          <span class="fnum">2</span>
+          <div>
+            <h4>低精度 KV 无法直接恢复高精度</h4>
+            <p><code>K8V8 → K4V4</code> 可以重新量化；<code>K4V4 → K8V8</code> 已经丢掉的低位信息回不来。想恢复高精度上下文，要么保留原始高精度副本（降低显存收益），要么重新执行 Prefill（花时间）。所以第一阶段建议：<strong>在任务或子 Agent 启动时选定精度，并在其生命周期内保持稳定</strong>。</p>
+          </div>
+        </div>
+        <div class="flow-item b">
+          <span class="fnum">3</span>
+          <div>
+            <h4>混合精度会拖累连续批处理</h4>
+            <p>一个 Batch 里同时有 K4V4 和 K8V8 请求。按精度拆 Batch 会降低算子并行效率；写一个统一的混合精度 Kernel 又要解决分支、访存对齐、反量化和算子融合。这是推理引擎侧最重要的性能挑战。</p>
+          </div>
+        </div>
+        <div class="flow-item c">
+          <span class="fnum">4</span>
+          <div>
+            <h4>Agent 多轮前缀缓存复用</h4>
+            <p>连续三次调用分别用 <code>K8V8（32K）→ K4V4（33K）→ K8V8（34K）</code>。频繁切换精度可能导致已有前缀缓存无法直接复用，大量上下文要重算——对 Agent 来说，这种损失很可能超过低精度带来的收益。</p>
+          </div>
+        </div>
+        <div class="flow-item a">
+          <span class="fnum">5</span>
+          <div>
+            <h4>分类和失败重试的开销</h4>
+            <p>算一笔账：假设 K4V4 比 K8V8 节省 <strong>10%</strong> 推理成本，任务分类和结果校验额外花 <strong>2%</strong>，那么当完整高精度重试率达到 <strong>8%</strong> 时，成本收益就归零（10% − 2% − 8% = 0）。所以应<strong>优先复用 Harness 已经掌握的任务类型、执行阶段、工具属性和历史数据</strong>，避免每次请求都额外调用一个大模型做分类。</p>
+          </div>
+        </div>
+        <div class="flow-item c">
+          <span class="fnum">6</span>
+          <div>
+            <h4>局部精度损失会在 Agent 链路中放大</h4>
+            <p>一个包含十几次模型调用的任务里，前面某次低精度推理如果提取了错误的证据，后面高精度模型仍可能基于错误信息继续推理。评估必须看完整任务的<strong>成功率、工具调用正确率、关键字段准确率和重试次数</strong>，而不只是单次生成的质量。</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== 6 ==================== -->
+    <section id="map">
+      <h2><span class="no">06</span>论文地图：27 篇论文 + 6 类实际接口</h2>
+      <p>调研覆盖了 <strong>27 篇相关论文</strong>（12 篇 ICML / NeurIPS / ICLR / MLSys / SIGCOMM 会议论文 + 13 篇 2026 年 6 月 15 日至 12 月 15 日的 arXiv 预印本 + 2 篇首发较早但高度相关的论文）和 <strong>6 类实际接口</strong>。先把全景看清楚，再读后面的精读。</p>
+
+      <h3>六种控制方式：谁来决定精度？</h3>
+      <div class="table-wrap">
+        <table class="wide">
+          <thead><tr><th>控制方式</th><th>谁决定精度</th><th>决策粒度</th><th>代表工作</th><th>相关性</th></tr></thead>
+          <tbody>
+            <tr><td>静态精度配置</td><td>模型开发者、部署人员</td><td>模型、层</td><td>QServe、KVTuner</td><td>一般</td></tr>
+            <tr><td>请求显式指定</td><td>LLM 调用方</td><td>单次推理请求</td><td>Any-Precision LLM、rMLX、DiffKV</td><td><span class="badge ok">极高</span></td></tr>
+            <tr><td>应用层自适应路由</td><td>Harness、模型路由器</td><td>任务、请求、Agent 步骤</td><td>QuantClaw、DMR</td><td><span class="badge ok">极高</span></td></tr>
+            <tr><td>推理引擎自适应</td><td>Scheduler、Cache Manager</td><td>请求、Batch、缓存块</td><td>Downshift、MorphServe</td><td>高</td></tr>
+            <tr><td>模型内部自适应</td><td>模型内部策略、算子</td><td>Layer、Head、Token</td><td>AutoEMatic、ThinKV、DP-LLM</td><td>高</td></tr>
+            <tr><td><strong>Harness 与引擎协同决策</strong></td><td>Harness 提供语义与偏好，引擎结合负载确定执行</td><td>会话、请求、执行阶段</td><td>尚无完整对应工作</td><td><span class="badge">本方案</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>核心论文速览</h3>
+      <p class="small">六篇最值得关注的工作（精读见第 7–9 节）。年份、机构按记录中核对的信息列出。</p>
+      <div class="table-wrap">
+        <table class="wide">
+          <thead><tr><th>论文</th><th>时间 / 机构</th><th>控制什么、怎么控制</th><th>一个关键数字</th></tr></thead>
+          <tbody>
+            <tr>
+              <td><strong>QuantClaw</strong><br><a href="https://arxiv.org/html/2604.22577v1" target="_blank" rel="noopener">原文</a> · <a href="https://github.com/SparkEngineAI/QuantClaw-plugin" target="_blank" rel="noopener">代码</a></td>
+              <td>2026-04-24（早于半年窗口，作为直接先例）</td>
+              <td>OpenClaw 插件；按任务类型把请求路由到同一模型的不同精度版本（4/8/16bit）。离线测量敏感度 + 在线规则/轻量分类器。</td>
+              <td>GLM-5 PinchBench v2：动态路由 85.59 分 / 52.46 s，优于全 FP8（83.50 / 62.22 s）；耗时降约 15.7%，成本节省 21.4%（含单价估算假设）</td>
+            </tr>
+            <tr>
+              <td><strong>DMR</strong><br><a href="https://arxiv.org/html/2602.02711v4" target="_blank" rel="noopener">原文</a></td>
+              <td>2026-02 首发，2026-11-10 v4</td>
+              <td>按 Agent 的<strong>每一个决策步骤</strong>选权重精度（如 W8 规划、W3 常规步骤），路由器看模型隐藏状态；KV 与激活保持 16 位。</td>
+              <td>ALFWorld / Qwen3-4B：任务成功率 86.5%（全 W8 为 88.3%），解码加速 1.40×；76% 输出 Token 用 W3</td>
+            </tr>
+            <tr>
+              <td><strong>HEAR</strong><br><a href="https://arxiv.org/html/2610.06597v1" target="_blank" rel="noopener">原文</a></td>
+              <td>2026-10-05 · 哈工大（深圳）</td>
+              <td>Harness 与推理引擎的<strong>双向协同协议</strong>：Harness 发执行意图与要求，引擎回能力状态与执行结果；区分「偏好」和「硬约束」。</td>
+              <td>DeepResearchBench：整体执行时间 5.93 h → 2.42 h，RACE 40.6 → 41.1</td>
+            </tr>
+            <tr>
+              <td><strong>AutoEMatic</strong><br><a href="https://arxiv.org/html/2611.10165v1" target="_blank" rel="noopener">原文</a></td>
+              <td>2026-11-06 · Georgia Tech + NVIDIA Research</td>
+              <td>模型内部信号（next-token 熵、层激活更新量）联合决定<strong>权重、激活、KV</strong> 精度；共享基础权重 + 掩码 + Extended-K GEMM 做异精度混批。</td>
+              <td>GB300：解码吞吐约为固定 NVFP4 的 90%–98%，同时准确率更好；批大小 512 时合并掩码吞吐约为按精度拆批的 1.6 倍</td>
+            </tr>
+            <tr>
+              <td><strong>Allotrope</strong><br><a href="https://arxiv.org/html/2612.14202v1" target="_blank" rel="noopener">原文</a></td>
+              <td>2026-12-09 · 香港大学、中山大学</td>
+              <td>统一的混合精度 KV 框架：策略抽象（Observe / Convert）+ 异构显存管理 + 混合精度 Attention；支持外部 Python / HTTP 策略。</td>
+              <td>相对原生 FP8 KV 基线，输出吞吐最佳 3.81×（vLLM）/ 2.73×（SGLang）；P90 首 token 延迟降至约 1/53.2</td>
+            </tr>
+            <tr>
+              <td><strong>Downshift</strong><br><a href="https://arxiv.org/html/2612.18060v1" target="_blank" rel="noopener">原文</a></td>
+              <td>2026-12-11 · Harvard、UCSD、UChicago、Snowflake</td>
+              <td>把 KV 精度做成运行中请求的<strong>可修改属性</strong>；按显存压力与解码时延选择请求降精度；同一 CUDA Graph 支持混合精度混批。</td>
+              <td>Qwen3-8B Agent 回放：时延 SLO 违约率 27% → 1%（相比 FP8 Offloading）</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>其他值得参考的论文</h3>
+      <div class="table-wrap">
+        <table class="wide">
+          <thead><tr><th>论文</th><th>会议 / 时间</th><th>精度控制方式</th><th>参考价值</th></tr></thead>
+          <tbody>
+            <tr><td><a href="https://proceedings.mlr.press/v235/park24e.html" target="_blank" rel="noopener">Any-Precision LLM</a></td><td>ICML 2024</td><td>调用方显式指定权重位宽</td><td>一个模型支持多精度调用（Bit-Plane + 分层码本）</td></tr>
+            <tr><td><a href="https://proceedings.mlr.press/v267/nair25a.html" target="_blank" rel="noopener">MatQuant</a></td><td>ICML 2025</td><td>INT8/INT4/INT2 嵌套权重</td><td>降低多份模型常驻成本（Google 团队、Jeff Dean 参与）</td></tr>
+            <tr><td><a href="https://proceedings.iclr.cc/paper_files/paper/2025/hash/5df4313ecd4875931fbdacc486cc1fcf-Abstract-Conference.html" target="_blank" rel="noopener">PMPD</a></td><td>ICLR 2025</td><td>按 Prefill / Decode 及生成进度切换</td><td>推理阶段级精度控制</td></tr>
+            <tr><td><a href="https://proceedings.neurips.cc/paper_files/paper/2025/hash/d56b84c063265da949fe0feb815dcce8-Abstract-Conference.html" target="_blank" rel="noopener">DP-LLM</a></td><td>NeurIPS 2025</td><td>按输入动态调整每层权重精度</td><td>外部设预算、内部自适应</td></tr>
+            <tr><td><a href="https://proceedings.iclr.cc/paper_files/paper/2026/hash/ca9eaef07eca2a50fc626cb929617b1c-Abstract-Conference.html" target="_blank" rel="noopener">AnyBCQ</a></td><td>ICLR 2026</td><td>按需激活权重位平面</td><td>请求级多精度计算基础</td></tr>
+            <tr><td><a href="https://proceedings.mlsys.org/paper_files/paper/2026/hash/8144a9d62e506af0fcdeac0e456b2710-Abstract-Conference.html" target="_blank" rel="noopener">MorphServe</a></td><td>MLSys 2026</td><td>按负载动态替换量化模型层</td><td>权重精度与 KV 容量联动</td></tr>
+            <tr><td><a href="https://proceedings.mlsys.org/paper_files/paper/2025/hash/fbe2b2f74a2ece8070d8fb073717bda6-Abstract-Conference.html" target="_blank" rel="noopener">QServe</a></td><td>MLSys 2025</td><td>固定 W4A8KV4 配置</td><td>权重与 KV 联合算子优化</td></tr>
+            <tr><td><a href="https://proceedings.mlr.press/v267/li25dd.html" target="_blank" rel="noopener">KVTuner</a></td><td>ICML 2025</td><td>离线搜索各层 K/V 精度组合</td><td>生成候选精度配置</td></tr>
+            <tr><td><a href="https://proceedings.iclr.cc/paper_files/paper/2026/hash/afb8caec018d3c8f6ef8b81fa52386fe-Abstract-Conference.html" target="_blank" rel="noopener">PM-KVQ</a></td><td>ICLR 2026</td><td>随上下文增长逐步降低精度</td><td>长推理任务动态压缩</td></tr>
+            <tr><td><a href="https://proceedings.iclr.cc/paper_files/paper/2026/hash/b2b502c3629beadda06311386d2c6f73-Abstract-Conference.html" target="_blank" rel="noopener">ThinKV</a></td><td>ICLR 2026</td><td>按思维片段重要性量化与淘汰</td><td>模型语义感知</td></tr>
+            <tr><td><a href="https://proceedings.mlsys.org/paper_files/paper/2026/hash/e4d8d1b5120be349d3fff8878650cf45-Abstract-Conference.html" target="_blank" rel="noopener">Kitty</a></td><td>MLSys 2026</td><td>动态提升敏感 Key 通道精度</td><td>低精度下保护关键通道</td></tr>
+            <tr><td><a href="https://arxiv.org/html/2605.13734v1" target="_blank" rel="noopener">KVServe</a></td><td>SIGCOMM 2026</td><td>按任务标签、带宽及质量约束选 KV 传输压缩</td><td>上层语义与资源协同</td></tr>
+            <tr><td><a href="https://arxiv.org/html/2605.17170v2" target="_blank" rel="noopener">TriAxialKV</a></td><td>NeurIPS 2026</td><td>按时间、模态、语义角色分配 INT2/INT4</td><td>剑桥 + 帝国理工；用聊天模板识别 Token 类型，再按离线校准分配精度</td></tr>
+            <tr><td><a href="https://arxiv.org/abs/2412.03131" target="_blank" rel="noopener">DiffKV</a></td><td>SOSP 2025</td><td>请求显式传 KV 位宽与压缩参数</td><td>最直接的请求级接口参考（详见第 9 节）</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="small">近半年其他预印本（2026-07 至 2026-12）：PagedWeight（UIUC，按 KV 压力与专家敏感度动态量化 MoE 权重）、LMEdge（按请求质量目标联合选模型/量化档/设备）、<a href="https://arxiv.org/abs/2609.07966" target="_blank" rel="noopener">MetaKV</a>（用户给时延与显存预算，系统逐 Prompt 预测并选压缩方案）、Quality-Constrained Routing（港科大，固定 W2/W3/W4 实例池中做质量约束路由）、<a href="https://arxiv.org/abs/2611.10096" target="_blank" rel="noopener">CoMixKV</a>（厦大 + 腾讯微信 AI，多 Agent KV 精度联合控制）、<a href="https://arxiv.org/abs/2611.39201" target="_blank" rel="noopener">NestMSQ</a>（同一 INT8 模型支持 W4/W8 多种执行模式）、Allotrope。以上按预印本看待，结论仍待验证。</p>
+
+      <h3>已经有调用方直接指定精度的真实接口</h3>
+      <div class="table-wrap">
+        <table class="wide">
+          <thead><tr><th>接口 / 项目</th><th>能指定什么</th><th>怎么用</th><th>关键限制</th></tr></thead>
+          <tbody>
+            <tr>
+              <td><strong>Any-Precision LLM</strong><br><a href="https://github.com/SNU-ARC/any-precision-llm/blob/main/any_precision/modules/AnyPrecisionForCausalLM.py#L81-L103" target="_blank" rel="noopener">源码</a></td>
+              <td>权重位宽</td>
+              <td><code>model.generate(..., precision=4)</code> / <code>precision=8</code></td>
+              <td>内部是 <code>set_precision()</code> 修改整个模型对象的状态，生成后恢复——并发请求之间存在状态冲突</td>
+            </tr>
+            <tr>
+              <td><strong>OpenRouter</strong><br><a href="https://openrouter.ai/docs/guides/routing/provider-selection#quantization-levels" target="_blank" rel="noopener">文档</a></td>
+              <td>允许的权重量化格式</td>
+              <td><code>provider.quantizations: ["int4","int8"]</code></td>
+              <td>服务端点筛选机制，底层不一定在同一实例中切换权重</td>
+            </tr>
+            <tr>
+              <td><strong>HF Transformers</strong><br><a href="https://huggingface.co/docs/transformers/main/kv_cache#quantized-cache" target="_blank" rel="noopener">文档</a></td>
+              <td>KV Cache 精度</td>
+              <td><code>cache_implementation="quantized"</code>，<code>cache_config={"backend":"hqq","nbits":4}</code></td>
+              <td>HQQ 后端支持 INT4/INT8；面向单次生成</td>
+            </tr>
+            <tr>
+              <td><strong>rMLX</strong><br><a href="https://github.com/Pushkinist/rMLX/blob/main/docs/SERVER.md#per-request-kv-config" target="_blank" rel="noopener">文档</a></td>
+              <td>请求级 KV 量化配置</td>
+              <td><code>/v1/chat/completions</code> 里传 <code>kv_quant: "mixed_k4g64_v4g64"</code></td>
+              <td>Apple Silicon，单路生成——同一时刻只能执行一个生成请求，不能证明数据中心异构混批收益</td>
+            </tr>
+            <tr>
+              <td><strong>DiffKV</strong><br><a href="https://github.com/MachineLearningSystem/25SOSP-DiffKV" target="_blank" rel="noopener">代码</a></td>
+              <td>请求级 KV 位宽与压缩比例</td>
+              <td><code>POST /generate</code> 带 <code>quant_config</code>、<code>quant_groups</code>、<code>compress_config</code></td>
+              <td>批量分配缓存时用的是<strong>第一条请求</strong>的位宽配置（见第 9 节）</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout warn">
+        <span class="label">贯穿全文的一条提醒</span>
+        <p><strong>「接口能指定」不等于「引擎能并发执行」。</strong>rMLX 支持逐请求传 <code>kv_quant</code>，但同一时刻只跑一条生成；Any-Precision LLM 能指定权重位宽，但改的是模型全局状态；DiffKV 让请求带自己的配置，但同批执行读的是第一条请求的配置。评价一项工作时，要把「请求级精度指定」和「请求级精度执行」分开看。</p>
+      </div>
+    </section>
+
+    <!-- ==================== 7 ==================== -->
+    <section id="kv">
+      <h2><span class="no">07</span>KV 精读：Allotrope 与 Downshift</h2>
+      <p>这两篇是 2026 年 12 月最新、也最贴近「单推理实例请求级 KV 混合精度」的两项系统工作。Allotrope 解决「怎么高效地执行混合精度 KV」，Downshift 解决「在显存压力下怎么动态给请求降精度」。</p>
+
+      <div class="paper">
+        <h3>Allotrope：统一的混合精度 KV Cache 框架</h3>
+        <p class="meta-line">Unifying Mixed-Precision KV Cache Policies for LLM Serving with Allotrope · 香港大学、中山大学 · 2026-12-09 arXiv 预印本 · <a href="https://arxiv.org/html/2612.14202v1" target="_blank" rel="noopener">原文</a></p>
+        <p><strong>一句话：</strong>把「哪些 KV 用高精度、哪些用低精度、什么时候转换」这件事交给上层策略，底层框架统一负责显存管理、精度转换和 Attention 计算——让各种混合精度算法复用同一套推理基础设施。</p>
+
+        <h4>为什么要做它：压缩省了显存，吞吐反而掉了</h4>
+        <p>论文用 Qwen3-8B、单张 RTX PRO 6000、32 GiB KV 空间对比 vLLM BF16 和四种现有混合精度实现：</p>
+        <div class="table-wrap">
+          <table class="compact">
+            <thead><tr><th>指标</th><th>vLLM BF16</th><th>现有四种混合精度实现</th></tr></thead>
+            <tbody>
+              <tr><td>支持的并发请求数</td><td>1×</td><td>1.4～4.2×</td></tr>
+              <tr><td>实际输出吞吐量</td><td>1×</td><td><strong>0.49～0.97×</strong></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>原因有三：不同精度的存储块大小不同，固定划分造成显存浪费；反量化、数据搬移和自定义算子带来额外开销；部分算法失去了 PagedAttention、Prefix Cache、Continuous Batching、CUDA Graph 等引擎优化。</p>
+
+        <h4>三个核心创新</h4>
+        <ul>
+          <li><strong>统一的策略抽象。</strong>把现有 KV 量化算法归纳为四个维度：<em>Token-wise</em>（不同位置不同精度）、<em>Layer-wise</em>（不同层不同精度）、<em>Head-wise</em>（不同注意力头不同精度）、<em>Intra-head</em>（同一头内 K 和 V 精度不同）。用统一的映射 <code>A(b, g) = f</code> 描述「哪个 Token Block、哪组层、用什么 KV 编码格式」。上层通过两个接口控制：<code>observe(σ)</code> 读取运行状态（Prompt/输出/对话片段标签、请求生命周期、KV 状态、Attention Score），<code>convert(B, G, f')</code> 对指定 Block 集合、层组异步转换到目标精度。实现一种新策略只需约 7～253 行 Python 代码。</li>
+          <li><strong>统一的异构显存管理。</strong>固定给 BF16/FP8/INT4 各划一块池子，即使提前知道峰值需求，也可能多消耗 23%～55% 的空间。Allotrope 用 <strong>Unified Slab Storage + Virtual Page Table</strong>：显存切成等大的 Slab，空闲 Slab 可重新分配给其他精度，虚拟页表维护逻辑 Block → 格式 + 物理地址的映射，转换精度时逻辑 Block ID 不变。优化后显存浪费降到 0.4%～1.4%，突发请求下 BF16 可用容量可动态扩展到 3.63 倍。</li>
+          <li><strong>混合精度 Attention 计算。</strong>不同精度的 KV 分别调用适合的算子（FlashAttention、FlashInfer、自定义低精度 Kernel），因为所有 Token 要一起做 Softmax 归一化，各组结果不能直接相加，于是用 Online Softmax 的 Log-Sum-Exp 合并：<code>O = Σ e<sup>ℓ_f</sup> O_f / Σ e<sup>ℓ_f</sup></code>，保证分组计算与整体计算数学等价。Prefill 是算力瓶颈，用分块反量化复用高性能算子；Decode 是带宽瓶颈，用融合 Kernel 在寄存器中反量化后直接计算，避免「INT4 KV → 反量化 → 写回 HBM → 再读 → Attention」的往返。论文在 H100 上测得两条路径的交叉点是 3 个 Query Token，单 Token 解码时融合路径快 5.2 倍。</li>
+        </ul>
+
+        <h4>实验效果</h4>
+        <p class="small">环境：4× NVIDIA H100 80GB、单张 RTX PRO 6000 96GB；Llama-3.3-70B、Qwen3-32B、Qwen3-30B-A3B、Gemma-3-27B；610 个 Codex SWE-bench Pro 多轮 Agent 会话（平均每个 15.6 轮、58.5K Token）。</p>
+        <div class="table-wrap">
+          <table class="compact">
+            <thead><tr><th>指标（相对原生推理引擎 FP8 KV 基线的最佳结果）</th><th>结果</th></tr></thead>
+            <tbody>
+              <tr><td>输出吞吐量</td><td><strong>3.81×</strong>（SGLang 上 2.73×）</td></tr>
+              <tr><td>满足 90% 延迟 SLO 的请求到达率</td><td>1.84×</td></tr>
+              <tr><td>P90 首 Token 延迟</td><td>降至约 1/53.2</td></tr>
+              <tr><td>P90 单 Token 生成延迟</td><td>降至约 1/6.05</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="small">这些是不同模型、策略和负载下的最佳结果，主要收益出现在高并发、KV 容量不足的场景。关掉 Prefix Cache 的长输出测试里，并发 80 时 vLLM FP8 吞吐 743 tokens/s、发生 29 次抢占；Allotrope + KVTuner 为 1,261 tokens/s、0 次抢占；并发 24 时二者分别是 573 和 595，提升有限。</p>
+
+        <h4>两个必须注意的限制</h4>
+        <ul>
+          <li><strong>精度转换目前是单向的。</strong>运行机制是先按初始写入格式生成 KV，再通过 <code>convert</code> 异步降低精度（BF16 → FP8 → INT4 → INT2），压缩后释放原始高精度页面，丢失的信息无法恢复。即使 Harness 指定 K4V4，也要考虑初始写入的显存开销和转换时机。</li>
+          <li><strong>低精度对工具调用影响可能很大。</strong>Qwen3-32B-FP8 的 BFCL-v3 测试中，部分量化策略相对 BF16 KV 基线准确率下降 9.3～16.3 个百分点（例如 KIVI-K4V2 从 34.0% 降到 24.8%），另一些策略（KVTuner 32.0%）则好得多。这正说明 Harness 参与精度决策的价值。</li>
+        </ul>
+
+        <h4>它提供了什么接口，还缺什么</h4>
+        <div class="table-wrap">
+          <table class="compact">
+            <thead><tr><th>接口能力</th><th>Allotrope 支持情况</th></tr></thead>
+            <tbody>
+              <tr><td>Python / HTTP 控制 KV 精度转换</td><td>支持</td></tr>
+              <tr><td>按请求及 Token 范围选择转换对象</td><td>支持</td></tr>
+              <tr><td>获取请求携带的对话片段标签（Chat-segment Tags）</td><td>支持</td></tr>
+              <tr><td>在 OpenAI Chat Completions API 中直接指定 KV 精度</td><td>论文未定义</td></tr>
+              <tr><td>请求中直接指定任务难度</td><td>论文未定义</td></tr>
+              <tr><td>K4V4 无损恢复到 K8V8</td><td>不支持</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="takeaway"><strong>和 Harness 的关系：</strong>Allotrope 已经解决了「如何高效执行混合精度 KV Cache」，但「根据任务目标、上下文语义和运行负载，为每个请求选择合适的 KV 精度」是它没重点研究的部分。建议在它的策略控制层上加一层面向 LLM 请求的接口（请求携带 <code>kv_policy</code> 任务属性，或直接指定精度），两种都是建议新增的设计。</p>
+      </div>
+
+      <div class="paper">
+        <h3>Downshift：推理过程中动态调整请求的 KV 精度</h3>
+        <p class="meta-line">Downshift: Workload-Adaptive LLM Serving with Dynamic KV Precision · Harvard、UCSD、University of Chicago、Snowflake · 2026-12-11 · 基于 vLLM 0.26 · <a href="https://arxiv.org/html/2612.18060v1" target="_blank" rel="noopener">原文</a></p>
+        <p><strong>一句话：</strong>把 KV 精度做成运行中请求的一项<strong>可修改属性</strong>——正常负载大家都用 K8V8，显存压力上来后，把一部分请求依次降到 K4V4、K4V2。</p>
+        <ul>
+          <li>每个请求拥有自己的 KV 精度属性，每个 KV Page 保存当前精度描述信息，Attention Kernel 按 Page 描述读取不同精度的数据。</li>
+          <li>使用<strong>嵌套 INT8 数据格式</strong>，降精度时原地丢弃低位，不需要额外拷贝。</li>
+          <li>根据显存压力和 Decode 时延选择要降精度的请求；不同精度的请求在<strong>同一个 CUDA Graph</strong> 中混批执行。</li>
+          <li>压力恢复时，对新写入的 KV 页面提高精度；可选延迟验证机制，重新核验低精度产生的 Token。</li>
+        </ul>
+        <div class="table-wrap">
+          <table class="compact">
+            <thead><tr><th>实验 / 场景</th><th>结果</th></tr></thead>
+            <tbody>
+              <tr><td>Qwen3-8B Agent 工作负载回放（相同主机内存预算）</td><td>时延 SLO 违约率从 FP8 Offloading 的 <strong>27% 降到 1%</strong></td></tr>
+              <tr><td>Azure Code 轨迹</td><td>时延达标率提高 27.2 个百分点，答案精确匹配率下降 1.4 个百分点</td></tr>
+              <tr><td>另一条轨迹</td><td>质量没有显著下降（记录中强调两条轨迹都保留）</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="takeaway"><strong>和 Harness 的关系：</strong>Downshift 的降精度决策只看显存压力、Decode 时延和请求占用，尚未使用任务难度、Agent 角色、请求精度偏好、最低允许精度。最自然的扩展就是<strong>保留它的底层执行机制，在精度控制器里加入 Harness 的提示信息</strong>——释放显存时优先降低 Harness 标记为低敏感度的请求，同时保护关键任务。</p>
+      </div>
+
+      <h3>两篇怎么选、怎么合</h3>
+      <div class="table-wrap">
+        <table class="compact">
+          <thead><tr><th>特性</th><th>Downshift</th><th>Allotrope</th></tr></thead>
+          <tbody>
+            <tr><td>核心目标</td><td>负载感知的 KV 动态管理</td><td>通用混合精度 KV 框架</td></tr>
+            <tr><td>请求级精度控制</td><td>强</td><td>强</td></tr>
+            <tr><td>运行时异构 KV 执行</td><td>支持</td><td>支持</td></tr>
+            <tr><td>外部策略扩展</td><td>需要改造</td><td>已有 Observe / Convert 策略接口</td></tr>
+            <tr><td>精度管理方式</td><td>嵌套编码、原地丢弃低位</td><td>多格式页面、异步转换（单向降精度）</td></tr>
+            <tr><td>最值得借鉴</td><td>Scheduler 和混合精度 Kernel</td><td>策略接口和异构显存管理</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="callout">
+        <span class="label">第一阶段的技术组合</span>
+        <p><strong>HEAR 的协同协议 + Allotrope 的策略抽象 + Downshift 的请求级 KV 混合精度执行。</strong>先保持权重精度固定，在同一个 vLLM 实例里实现 Harness 下发 K4V4 / K8V8 精度建议，支持异构请求同时运行，验证端到端收益；第二阶段再引入 Any-Precision LLM 和 AutoEMatic 的技术，探索共享权重下的多精度混批。</p>
+      </div>
+    </section>
+
+    <!-- ==================== 8 ==================== -->
+    <section id="weights">
+      <h2><span class="no">08</span>权重精读：一份权重如何同时支持 W4 和 W8</h2>
+      <p>当需求变成「同一个实例同时支持不同精度的<strong>模型权重</strong>」时，第一个问题是：要不要加载多份模型？记录给出的答案是<strong>不一定</strong>——已有「嵌套量化 / 任意精度量化」的研究。</p>
+
+      <h3>三种共存方案（以 70B 模型同时支持 W4 和 W8 为例）</h3>
+      <div class="table-wrap">
+        <table class="wide">
+          <thead><tr><th>方案</th><th>权重显存占用</th><th>切换开销</th><th>实现难度</th><th>推荐程度</th></tr></thead>
+          <tbody>
+            <tr><td><strong>多份独立权重常驻</strong>：同时放 W4 和 W8 两套量化 Linear 权重，共享 Embedding、LayerNorm、LM Head、Scheduler、KV 管理器等</td><td>105 GB（35 + 70）</td><td>极低</td><td>低</td><td>适合原型验证（DMR 的 Independent PTQ 就是这样做的）</td></tr>
+            <tr><td><strong>嵌套量化权重</strong>：一份物理权重，逻辑上支持 W4 / W8</td><td><strong>约 70 GB</strong></td><td><strong>极低</strong></td><td>高</td><td><strong>最推荐</strong></td></tr>
+            <tr><td><strong>高精度权重实时量化</strong>：用时把高精度权重现压成低精度</td><td>70 GB + 临时空间</td><td>较高</td><td>中</td><td>不推荐用于频繁切换</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="small">只计理想权重数据量，忽略量化参数、未量化层、KV Cache 和运行时开销。最大问题：多份权重常驻会挤压 KV Cache 的可用显存。</p>
+
+      <div class="compare">
+        <div class="paper">
+          <h3 style="font-size:19px">NestMSQ（2026-11）：C/R 双平面嵌套权重</h3>
+          <p class="meta-line"><a href="https://arxiv.org/html/2611.39201v1" target="_blank" rel="noopener">原文</a> · 更接近你想要的推理引擎：改造 vLLM，支持连续批处理、Prefill/Decode 与多模式 Kernel 选择</p>
+          <ul class="small" style="font-size:14.5px">
+            <li>把 8bit 权重编码拆成高 4 位 <strong>C（Coarse Code）</strong> + 低 4 位 <strong>R（Refinement Code）</strong>：<code>q = 16C + R</code>，<code>w8 = s8(16C + R)</code>，<code>w4 = s8(16C + 7.5)</code>。</li>
+            <li>W4 请求只读 C（35 GB），W8 请求读 C + R（70 GB）；HBM 带宽真正减半，而不是读完 INT8 再在寄存器里截断。</li>
+            <li>支持 4 种执行模式：W4A4（高吞吐 Prefill）、W4A16（低成本 Decode）、W8A8（高质量 Prefill）、W8A16（高质量 Decode），各配专用 Kernel；RTX 4090 上小规模 Decode 的 A16 Kernel 达到 Marlin 的 ≥94%。</li>
+            <li>真正的算法创新是 <strong>Multi-State Quantization</strong>：四种模式离线量化时各自维护校准数据流与误差补偿状态，联合选择一份共同的权重编码；在线推理仍然只有一份权重。</li>
+            <li>连续批处理里<strong>每个 Iteration 统一选一种模式</strong>（例如小 Batch Decode 用 W4A16，阈值为 32 Token，需按硬件标定）——还不能做到同批每请求独立 W4/W8。</li>
+          </ul>
+        </div>
+        <div class="paper">
+          <h3 style="font-size:19px">Any-Precision LLM（ICML 2024）：位平面 + 分层码本</h3>
+          <p class="meta-line"><a href="https://proceedings.mlr.press/v235/park24e.html" target="_blank" rel="noopener">原文</a> · 首尔大学 · 更接近你想要的调用接口：<code>generate(precision=4/6/8)</code></p>
+          <ul class="small" style="font-size:14.5px">
+            <li><strong>Incremental Upscaling</strong>：先把 FP16 权重量化成一个好的 W3 种子模型（8 个聚类），之后每加 1 bit 就把每个聚类一分为二（W4 16 个 → … → W8 256 个），原有编码作为前缀保留。</li>
+            <li>每个精度有自己独立的码本，物理上只存最高精度编码 + 各精度小码本；支持 W3/W4/W5/W6/W7/W8 等更细的档位。</li>
+            <li>GPU 执行：读高 4 个 Bit Plane → 位转置 → 查 W4 码本 → 得到 FP16 权重 → FP16 乘加。<strong>W4 是「存储 4bit」，不是用 INT4 Tensor Core 计算。</strong></li>
+            <li>收益主要来自降低显存带宽消耗，适合 Memory-bound 的 Decode；不支持低精度整数矩阵乘，也未重点研究 Continuous Batching。</li>
+            <li>开源实现的 <code>generate(precision=...)</code> 通过 <code>set_precision()</code> 改的是模型对象全局状态，生成后恢复——并发请求下需要额外做精度隔离。</li>
+          </ul>
+        </div>
+      </div>
+
+      <h3>准确率与性能：两篇论文的直接对比</h3>
+      <p>NestMSQ 论文把 Any-Precision LLM 作为 Baseline。下表为 CSR、GSM8K、MMLU、IFEval 四项指标平均分（NestMSQ Table 3）：</p>
+      <div class="table-wrap">
+        <table class="compact">
+          <thead><tr><th>模型</th><th>精度</th><th>Any-Precision LLM</th><th>NestMSQ</th></tr></thead>
+          <tbody>
+            <tr><td>Llama-3.1-8B-Instruct</td><td>W4A16</td><td>74.49</td><td><strong>75.04</strong></td></tr>
+            <tr><td>Llama-3.1-8B-Instruct</td><td>W8A16</td><td>76.59</td><td><strong>76.74</strong></td></tr>
+            <tr><td>Qwen3-8B</td><td>W4A16</td><td>78.55</td><td><strong>78.56</strong></td></tr>
+            <tr><td>Qwen3-8B</td><td>W8A16</td><td>79.42</td><td><strong>79.51</strong></td></tr>
+            <tr><td>Llama-3.1-8B-Instruct</td><td>W4A4 / W8A8</td><td>不支持</td><td>68.63 / 76.33</td></tr>
+            <tr><td>Qwen3-8B</td><td>W4A4 / W8A8</td><td>不支持</td><td>73.84 / 79.22</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>NestMSQ 在 MATH-500（Llama-3.1-8B-Instruct，RTX 4090，8 并发）上的动态切换实验更能说明问题：</p>
+      <div class="table-wrap">
+        <table class="compact">
+          <thead><tr><th>推理方式</th><th>相对 BF16 吞吐</th><th>相对 BF16 准确率变化</th></tr></thead>
+          <tbody>
+            <tr><td>BF16</td><td>1.00×</td><td>基准</td></tr>
+            <tr><td>固定 W4A4</td><td>2.38×</td><td>−18.4 个百分点</td></tr>
+            <tr><td>固定 W4A16</td><td>2.15×</td><td>−5.6 个百分点</td></tr>
+            <tr><td>固定 W8A8</td><td>1.61×</td><td>+4.0 个百分点</td></tr>
+            <tr><td><strong>动态 W8A8 → W4A16</strong></td><td><strong>2.36×</strong></td><td><strong>−1.8 个百分点</strong></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>动态切换在吞吐接近全程 W4A4 的同时，把准确率损失从 −18.4 个百分点收窄到 −1.8 个百分点（相差 16.6 个百分点）。不过这是按迭代切换、单次运行的结果，尚未验证请求级独立选档的收益。</p>
+
+      <h3>真正的难点：同一个 Batch 里不同请求要不同权重精度</h3>
+      <p>假设 Harness 同时下发四个请求：A（摘要，W4）、B（复杂推理，W8）、C（信息提取，W4）、D（代码生成，W8），都进入同一个 Continuous Batching Scheduler。传统 Linear 层算 <code>Y = XW</code>，整个 Batch 共享同一个 W；而我们需要 <code>Y_A = X_A W4</code>、<code>Y_B = X_B W8</code>……单次普通 GEMM 做不到。记录给出三种思路：</p>
+      <div class="cards">
+        <article class="card b">
+          <span class="badge ok">最容易落地</span>
+          <h3>按精度拆 Sub-Batch</h3>
+          <p>分成 [A, C] 跑 W4 GEMM、[B, D] 跑 W8 GEMM，最后合并输出。优点是可复用现成的不同精度 Kernel。</p>
+          <p><strong>缺点：</strong>Batch Size 变小、Kernel Launch 变多、基础权重 C 可能被重复读取、权重在请求间的复用率下降。DMR 附录 D 也明确说明混合精度需要拆分 Sub-Batch。</p>
+        </article>
+        <article class="card a">
+          <span class="badge">NestMSQ 的方式</span>
+          <h3>每个推理迭代统一选精度</h3>
+          <p>第 1 轮全批 W8、第 2 轮全批 W4……保持完整 Batch，但高精度请求会让同批其他请求也一起用高精度。Harness 可以提供「首选精度 + 最低允许精度」，由 Scheduler 结合约束决定这一轮用哪种。</p>
+        </article>
+        <article class="card c">
+          <span class="badge warn">最难、研究价值最高</span>
+          <h3>设计原生异精度融合 Kernel</h3>
+          <p>把高精度权重写成基础权重 + 精度残差：<code>W8 = W4 + ΔW</code>。全批先做一次共享 W4 GEMM，再只对需要 W8 的请求补算 <code>X_high · ΔW</code> 并累加。</p>
+          <p>AutoEMatic 的「共享基础权重 + 合并掩码 + Extended-K GEMM」是很好的参考，但它有特定量化格式与共享权重约束，要支持任意独立的 W4/W8 组合还需研究。</p>
+        </article>
+      </div>
+
+      <div class="callout warn">
+        <span class="label">为什么混合权重精度可能反而更慢（关键直觉）</span>
+        <p>一个 70B Dense 模型，一个 Decode Batch 有 32 个请求，其中 24 个用 W4、8 个用 W8。在「权重带宽主导、每个子批各自完整读一次权重」的简化模型下：</p>
+        <div class="table-wrap" style="margin-bottom:10px">
+          <table class="compact">
+            <thead><tr><th>执行方案</th><th>每轮理论权重读取量</th></tr></thead>
+            <tbody>
+              <tr><td>全部 W8</td><td>70 GB</td></tr>
+              <tr><td>全部 W4</td><td>35 GB</td></tr>
+              <tr><td>W4 和 W8 拆成两个 Sub-Batch</td><td><strong>105 GB（+50%）</strong></td></tr>
+              <tr><td>理想共享基础权重与残差的融合执行</td><td>约 70 GB</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p><strong>即使 75% 的请求都选了 W4，简单拆批仍可能让权重读取量增加 50%。</strong>低精度请求占比不能直接转换成权重带宽收益。</p>
+      </div>
+
+      <div class="calc" aria-labelledby="batchcalc-title">
+        <div class="calc-head">
+          <div>
+            <span class="label">动手算算</span>
+            <h3 id="batchcalc-title">Batch 越大，权重混合精度越难获益</h3>
+          </div>
+          <span class="hint">假设每条请求有 10% 概率需要 W8，90% 只需 W4，相互独立</span>
+        </div>
+        <div class="calc-controls">
+          <div class="range-row">
+            <label for="batchN">Batch Size</label>
+            <input type="range" id="batchN" min="1" max="128" step="1" value="16">
+            <output id="batchNOut" for="batchN">16</output>
+          </div>
+        </div>
+        <div class="bars" aria-hidden="true">
+          <div class="bar-row"><span>权重带宽节省</span><div class="bar-track"><div class="bar-fill c2" id="barW" style="width:18.6%"></div></div><span class="val" id="barWOut">—</span></div>
+          <div class="bar-row"><span>KV 数据量节省</span><div class="bar-track"><div class="bar-fill c3" id="barK" style="width:90%"></div></div><span class="val" id="barKOut">45%</span></div>
+        </div>
+        <div class="stats" aria-live="polite">
+          <div class="stat"><div class="k">整批请求全是 W4 的概率</div><div class="v" id="batchProb">—</div><div class="s">0.9<sup>Batch</sup></div></div>
+          <div class="stat"><div class="k">理论权重带宽节省</div><div class="v" id="batchW">—</div><div class="s">整批按最高精度执行时</div></div>
+          <div class="stat"><div class="k">理论 KV 数据量节省</div><div class="v" id="batchK">45.0%</div><div class="s">按请求独立选 KV 精度，不随 Batch 变化</div></div>
+        </div>
+        <p class="calc-note" id="batchNote">—</p>
+      </div>
+      <p class="small">记录里的原始表：Batch 1 → 90.0% / 45.0%；4 → 65.6% / 32.8%；8 → 43.0% / 21.5%；16 → 18.5% / 9.3%；32 → 3.4% / 1.7%；64 → 0.12% / 0.06%；128 → 0.00014% / 约 0%。KV 列始终是 45%（90% 的请求 KV 减半）。<strong>高并发随机合批下，权重降精度的带宽收益迅速消失</strong>，这也是权重混合精度必须配合精度感知调度算法的原因。</p>
+
+      <h3>权重混合精度 vs KV 混合精度</h3>
+      <div class="table-wrap">
+        <table class="wide">
+          <thead><tr><th>维度</th><th>混合权重精度</th><th>混合 KV 精度</th></tr></thead>
+          <tbody>
+            <tr><td>数据归属</td><td>所有请求共享</td><td>通常每个请求独立，可能共享前缀</td></tr>
+            <tr><td>动态指定粒度</td><td>请求、Batch、层</td><td>请求、Token、Block、层</td></tr>
+            <tr><td>主要修改模块</td><td>Linear、GEMM、Scheduler</td><td>Attention、KV Manager</td></tr>
+            <tr><td>不同精度并发</td><td>难度高</td><td>相对容易</td></tr>
+            <tr><td>低精度显存收益</td><td>取决于权重存储方式</td><td>通常随低精度 KV 数量增加</td></tr>
+            <tr><td>低精度带宽收益</td><td>受 Batch 内权重共享影响</td><td>与各请求的 KV 读取量直接相关</td></tr>
+            <tr><td>代表论文</td><td>NestMSQ、Any-Precision LLM、AutoEMatic</td><td>Allotrope、Downshift</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>权重混合精度仍然有价值的场景：低并发/单用户推理（Batch 小容易整体降精度）、精度感知分批调度（把同精度请求聚合）、Prefill / Decode 分阶段量化（两阶段计算和带宽特征不同）、MoE 模型（不同请求激活不同专家，可按专家控制精度）、计算密集型大 Batch、显存压力下整体降精度（如 DPS 把高精度权重残差占的显存让给 KV Cache，压力下降再从 CPU 恢复）。</p>
+
+      <h3>三条技术路线的优先级</h3>
+      <div class="table-wrap">
+        <table class="wide">
+          <thead><tr><th>技术方向</th><th>技术难度</th><th>收益确定性</th><th>Harness 的价值</th><th>优先级</th></tr></thead>
+          <tbody>
+            <tr><td><strong>请求级 KV 混合精度</strong></td><td>中高</td><td>较高</td><td>很高</td><td><span class="badge ok">P0</span></td></tr>
+            <tr><td>Batch 级权重动态精度</td><td>中高</td><td>中等</td><td>中等</td><td><span class="badge warn">P1</span></td></tr>
+            <tr><td>同 Batch 请求级权重混合精度</td><td>很高</td><td>较低</td><td>较高</td><td><span class="badge bad">P2</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="small">本质差异：<strong>KV Cache 通常属于请求自己的状态，而模型权重是所有请求共享的计算资源。</strong>所以 KV 精度天然更适合请求级独立控制。</p>
+    </section>
+
+    <!-- ==================== 9 ==================== -->
+    <section id="harness">
+      <h2><span class="no">09</span>Harness 协同：协议与先例</h2>
+      <p>这一节把五篇与「Harness 参与精度决策」最相关的工作放在一起：HEAR 给协议，QuantClaw 和 DMR 给任务级/步骤级路由先例，MetaKV 给外部控制器先例，DiffKV 给请求级 KV 精度接口先例。</p>
+
+      <div class="paper">
+        <h3>HEAR：Harness 与推理引擎之间的协同协议</h3>
+        <p class="meta-line">Can Agent Harnesses and Inference Engines Hear Each Other? The HEAR Protocol for Agentic LLM Serving · 哈工大（深圳）· 2026-10-05 · <a href="https://arxiv.org/html/2610.06597v1" target="_blank" rel="noopener">原文</a></p>
+        <p>设计 Harness 与引擎协同接口时最值得优先阅读的一篇。它提出了双向协议：</p>
+        <div class="table-wrap">
+          <table class="wide">
+            <thead><tr><th>方向</th><th>信息类型</th><th>具体内容</th></tr></thead>
+            <tbody>
+              <tr><td>Harness → Engine</td><td>执行意图</td><td>Agent 角色、任务阶段、依赖关系、上下文生命周期</td></tr>
+              <tr><td>Harness → Engine</td><td>执行要求</td><td>调度偏好、允许的执行配置、等待时间约束</td></tr>
+              <tr><td>Engine → Harness</td><td>能力与状态</td><td>显存容量、缓存驻留、队列压力、支持的配置</td></tr>
+              <tr><td>Engine → Harness</td><td>执行结果</td><td>实际执行配置、是否回退、缓存复用、时延</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>最值得借鉴的是它严格区分了两个概念：<strong>Preference（偏好）</strong>——引擎可以根据资源状态决定是否采用；<strong>Requirement（硬性要求）</strong>——引擎必须满足，否则拒绝或采用调用方明确允许的回退方式。</p>
+        <p>实验在 DeepResearchBench 上把整体执行时间从 5.93 小时降到 2.42 小时，RACE 得分从 40.6 提到 41.1。不过它选择的是 vLLM、OmniKV、H₂O、SnapKV 等执行模式组合，在正式测试前完成配置选择，<strong>尚未验证逐请求动态调整权重及 KV 位宽</strong>。</p>
+        <p class="takeaway"><strong>可借鉴：</strong>直接沿用 HEAR 的交互语义（意图 / 要求 / 能力 / 结果回执、偏好与硬约束之分），为它扩展权重精度和 KV 精度协商能力。</p>
+      </div>
+
+      <div class="paper">
+        <h3>QuantClaw：按 Agent 任务类型选择模型精度</h3>
+        <p class="meta-line">QuantClaw: Precision Where It Matters for OpenClaw · 2026-04-24 · Manyi Zhang、Haoli Bai、Xiaobo Xia 等 · <a href="https://arxiv.org/html/2604.22577v1" target="_blank" rel="noopener">原文</a> · <a href="https://github.com/SparkEngineAI/QuantClaw-plugin" target="_blank" rel="noopener">插件源码（已开源）</a></p>
+        <p>目前找到的与「按任务选精度」原始想法最接近的论文：在 OpenClaw 上实现了一个精度路由插件，三步走——① 离线测量不同任务对模型量化的敏感度；② 在线用规则和轻量分类模型识别任务类型；③ 按任务类型和敏感度把请求路由到同一基础模型的 4bit / 8bit / 16bit 版本。</p>
+        <p>作者研究了 24 种任务类型、104 个任务和多种规模模型。GLM-5、PinchBench v2 实验：</p>
+        <div class="table-wrap">
+          <table class="compact">
+            <thead><tr><th>推理策略</th><th>平均任务得分</th><th>耗时</th></tr></thead>
+            <tbody>
+              <tr><td>全部 FP8</td><td>83.50</td><td>62.22 s</td></tr>
+              <tr><td>全部 INT4</td><td>81.92</td><td>58.99 s</td></tr>
+              <tr><td><strong>QuantClaw 动态路由</strong></td><td><strong>85.59</strong></td><td><strong>52.46 s</strong></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="small">相对 FP8 耗时下降约 15.7%；论文还报告 21.4% 的成本节省（低精度 Token 单价含估算假设）。</p>
+        <p class="takeaway"><strong>局限：</strong>它采用「不同精度模型端点组成的资源池」路由，没有解决同一引擎内部的权重及 KV 联合精度控制。</p>
+      </div>
+
+      <div class="paper">
+        <h3>DMR：按 Agent 的每一个决策步骤选择权重精度</h3>
+        <p class="meta-line">Dynamic Mixed-Precision Routing for Efficient Multi-step LLM Interaction · 2026-02 首发，2026-11-10 v4 · Yuanzhe Li、Tianlong Chen、Huanrui Yang 等 · <a href="https://arxiv.org/html/2602.02711v4" target="_blank" rel="noopener">原文</a></p>
+        <p>作者发现，即使在一个复杂任务中，不同推理步骤对最终成功的影响差异巨大——在其测试环境里只有约 <strong>1% 的决策步骤</strong>具有「成功变失败」的关键影响。于是采用逐步骤精度调度：规划用 W8、查询环境状态用 W3、分析工具返回用 W3、关键决策用 W8、常规操作用 W3、最终验证用 W8。</p>
+        <p>决策由基于模型隐藏状态训练的轻量路由器完成，引擎把一次模型调用拆成 prefill / decode 两个接口：</p>
+        <pre><code>hidden_state, kv = engine.prefill(prompt, precision="W8")
+precision = router(hidden_state)
+output = engine.decode(kv, precision=precision)</code></pre>
+        <p>值得注意的是：<strong>DMR 始终保持 16 位 KV Cache 和激活精度</strong>；低精度权重生成的内容，在进入下一轮之前会用高精度权重补做 Prefill，防止误差沿历史上下文积累。</p>
+        <div class="table-wrap">
+          <table class="compact">
+            <thead><tr><th>策略（ALFWorld，Qwen3-4B）</th><th>任务成功率</th><th>相对全 W8 解码加速</th></tr></thead>
+            <tbody>
+              <tr><td>全 W8</td><td>88.3%</td><td>1.00×</td></tr>
+              <tr><td>W8 Prefill + W3 Decode</td><td>79.2%</td><td>1.37×</td></tr>
+              <tr><td><strong>DMR</strong></td><td><strong>86.5%</strong></td><td><strong>1.40×</strong></td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="small">DMR 有 76% 的输出 Token 使用 W3。解码时间由实测单 Token 耗时和任务生成长度估算，不能直接视为生产集群端到端加速。附录 D 明确说明批量性能评估假定同一解码步骤请求采用相同精度档位，混合精度需要拆子批次。</p>
+        <p class="takeaway"><strong>可借鉴：</strong>会话级 + 步骤级双粒度控制，以及它对跨轮 KV Cache 一致性的处理（高精度补 Prefill）。</p>
+      </div>
+
+      <div class="paper">
+        <h3>MetaKV：最接近 Harness 的「外部控制器」先例</h3>
+        <p class="meta-line">MetaKV: Adaptive KV Cache Compression for Constrained LLM Inference · 2026-09 · Michael Wang、Keith Li、Roozbeh Bostandoost · <a href="https://arxiv.org/abs/2609.07966" target="_blank" rel="noopener">原文</a></p>
+        <p>用户请求携带 Prompt + 最大时延 + 显存预算 → <strong>MetaKV Controller</strong> 预测各候选方案的时延、显存与任务准确率，过滤超预算方案，选出最优 KV 压缩配置 → 连同 Prompt 交给 Hugging Face Transformers 执行。</p>
+        <p>候选配置包括：不压缩（FP16）；KVQuant 2/3/4bit；H₂O 保留 20% / 40% / 60% Token；RocketKV 压缩 8× / 16× / 32×。控制器每次推理前运行，其 LightGBM 预测器平均开销 <strong>10.96 ms</strong>，只占实验平均推理时延的 0.34%。</p>
+        <p class="takeaway"><strong>意义与局限：</strong>它已经验证了「外部控制器逐请求选择 KV 压缩配置」的可行性；但没有做高并发推理服务里的异构精度调度，执行引擎是 Hugging Face Transformers，也不感知引擎实时负载。</p>
+      </div>
+
+      <div class="paper">
+        <h3>DiffKV（SOSP 2025）：已经支持在请求中显式指定 KV 精度</h3>
+        <p class="meta-line">DiffKV: Differentiated Memory Management for Large Language Models with Parallel KV Compaction · SOSP 2025 · Yanqi Zhang、Yuwei Hu、Runyuan Zhao、John C.S. Lui、Haibo Chen · 预印本原名 LeanKV，2024-12-04 首发 · <a href="https://arxiv.org/abs/2412.03131" target="_blank" rel="noopener">原文</a> · <a href="https://github.com/MachineLearningSystem/25SOSP-DiffKV" target="_blank" rel="noopener">代码</a></p>
+        <p>DiffKV 在三个维度做差异化 KV Cache 管理：K 和 V 用不同精度；不同重要性的 Token 用不同精度（例如重要 Token K8V4、普通 Token K4V2、不重要 Token 剪枝）；不同请求、不同 Attention Head 动态分配显存。</p>
+        <p>它基于 vLLM 修改的开源实现里，<code>POST /generate</code> 可以直接携带请求级精度参数：</p>
+        <pre><code>{
+  "prompt": "请分析这段代码中的问题",
+  "max_tokens": 1024,
+  "quant_config": [8, 4, 4, 2],
+  "quant_groups": [1, 1, 1, 1],
+  "compress_config": [0.0, 0.0]
+}</code></pre>
+        <p class="small"><code>quant_config</code> 依次表示：高精度 Token 的 K 位宽、高精度 Token 的 V 位宽、低精度 Token 的 K 位宽、低精度 Token 的 V 位宽；<code>quant_groups</code> 是 K/V 量化分组数；<code>compress_config</code> 是剪枝及量化比例参数。</p>
+        <p><strong>关键限制：</strong>继续核对 Scheduler 和 Model Runner 源码发现，批量分配缓存时用的是 <code>scheduled_seq_groups[0]</code>，即<strong>用第一条请求的 <code>quant_config</code> 给整个 Batch 设置高低精度位宽</strong>；Decode 路径也采用第一个请求的位宽配置。所以它能做到「请求携带独立配置」和「不同请求有不同的高低精度 Token 比例」，但没有做到「同 Batch 内每个请求任意指定独立位宽组合」。</p>
+        <p class="takeaway"><strong>可借鉴：</strong>请求级精度接口的最直接参考；同时它也是一个提醒——<strong>接口加参数容易，批量执行机制才是难点</strong>。</p>
+      </div>
+
+      <h3>哪些已经被验证，哪些还是空白</h3>
+      <div class="table-wrap">
+        <table class="wide">
+          <thead><tr><th>关键技术 / 能力</th><th>已有工作</th><th>成熟度</th></tr></thead>
+          <tbody>
+            <tr><td>请求显式传递 KV 位宽参数</td><td>DiffKV</td><td>已有代码实现（批量执行取首请求配置）</td></tr>
+            <tr><td>外部控制器逐请求选 KV 压缩配置</td><td>MetaKV</td><td>已有实验验证（单请求、HF 后端）</td></tr>
+            <tr><td>根据任务类型选模型精度</td><td>QuantClaw</td><td>已有实验与开源插件（端点池）</td></tr>
+            <tr><td>Agent 步骤级权重精度</td><td>DMR</td><td>已有实验验证（混合精度需拆子批）</td></tr>
+            <tr><td>Harness 与引擎双向协同协议</td><td>HEAR</td><td>协议层验证（未验证逐请求动态位宽）</td></tr>
+            <tr><td>同实例管理异构精度 KV</td><td>Allotrope</td><td>已有系统实现（vLLM / SGLang）</td></tr>
+            <tr><td>同 Batch 混合精度 KV Attention</td><td>Allotrope、Downshift</td><td>已有系统实现</td></tr>
+            <tr><td>按服务负载动态调整各请求 KV 精度</td><td>Downshift</td><td>已有系统实现（只看负载，不看任务）</td></tr>
+            <tr><td>共享一份权重支持 W4/W8</td><td>NestMSQ、Any-Precision LLM</td><td>已有实现（NestMSQ 每迭代统一模式）</td></tr>
+            <tr><td>同 Batch 异精度权重分组计算</td><td>AutoEMatic</td><td>部分验证（特定格式与共享权重约束）</td></tr>
+            <tr><td><strong>Harness 显式建议精度，引擎结合负载协商后执行</strong></td><td>尚未发现完整对应工作</td><td><span class="badge bad">值得研究</span></td></tr>
+            <tr><td><strong>请求级独立固定 KV4/KV8 且保持连续合批效率</strong></td><td>尚未发现完整对应工作</td><td><span class="badge bad">值得研究</span></td></tr>
+            <tr><td><strong>基于 Agent 执行结果动态反馈、升级精度</strong></td><td>尚未发现完整对应工作</td><td><span class="badge bad">值得研究</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>也可以按「六项关键能力」来记（记录里为 PPT 整理的版本）：请求级精度约束 → DiffKV（部分验证）；算力亲和适配层 → MetaKV（部分验证）；多格式 KV 存储 → Allotrope（直接验证）；同批 KV 解码 → Downshift（直接验证）；共享嵌套权重 → NestMSQ（直接验证）；同批分组计算 → AutoEMatic（部分验证）。</p>
+
+      <div class="callout">
+        <span class="label">创新空间收敛为三个问题</span>
+        <ol>
+          <li><strong>任务感知的精度需求预测</strong>：用 Harness 掌握的任务语义、Agent 角色、执行阶段、历史成功率，预测当前请求对 KV 量化的敏感度。</li>
+          <li><strong>Harness 与引擎的精度协商机制</strong>：Harness 给首选精度、最低允许精度和质量要求，引擎结合实时显存压力、Batch 组成、Prefix Cache 命中情况确定实际精度。</li>
+          <li><strong>保持连续批处理效率的异构 KV 执行机制</strong>：允许不同请求独立使用 KV4/KV8，同时保留共享权重、合批 GEMM 和 CUDA Graph 的性能优势。</li>
+        </ol>
+        <p>如果只选四篇作为设计基础：<strong>DiffKV 的请求接口、MetaKV 的外部决策、Allotrope 的异构存储、Downshift 的混合精度计算</strong>，外加 HEAR 的协议语义。</p>
+      </div>
+    </section>
+
+    <!-- ==================== 10 ==================== -->
+    <section id="engines">
+      <h2><span class="no">10</span>主流引擎支持现状：到了哪一层、为什么难、到底实不实用</h2>
+
+      <h3>混合精度推理的五个层次（按控制粒度）</h3>
+      <div class="table-wrap">
+        <table class="wide">
+          <thead><tr><th>层次</th><th>混合精度方式</th><th>典型例子</th><th>成熟度</th></tr></thead>
+          <tbody>
+            <tr><td>L1</td><td>不同类型数据用不同精度</td><td>W4A16、W8A8、KV8</td><td><span class="badge ok">成熟</span></td></tr>
+            <tr><td>L2</td><td>不同层、算子、专家用不同精度</td><td>Attention 用 FP8、MoE 用 FP4</td><td><span class="badge ok">较成熟</span></td></tr>
+            <tr><td>L3</td><td>不同 Token、Head、KV Block 用不同精度</td><td>重要 KV 留 FP8，其余压到 FP4</td><td><span class="badge warn">部分支持</span></td></tr>
+            <tr><td>L4</td><td>按推理阶段、运行负载动态调整</td><td>Prefill 用 W8、Decode 用 W4</td><td><span class="badge warn">研究及初步工程化</span></td></tr>
+            <tr><td>L5</td><td>按请求、会话、任务需求动态选择</td><td>Harness 为请求 A 指定 W4KV4、为 B 指定 W8KV8</td><td><span class="badge bad">缺乏通用支持</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="small">本方案处于 <strong>L5</strong>，需要整合 L1–L4 的技术能力。</p>
+
+      <h3>四款引擎的能力矩阵（同一推理实例、同一份模型权重）</h3>
+      <div class="table-wrap">
+        <table class="wide">
+          <thead><tr><th>技术能力</th><th>vLLM</th><th>SGLang</th><th>TensorRT-LLM</th><th>llama.cpp</th></tr></thead>
+          <tbody>
+            <tr><td>固定 W4、W8 权重量化</td><td>✅</td><td>✅</td><td>✅</td><td>✅</td></tr>
+            <tr><td>不同层使用不同权重精度</td><td>✅</td><td>✅</td><td>✅</td><td>✅</td></tr>
+            <tr><td>权重和激活使用不同精度</td><td>✅</td><td>✅</td><td>✅</td><td>✅</td></tr>
+            <tr><td>KV Cache 4bit、8bit 量化</td><td>✅</td><td>✅</td><td>✅</td><td>✅</td></tr>
+            <tr><td>不同层使用不同 KV 精度</td><td>✅</td><td>部分</td><td>部分</td><td>有限</td></tr>
+            <tr><td>不同 Token 位置使用不同 KV 精度</td><td>研究扩展</td><td>研究扩展</td><td>原型支持</td><td>有限</td></tr>
+            <tr><td>一份共享权重动态切换 W4/W8</td><td>❌</td><td>❌</td><td>❌</td><td>❌</td></tr>
+            <tr><td>请求级指定权重精度</td><td>❌</td><td>❌</td><td>❌</td><td>❌</td></tr>
+            <tr><td>请求级指定 KV 精度</td><td>❌</td><td>❌</td><td>❌</td><td>❌</td></tr>
+            <tr><td>同一 Batch 不同请求使用不同权重精度</td><td>❌</td><td>❌</td><td>❌</td><td>❌</td></tr>
+            <tr><td>Harness 与引擎进行精度协商</td><td>❌</td><td>❌</td><td>❌</td><td>❌</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="small">✅ 受模型、硬件与计算后端限制；❌ 指官方主线未发现通用原生能力，不含定制研究版本。截至 2026 年 12 月。</p>
+
+      <h3>它们各自是怎么做的</h3>
+      <ul>
+        <li><strong>vLLM（按层）：</strong>支持 <code>--kv-cache-dtype fp8 --kv-cache-dtype-skip-layers 0 1 23</code> 让敏感层跳过 KV 量化（所有请求共享同一套规则）；<code>modelopt_mixed</code> 支持不同层用不同量化算法；最新主线有 <code>--kv-cache-dtype nvfp4_swa_fp8</code>（Full Attention 用 NVFP4、Sliding Window 用 FP8，需 SM100 GPU 与 FlashInfer TRT-LLM 后端）。Triton 后端已支持 INT4/INT8 的 per-token-head KV 量化；另有 <code>vllm_xargs</code> 可把自定义参数传到 <code>SamplingParams.extra_args</code>，以及自定义量化插件 <code>@register_quantization_config</code>。但所有请求仍遵循部署配置的同一精度。</li>
+        <li><strong>TensorRT-LLM（按 Token 位置）：</strong>V2 KV Cache Manager 提供 <strong>Mixed-Precision KV Cache 原型</strong>：<code>dtype: mixed_nvfp4_fp8</code>、<code>mixed_precision_first_n: 256</code>、<code>mixed_precision_last_n: 256</code>——序列开头 256 Token 和最近 256 Token 保留 FP8，中间历史用 NVFP4，底层另有一份覆盖完整历史的 NVFP4 KV 副本。已具备双精度缓存池、异构 KV 物理存储、运行时精度转换、Prefix Cache 精度兼容处理。目前需要额外中间缓冲和转换开销，官方仍标为 Prototype；所有请求仍遵循相同精度分配规则。</li>
+        <li><strong>SGLang（按特定模型/硬件）：</strong>支持按层混合量化、MoE 专家差异化量化、FP8/FP4 KV Cache；部分昇腾 NPU 的 DSA 模型支持 MLA Latent 用 INT8、RoPE 部分保留 BF16、Indexer K Cache 独立配精度；NVIDIA GPU 上支持 NVFP4 KV 直接计算或 Prefill 阶段解量化到 FP8 工作区。KV 存储格式仍由服务配置决定。官方文档警告：未融合反量化的 Attention 路径可能产生严重性能损失。</li>
+        <li><strong>llama.cpp：</strong>支持按张量指定权重量化格式、K 和 V 独立配置数据类型；模型对象与推理上下文分离，可考虑共享同一个模型对象创建不同 KV 精度的上下文，但多上下文仍需分别管理和执行，适合快速验证。</li>
+      </ul>
+
+      <h3>为什么请求级混合精度一直没有被广泛支持？</h3>
+      <div class="flow">
+        <div class="flow-item a">
+          <span class="fnum">1</span>
+          <div>
+            <h4>混合精度可能破坏连续批处理的效率</h4>
+            <p>32 个并发请求，28 个要 W4、4 个要 W8：传统做法是 32 个一起做一次 W8 GEMM；按精度拆批是 28 个 W4 GEMM + 4 个 W8 GEMM；理想是混合精度 GEMM（共享基础权重 + 部分请求做高精度补偿）。在 70B 简化模型下，每轮权重读取量：全 W8 合批 70 GB；全 W4 合批 35 GB；W4/W8 分别做完整矩阵乘 <strong>105 GB</strong>；理想共享基础位平面约 70 GB。<strong>只要仍有部分请求需要 W8，整个 Batch 的权重读取量就未必下降。</strong>这是权重由 Batch 共享、KV 由请求私有带来的最本质区别。</p>
+          </div>
+        </div>
+        <div class="flow-item c">
+          <span class="fnum">2</span>
+          <div>
+            <h4>显存节省不一定转化为吞吐提升</h4>
+            <p>低精度引入额外开销：量化和反量化计算、位平面提取/移位/查表、不同量化格式转换、异构 KV 页地址映射、通用高性能 Attention Kernel 无法直接复用。尤其 KV4 如果先恢复成 FP16 再算 Attention，可能比直接读 FP8 更慢。</p>
+          </div>
+        </div>
+        <div class="flow-item b">
+          <span class="fnum">3</span>
+          <div>
+            <h4>现有引擎大量依赖静态执行配置</h4>
+            <p>权重布局、GEMM Kernel、KV Block、Attention 路径、CUDA Graph、Scheduler 都在初始化阶段按固定配置确定。动态混合精度需要：多精度共享的权重表示、按运行时精度分派的 Kernel、多种格式共享物理显存的 KV 块、能消费异构 KV 页的 Attention、多精度图或动态图内核、同时感知精度和执行成本的 Scheduler。这些模块相互耦合，<strong>只加一个请求参数完不成改造</strong>。</p>
+          </div>
+        </div>
+        <div class="flow-item c">
+          <span class="fnum">4</span>
+          <div>
+            <h4>低精度对质量的影响很难预测</h4>
+            <p>SGLang 的 GPT-OSS-120B 数据（见第 4 节）：同一模型同一量化格式，GSM8K 只降 0.11 个百分点，AIME 2025 却降 41.34 个百分点。<strong>这只能说明任务之间存在量化敏感度差异，还不能证明 Harness 可以准确预测每条请求的敏感度</strong>——这正是最值得 Harness 发挥作用的地方。</p>
+          </div>
+        </div>
+        <div class="flow-item a">
+          <span class="fnum">5</span>
+          <div>
+            <h4>精度变化影响 Prefix Cache 复用</h4>
+            <p>多轮 Agent 会话里，第一轮用 W4 + KV4 缓存了 50K Token，第二轮变成复杂逻辑推理要用 W8 + KV8，历史 KV 怎么办？三个选择：继续用历史 KV4（无法保证高精度推理质量）；重新 Prefill 生成 KV8（增加 TTFT 和算力）；同时保留两份 KV（降低显存收益）。而且即使历史 KV 本身是 KV8，如果它是 W4 权重算出来的，也不能简单视为 W8 权重下的 KV8。</p>
+          </div>
+        </div>
+      </div>
+
+      <h3>混合精度量化到底实不实用？</h3>
+      <div class="cards">
+        <article class="card b">
+          <span class="badge ok">案例一 · 已实际部署</span>
+          <h3>NVIDIA Nemotron 3 Ultra 550B</h3>
+          <p>静态混合精度已经用于真实模型：MoE 路由专家 NVFP4、MoE 共享专家 FP8、Mamba 投影层 FP8、Attention BF16、KV Cache FP8。</p>
+          <p>模型体积从 <strong>1,121 GB 降至 352.3 GB，压缩约 3.2 倍</strong>，NVIDIA 报告绝大多数评测保持接近 BF16 的准确率。</p>
+        </article>
+        <article class="card a">
+          <span class="badge">案例二 · 高并发下更有价值</span>
+          <h3>Allotrope 的 KV 混合精度</h3>
+          <p>24 并发时吞吐 −2.1%、80 并发时 +68.9%（相对 vLLM FP8）；但同批 80 并发抢占从 29 次降到 0 次。质量代价因策略而异：KIVI-K4V2 的 BFCL-v3 准确率 34.0% → 24.8%，KVTuner 为 32.0%。</p>
+          <p><strong>结论：</strong>精度决策要同时看任务敏感度和服务实时负载。</p>
+        </article>
+        <article class="card c">
+          <span class="badge warn">案例三 · 动态权重有潜力</span>
+          <h3>NestMSQ 的按阶段切换</h3>
+          <p>MATH-500 上动态 W8A8 → W4A16 拿到 2.36× 吞吐（接近全程 W4A4 的 2.38×），准确率只降 1.8 个百分点（全程 W4A4 降 18.4 个百分点）。</p>
+          <p>但这是按迭代切换的单次实验，未验证请求级独立选档的收益。</p>
+        </article>
+      </div>
+
+      <h3>你的方案需要补齐的十项核心能力</h3>
+      <div class="table-wrap">
+        <table class="wide">
+          <thead><tr><th>模块</th><th>新增核心能力</th><th>责任方</th><th>优先级</th></tr></thead>
+          <tbody>
+            <tr><td>任务分析器</td><td>识别任务类型、难度、量化敏感度</td><td>Harness</td><td><span class="badge ok">P0</span></td></tr>
+            <tr><td>精度策略管理</td><td>给出首选精度、允许范围、最低精度</td><td>Harness</td><td><span class="badge ok">P0</span></td></tr>
+            <tr><td>精度协商接口</td><td>请求携带精度建议，引擎返回实际执行精度</td><td>双方</td><td><span class="badge ok">P0</span></td></tr>
+            <tr><td>精度感知调度器</td><td>结合负载、Batch、SLO 选择执行精度</td><td>推理引擎</td><td><span class="badge ok">P0</span></td></tr>
+            <tr><td>异构 KV 管理器</td><td>不同精度 KV 页共存及动态分配</td><td>推理引擎</td><td><span class="badge ok">P0</span></td></tr>
+            <tr><td>混合精度 Attention</td><td>高效读取不同精度 KV，融合反量化</td><td>推理引擎</td><td><span class="badge ok">P0</span></td></tr>
+            <tr><td>精度感知 Prefix Cache</td><td>判断缓存兼容性，管理精度转换及重算</td><td>推理引擎</td><td><span class="badge ok">P0</span></td></tr>
+            <tr><td>质量反馈与重试</td><td>发现低精度导致的任务失败，升级精度</td><td>Harness</td><td><span class="badge ok">P0</span></td></tr>
+            <tr><td>多精度共享权重</td><td>一份权重支持 W4/W8，避免重复驻留</td><td>推理引擎</td><td><span class="badge warn">P1</span></td></tr>
+            <tr><td>混合精度 GEMM</td><td>同批次内不同请求执行不同权重精度</td><td>推理引擎</td><td><span class="badge bad">P2</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="callout">
+        <span class="label">系统优化目标</span>
+        <p><strong>在满足任务成功率和时延 SLO 的前提下，最大化每 GPU 小时成功完成的任务数量。</strong>这需要把低精度导致的错误、重试、缓存失效和重新 Prefill 的成本全部计算进去。</p>
+      </div>
+    </section>
+
+    <!-- ==================== 11 ==================== -->
+    <section id="vllm">
+      <h2><span class="no">11</span>如果要改 vLLM：改哪里、多少工作量、两步走</h2>
+
+      <div class="callout">
+        <span class="label">先给结论（目标：同一实例、同一 Batch 内不同请求用不同 KV 精度，如 K4V4 / K8V8）</span>
+        <ul>
+          <li><strong>功能验证：修改量中等</strong>，可以复用现成的量化和 Attention 算子。</li>
+          <li><strong>高性能生产级：修改量较大</strong>，涉及 KV Cache 内存管理、Attention Backend、CUDA Graph 等核心机制。</li>
+          <li><strong>不需要修改模型权重、Linear、GEMM、FFN、MoE 等计算算子</strong>，改造集中在 KV Cache 和 Attention 路径。</li>
+        </ul>
+      </div>
+
+      <p>核对 vLLM V1 最新主线源码后有一个有利条件：<strong>现有 Triton Attention Backend 已经同时具备 INT4 和 INT8 的 KV Cache 读写能力</strong>（支持的数据类型包括 <code>int4_per_token_head</code>、<code>int8_per_token_head</code>、<code>fp8_per_token_head</code> 等），只是目前量化模式在 Attention 实例初始化时确定，每次调用用统一模式。</p>
+
+      <h3>要改哪些模块</h3>
+      <div class="table-wrap">
+        <table class="wide">
+          <thead><tr><th>模块</th><th>主要修改内容</th><th>难度</th><th>涉及 GPU 算子</th></tr></thead>
+          <tbody>
+            <tr><td>API Server</td><td>支持请求级 KV 精度参数</td><td>低</td><td>否</td></tr>
+            <tr><td>Request</td><td>记录请求精度及允许范围</td><td>低</td><td>否</td></tr>
+            <tr><td>Scheduler</td><td>按实际精度做显存准入和调度</td><td>中</td><td>否</td></tr>
+            <tr><td><strong>KV Cache Manager</strong></td><td>管理不同精度的物理缓存池</td><td><strong>高</strong></td><td>通常不需要</td></tr>
+            <tr><td>Block Manager</td><td>支持不同大小的物理 Block</td><td>高</td><td>可能涉及</td></tr>
+            <tr><td>Prefix Cache</td><td>支持精度兼容性检查</td><td>中</td><td>否</td></tr>
+            <tr><td><strong>Model Runner</strong></td><td>传递请求精度、组织异构 Batch</td><td><strong>中高</strong></td><td>可能涉及</td></tr>
+            <tr><td><strong>Attention Backend</strong></td><td>根据请求精度分派计算</td><td><strong>高</strong></td><td>是</td></tr>
+            <tr><td>KV Cache 写入</td><td>支持 INT4/INT8 量化及写入</td><td>中</td><td>可复用</td></tr>
+            <tr><td>Attention 读取</td><td>支持不同精度 KV 的读取与计算</td><td>高</td><td>可复用或新增</td></tr>
+            <tr><td>CUDA Graph</td><td>适配动态精度组合</td><td>高</td><td>可能涉及</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="small">最核心的是三个模块：<strong>KV Cache Manager、Model Runner、Attention Backend</strong>。</p>
+
+      <h3>对应的源码入口（vLLM V1 主线）</h3>
+      <ul>
+        <li><strong>请求接口：</strong><code>entrypoints/openai/chat_completion/protocol.py</code>、<code>v1/request.py</code>、<code>v1/core/sched/output.py</code>。vLLM 已有 <code>vllm_xargs</code> 扩展参数，会传给 <code>SamplingParams.extra_args</code>，初期甚至可以不改 OpenAI API 协议层：</li>
+      </ul>
+      <pre><code>{
+  "model": "Qwen3-32B",
+  "messages": [{"role": "user", "content": "提取合同中的付款日期"}],
+  "vllm_xargs": {
+    "kv_precision": "int4",
+    "allowed_kv_precisions": ["int4", "int8"]
+  }
+}</code></pre>
+      <p class="small">以上是建议新增字段，原生 vLLM 尚不会执行对应精度控制；原型阶段可在请求初始化时 <code>extra_args.get("kv_precision", "int8")</code> 解析。</p>
+      <ul>
+        <li><strong>KV Cache Manager：</strong><code>v1/core/kv_cache_manager.py</code>、<code>kv_cache_coordinator.py</code>、<code>block_pool.py</code>、<code>kv_cache_interface.py</code>。分两阶段：<strong>第一阶段双缓存池</strong>（INT4 Block Pool 与 INT8 Block Pool 各自独立空闲队列、独立物理页大小，实现简单但两池之间可能容量浪费）；<strong>第二阶段统一异构缓存池</strong>（借鉴 Allotrope，用统一显存分配器和虚拟 Block ID 映射不同大小物理页，动态共享显存）。</li>
+        <li><strong>Scheduler：</strong><code>v1/core/sched/scheduler.py</code>。新增：确定每个请求实际执行精度；按各缓存池剩余容量判断能否调度；按实际精度做 Block 分配、释放、抢占；把精度信息传给 GPU Worker；首选精度资源不足时在 Harness 允许范围内换精度。</li>
+        <li><strong>Model Runner：</strong><code>v1/worker/gpu/model_runner.py</code>、<code>attn_utils.py</code>、<code>v1/attention/backend.py</code>。在 Attention Metadata 中扩展混合精度所需字段（<code>kv_precision_ids</code>、<code>kv4_block_table</code>、<code>kv8_block_table</code>、各自的 <code>slot_mapping</code> 等），分组执行时分别生成 <code>seq_lens</code>、<code>query_start_loc</code> 与索引映射，保证输出回到原请求顺序。</li>
+      </ul>
+
+      <div class="callout warn">
+        <span class="label">一个容易踩的坑</span>
+        <p>如果 KV4 请求仍然分配 KV8 大小的物理 Block，即使实际只存了 4bit 数据，也<strong>提高不了显存可用容量</strong>。必须按精度分配不同大小的物理页（或统一异构池），显存收益才是真的。</p>
+      </div>
+
+      <h3>算子要不要改？两种方案</h3>
+      <div class="compare">
+        <article class="card b">
+          <span class="badge ok">方案一 · 推荐首版 · 复用现有算子</span>
+          <h3>只在 Attention 内部分组</h3>
+          <p>全部请求共享 QKV Projection（原有 GEMM，BS=4）；进入 Attention 后按 KV 精度组织索引，分成 [A, C]（INT4）和 [B, D]（INT8），分别调用现有 KV 写入算子和 Attention 算子，最后恢复输出顺序，继续共享 Output Projection 和 FFN/MoE。</p>
+          <pre><code>q, k, v = qkv_projection(hidden_states)
+for group in [kv4_group, kv8_group]:
+    q_g, k_g, v_g = select_tokens(q, k, v, group)
+    group.backend.update_kv_cache(k_g, v_g, group.cache, group.slot_mapping)
+    out_g = group.backend.forward(q_g, group.cache, group.metadata)
+    restore_output(output, out_g, group)
+output = output_projection(output)</code></pre>
+          <p><strong>优点：</strong>不重写 INT4/INT8 量化算法和 Attention GPU Kernel；保留整个 Batch 的权重共享与 GEMM 效率；不需要把模型前向拆成两次。</p>
+          <p><strong>缺点：</strong>每层 Attention 分别调用两组算子，可能多出 Gather/Scatter 和 Kernel Launch 开销；请求组成变化增加 CUDA Graph 适配难度；小规模分组可能降低 GPU 利用率。可以在 Model Runner 阶段提前按精度排列请求，让同精度 Token 尽量连续。</p>
+        </article>
+        <article class="card c">
+          <span class="badge warn">方案二 · 证明收益后再做</span>
+          <h3>开发原生混合精度 Attention 算子</h3>
+          <p>一次 Kernel 调用里按请求精度读取、解包、反量化并融合执行 Attention。需要两个新算子：<strong>Mixed Precision KV Cache Write</strong>（按请求精度写到不同缓存池）和 <strong>Mixed Precision Paged Attention</strong>（按页描述符选择 KV 加载与反量化路径）。</p>
+          <p>还要解决：INT4/INT8 不同物理布局；Scale、Zero Point 及 INT4 变换；GPU 并行任务划分与负载均衡；寄存器与共享内存；CUDA Graph 兼容性。</p>
+          <p><strong>参考：</strong>Downshift 第 3.3 节已经实现同一 CUDA Graph 下的混合精度 KV Attention。</p>
+        </article>
+      </div>
+      <div class="table-wrap">
+        <table class="compact">
+          <thead><tr><th>对比项</th><th>方案一：Attention 分组</th><th>方案二：原生混合算子</th></tr></thead>
+          <tbody>
+            <tr><td>同实例、同权重、同调度 Batch</td><td>✅</td><td>✅</td></tr>
+            <tr><td>Attention 单次调用处理混合精度</td><td>❌</td><td>✅</td></tr>
+            <tr><td>复用现有 GPU Kernel</td><td>高</td><td>部分</td></tr>
+            <tr><td>GPU 算子开发工作量</td><td>小</td><td>大</td></tr>
+            <tr><td>计算性能上限</td><td>中等</td><td>较高</td></tr>
+            <tr><td>开发难度</td><td>中等</td><td>高</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>工程量参考：研发计划与已有系统的代码规模</h3>
+      <div class="table-wrap">
+        <table class="compact">
+          <thead><tr><th>阶段</th><th>开发内容</th><th>预计投入</th></tr></thead>
+          <tbody>
+            <tr><td>P0</td><td>请求参数传递、双精度配置、单格式算子验证</td><td>1–2 人周</td></tr>
+            <tr><td>P1</td><td>双缓存池、请求级 Block 分配、Attention 分组执行</td><td>3–5 人周</td></tr>
+            <tr><td>P2</td><td>Prefix Cache、连续批处理完善、性能测试</td><td>2–4 人周</td></tr>
+            <tr><td>P3</td><td>混合精度融合算子及 CUDA Graph 优化</td><td>6–12 人周</td></tr>
+            <tr><td>P4</td><td>多卡 TP、PD 分离、投机解码等生产特性</td><td>另行评估</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="small">假设开发者熟悉 vLLM 和 GPU 编程，首版基于 NVIDIA GPU、单卡、普通 Dense 模型和 Triton Backend；这些是方案级估算，尚未经实际开发验证。Allotrope 论文披露的代码规模可作参照：整个系统约 17,000 行 Python + 2,400 行 C++/CUDA；vLLM 适配层 1,685 行 Python；SGLang 适配层 1,123 行；通用 CUDA Decode Kernel 模板 897 行。Allotrope 通过插件机制接入 vLLM，无需直接改上游源码；而且完整系统复杂度明显高于只支持请求级 KV4/KV8 的原型。</p>
+
+      <div class="callout">
+        <span class="label">首版原型的范围（4–7 人周）</span>
+        <ul>
+          <li>固定模型权重精度；只支持 INT4、INT8 两档 KV；请求进入时确定精度、执行过程中不变；同一 Batch 混合调度；Attention 内部按精度分组。</li>
+          <li>暂时关闭 Prefix Cache 和 CUDA Graph，先验证正确性；用相同执行配置的原生 KV8、KV4 作为对照，再逐步恢复性能优化。</li>
+          <li>用实验回答三个问题：① 混合精度 KV 实际增加了多少可用 Token 容量？② Attention 分组引入了多少额外执行开销？③ 在真实 Agent 负载下，Harness 的精度建议能否提高单位 GPU 时间内成功完成的任务数？</li>
+        </ul>
+      </div>
+
+      <h3>顺带：如果走权重路线，vLLM 还缺什么？</h3>
+      <p>截至 2026 年 12 月，vLLM 官方主线<strong>尚未原生支持 Any-Precision LLM</strong>：能加载固定 W4/W8、能让不同层用不同量化精度，但不能用一份权重同时支持 W4～W8、不能动态切换、不能每次生成指定权重精度、也不能同 Batch 不同请求用不同权重精度。如果要做，需要补六项能力：</p>
+      <div class="table-wrap">
+        <table class="wide">
+          <thead><tr><th>模块</th><th>需要新增的功能</th><th>改造难度</th></tr></thead>
+          <tbody>
+            <tr><td>请求接口</td><td>接收 Harness 下发的权重精度偏好及允许范围</td><td>低</td></tr>
+            <tr><td>模型加载</td><td>支持 Bitplane 权重布局及多精度码本</td><td>中</td></tr>
+            <tr><td>量化算子</td><td>集成按位宽读取权重的 CUDA Kernel</td><td>高</td></tr>
+            <tr><td>Scheduler</td><td>按请求精度分组、合批和调度</td><td>高</td></tr>
+            <tr><td>Model Runner</td><td>按当前批次精度选择计算路径及 CUDA Graph</td><td>高</td></tr>
+            <tr><td>Prefix Cache</td><td>把权重精度纳入缓存兼容性判断</td><td>中</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="small">可以利用两个现成机制：自定义量化插件 <code>@register_quantization_config</code> 和请求扩展参数 <code>vllm_xargs</code>（如 <code>weight_precision: 4, allowed_weight_precisions: [4, 8], kv_precision: 4</code>——同样是建议新增协议）。建议第一阶段用「单实例、共享权重、按精度分批调度」：W4 Batch 与 W8 Batch 交替执行，共享同一份 Bitplane 权重，避免加载两份模型。核心研究问题是：<strong>如何让低精度计算的收益超过精度分批导致的 Batch 利用率损失。</strong></p>
+    </section>
+
+    <!-- ==================== 12 ==================== -->
+    <section id="blueprint">
+      <h2><span class="no">12</span>设计蓝图：Harness 与引擎怎么分工</h2>
+
+      <div class="stages" aria-label="Harness 与推理引擎协同架构示意">
+        <div class="stage h">
+          <span class="ptag">应用层 · Agent Harness</span>
+          <h4>理解任务，提出精度建议，做结果校验</h4>
+          <p>任务类型与难度 · 量化敏感度评估 · Agent 角色 · 任务阶段 · 质量要求与错误代价 · 结果可验证性 · 低精度失败后的重试决策</p>
+        </div>
+        <div class="arrow two-way">↓ 精度建议：首选档位 / 允许范围 / 最低精度 / 质量约束　　↑ 实际执行精度 · 资源状态 · 是否回退 · 缓存命中 · 时延 · 执行结果</div>
+        <div class="stage s">
+          <span class="ptag">协同层 · 统一推理精度策略控制器（算力亲和适配层）</span>
+          <h4>把「任务语义」和「引擎负载」合在一起</h4>
+          <p>会话级默认策略 → 请求级覆盖；结合当前显存压力、Batch 组成、Prefix Cache 命中、SLO 与预计净收益，确定这次请求<strong>实际</strong>的权重精度与 KV 精度</p>
+        </div>
+        <div class="arrow two-way">↓ 选定的权重精度（W4 / W8 / BF16）+ KV 精度（K4V4 / K8V8）</div>
+        <div class="stage in">
+          <span class="ptag">执行层 · 单个推理实例（vLLM / SGLang）</span>
+          <h4>同一实例、共享权重、同一 Batch 高效执行</h4>
+          <p>权重：共享多精度权重 / 嵌套权重 + 混合精度 GEMM　·　KV：统一异构显存池 + 混合精度 Attention + 精度感知 Prefix Cache + 精度感知 Scheduler</p>
+        </div>
+      </div>
+
+      <h3>职责怎么分</h3>
+      <div class="table-wrap">
+        <table class="wide">
+          <thead><tr><th>决策内容</th><th>决策者</th><th>主要依据</th></tr></thead>
+          <tbody>
+            <tr><td>权重精度偏好 W4/W8</td><td>Harness</td><td>任务类型、质量要求</td></tr>
+            <tr><td>KV 精度偏好 K4V4/K8V8</td><td>Harness</td><td>上下文重要性、任务类型</td></tr>
+            <tr><td>允许的精度范围 / 最低允许精度</td><td>Harness</td><td>业务可靠性要求、错误代价</td></tr>
+            <tr><td>激活精度 A4/A8/A16</td><td>推理引擎</td><td>Batch Size、硬件能力及质量约束</td></tr>
+            <tr><td>实际执行精度</td><td>推理引擎</td><td>请求约束、系统负载</td></tr>
+            <tr><td>混合精度请求组批</td><td>推理引擎</td><td>吞吐量、时延、权重复用</td></tr>
+            <tr><td>低精度失败后的重试</td><td>Harness</td><td>任务执行结果和验证反馈</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="small">尤其建议<strong>把权重精度和激活精度的选择权分开</strong>：Harness 更懂任务语义和质量要求，推理引擎更懂当前 GPU 的计算瓶颈和负载。</p>
+
+      <h3>会话级默认 + 请求级覆盖</h3>
+      <div class="table-wrap">
+        <table class="wide">
+          <thead><tr><th>控制粒度</th><th>建议控制内容</th><th>原因</th></tr></thead>
+          <tbody>
+            <tr><td>会话级</td><td>默认权重精度、KV 精度、允许的精度组合</td><td>保持跨轮一致性与前缀复用</td></tr>
+            <tr><td>Agent 级</td><td>Planner、Worker、Verifier 的默认策略</td><td>不同角色具有不同量化敏感度</td></tr>
+            <tr><td>请求级</td><td>当前任务精度偏好及质量约束</td><td>适应不同任务阶段</td></tr>
+            <tr><td>推理阶段级</td><td>Prefill、Decode 的权重及激活精度</td><td>两个阶段计算 / 带宽瓶颈不同</td></tr>
+            <tr><td>Token / Layer / Head 级</td><td>细粒度精度分配</td><td>交给引擎和模型内部算法执行</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>建议的请求接口：允许范围 + 偏好 + 执行反馈</h3>
+      <pre><code>{
+  "model": "Qwen3-32B",
+  "session_id": "incident-001",
+  "request_id": "step-003",
+  "precision_policy": {
+    "allowed_profiles": ["W8_K8V8", "W8_K4V4", "W4_K4V4"],
+    "preferred_profile": "W4_K4V4",
+    "on_no_match": "reject"
+  },
+  "task_context": {
+    "agent_role": "log_analyzer",
+    "task_type": "summarization",
+    "difficulty": "low",
+    "verifiable": true
+  }
+}</code></pre>
+      <p>推理引擎返回实际执行信息：</p>
+      <pre><code>{
+  "precision_result": {
+    "requested_profile": "W4_K4V4",
+    "executed_profile": "W8_K4V4",
+    "reason": "compatible_prefix_cache_hit",
+    "prefix_cache_hit_tokens": 32768
+  }
+}</code></pre>
+      <p class="small">例子：Harness 希望用 W4K4V4，但引擎发现已有大量 W8K4V4 兼容历史缓存，继续用 W8 能避免重新 Prefill，就在允许范围内选了 W8K4V4。记录更推荐<strong>使用预先校准的精度组合</strong>（profile）：每个组合绑定具体的数据类型、量化算法、激活精度、算子和缓存布局。接口语义直接借鉴 HEAR：Harness 给偏好与硬约束，引擎给实际执行结果和状态。</p>
+
+      <h3>联合决策：量化敏感度 × 引擎负载</h3>
+      <div class="table-wrap">
+        <table class="wide">
+          <thead><tr><th></th><th>引擎负载低</th><th>引擎负载高</th></tr></thead>
+          <tbody>
+            <tr><td><strong>量化敏感度低</strong></td><td>优先 KV8，必要时 KV4</td><td>优先 KV4</td></tr>
+            <tr><td><strong>量化敏感度高</strong></td><td>KV8 或 BF16</td><td>保持精度，必要时排队</td></tr>
+            <tr><td><strong>敏感度未知</strong></td><td>高精度执行并收集反馈</td><td>根据任务风险和验证能力决定</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="small">Harness 掌握任务语义、执行阶段、历史成功率和结果验证能力；推理引擎掌握显存压力、实际 Batch、前缀命中率及算子执行成本。双方信息互补。</p>
+
+      <h3>怎么证明联合决策有用：七组实验</h3>
+      <div class="table-wrap">
+        <table class="wide">
+          <thead><tr><th>实验组</th><th>权重精度</th><th>KV 精度</th><th>决策机制</th></tr></thead>
+          <tbody>
+            <tr><td>A</td><td>W8</td><td>K8V8</td><td>固定基线</td></tr>
+            <tr><td>B</td><td>W8</td><td>K4V4</td><td>固定 KV 降精度</td></tr>
+            <tr><td>C</td><td>W4</td><td>K8V8</td><td>固定权重降精度</td></tr>
+            <tr><td>D</td><td>W4</td><td>K4V4</td><td>固定联合降精度</td></tr>
+            <tr><td>E</td><td>动态</td><td>动态</td><td>仅根据任务难度</td></tr>
+            <tr><td>F</td><td>动态</td><td>动态</td><td>仅根据引擎负载</td></tr>
+            <tr><td>G</td><td>动态</td><td>动态</td><td><strong>Harness 与引擎联合决策</strong></td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="small">若先只做 KV 路线，对应的五组是：全部 K8V8；全部 K4V4；随机分配 K4/K8；Harness 按难度分配；Harness 量化敏感度 + 引擎负载联合决策。保持模型版本、激活精度、GPU 数量、任务集及到达负载一致。</p>
+      <div class="formula">有效推理效率 = 满足时延要求且正确完成的任务数 ÷ GPU 小时</div>
+      <p>如果联合决策方案能稳定优于<strong>最佳固定精度方案</strong>，以及<strong>单独依赖引擎负载的方案</strong>，就证明 Harness 的任务语义信息确实产生了额外价值。反之，如果只是和「固定方案」打平，那只是量化带来的收益，不是 Harness 的价值。</p>
+
+      <h3>三阶段推进</h3>
+      <div class="table-wrap">
+        <table class="wide">
+          <thead><tr><th>阶段</th><th>权重方案</th><th>KV 方案</th><th>验证目标</th></tr></thead>
+          <tbody>
+            <tr><td><strong>Phase 1</strong></td><td>固定 W8</td><td>请求级 K4V4 / K8V8</td><td>验证 Harness 精度决策的价值</td></tr>
+            <tr><td><strong>Phase 2</strong></td><td>嵌套 W4/W8，按精度分组执行</td><td>请求级混合精度</td><td>验证单实例多精度权重的收益</td></tr>
+            <tr><td><strong>Phase 3</strong></td><td>异构精度融合 GEMM</td><td>异构精度 Attention</td><td>最大化混合请求的吞吐量</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <p>如果只聚焦一个课题，建议收敛为：<strong>Harness 与推理引擎协同的任务感知 KV Cache 混合精度推理</strong>——哪些请求可以降精度（Harness 判断）；什么时候值得降精度（引擎根据显存压力、上下文长度、实时负载判断）；如何高效执行不同精度（引擎通过异构 KV 管理和混合精度 Attention 实现）。</p>
+    </section>
+
+    <!-- ==================== 13 ==================== -->
+    <section id="faq">
+      <h2><span class="no">13</span>常见疑问（读原始记录时最容易卡住的地方）</h2>
+
+      <details class="faq" open>
+        <summary>「任务难度」和「量化敏感度」到底差在哪？</summary>
+        <div class="body">
+          <p>难度谈的是「这题难不难想」；量化敏感度谈的是「这题怕不怕数值误差」。从 100K 日志中找一个错误码，逻辑推理可能很简单，但它要模型精确关注极少数 token，量化造成的注意力偏差可能直接导致检索失败——难度低、敏感度高。反过来，长输入也可能只是重复文本。更准确的目标是预测「高精度相对低精度能多带来多少成功概率」，而不是预测难度。</p>
+        </div>
+      </details>
+
+      <details class="faq">
+        <summary>同一个推理实例能不能同时支持 W4 和 W8 权重？</summary>
+        <div class="body">
+          <p>「存」可以，「同批每请求各选一档」很难。存：嵌套量化（NestMSQ 的 C/R 双平面，Any-Precision LLM 的位平面 + 码本）让一份物理权重读出不同精度；而多份权重常驻也可以，只是 70B 模型 W4 + W8 要 105 GB，挤压 KV 显存。执行：所有请求共享同一个权重矩阵做 GEMM，一旦同批里有请求要 W8，要么整批跟着用 W8，要么拆子批（可能让权重读取量增加 50%），要么设计融合 Kernel（W8 = W4 + ΔW 残差补算）。目前 NestMSQ 在连续批处理下是「每迭代统一选一种模式」。</p>
+        </div>
+      </details>
+
+      <details class="faq">
+        <summary>为什么不能直接在请求里加一个 kv_precision 参数就完事？</summary>
+        <div class="body">
+          <p>接口加参数确实容易（vLLM 有 <code>vllm_xargs</code>，DiffKV 也已经这么做了），难的是引擎真的按请求执行：KV Cache Manager 要按精度分配不同大小的物理页；Scheduler 要按各池容量做准入和抢占；Model Runner 要组织异构 Batch；Attention Backend 要按请求精度分派计算；Prefix Cache 要判断精度兼容；CUDA Graph 要适配动态精度组合。DiffKV 的例子很典型——请求能带各自配置，但批量执行时用的还是第一条请求的位宽。</p>
+        </div>
+      </details>
+
+      <details class="faq">
+        <summary>为什么建议「优先做 KV，再做权重」？</summary>
+        <div class="body">
+          <p>数据归属不同：KV 是请求自己的状态，压缩某个请求的 KV，显存收益直接归它，彼此无干扰，Attention 本来就是各请求独立的；权重是整个 Batch 共享的资源，低精度收益取决于「同批其他请求是否也要高精度」。所以请求级 KV 的收益确定性更高、对连续批处理影响更小、改造集中在 Attention / KV 管理；权重混批则要动 GEMM 和调度，难度最高、收益最不确定。</p>
+        </div>
+      </details>
+
+      <details class="faq">
+        <summary>降精度一定会让推理变快吗？</summary>
+        <div class="body">
+          <p>不一定。低精度引入反量化、位平面提取/移位/查表、格式转换、异构页地址映射等开销，而且高性能 Attention Kernel 不一定能直接复用（KV4 先恢复成 FP16 再算可能比直接读 FP8 更慢）。显存压力不大时，即使有压缩也可能没有收益（Allotrope 在 24 并发时 −2.1%，80 并发才 +68.9%）。所以要先明确瓶颈是显存、带宽还是算力，再用同负载对照实测。</p>
+        </div>
+      </details>
+
+      <details class="faq">
+        <summary>为什么低精度 KV 不能直接「恢复」成高精度？</summary>
+        <div class="body">
+          <p>量化是不可逆的有损压缩：K4V4 丢掉的信息在 K8V8 里已经不存在了。K8V8 降到 K4V4 可以重新量化，反过来不行。Allotrope 的精度转换就是单向的（BF16 → FP8 → INT4 → INT2），Downshift 用嵌套 INT8 原地丢弃低位。要恢复高精度上下文只能保留原始高精度副本（降低显存收益），或者重新执行 Prefill（增加 TTFT 和算力）。所以第一阶段建议在任务 / 子 Agent 启动时定精度，生命周期内保持稳定。</p>
+        </div>
+      </details>
+
+      <details class="faq">
+        <summary>为什么不能直接全部用低精度？</summary>
+        <div class="body">
+          <p>质量代价因任务而异，而且可能非常极端。GPT-OSS-120B 上 KV4（FP4）相比 KV8（FP8）：GSM8K 只降 0.11 个百分点，AIME 2025 降 41.34 个百分点，GPQA Diamond 降 22.32 个百分点。工具调用也一样：Allotrope BFCL-v3 测试中，KIVI-K4V2 准确率从 34.0% 降到 24.8%，而同为约 1.7× 吞吐提升的 KVTuner 是 32.0%。此外在真实 Agent 循环里，低精度导致的更多生成与错误还会反过来增加总能耗（W4A16 的每成功任务能耗反增 49% 的例子）。</p>
+        </div>
+      </details>
+
+      <details class="faq">
+        <summary>为什么说「同一实例多精度」和「异精度混批」要分开看？</summary>
+        <div class="body">
+          <p>单实例多精度只要求同一个实例在不同时间能用不同精度（比如先跑一个 W4 请求，再跑一个 W8 请求）；异精度混批要求同一个 Batch 里不同请求<em>同时</em>用不同精度。前者相对容易（Any-Precision LLM、NestMSQ 都做到了）；后者的难点在于 GEMM 的权重共享与 KV 的混合精度 Attention。满足后者的论文更少、技术难度更大——调研里所有评审都用两个维度分别给论文打分。</p>
+        </div>
+      </details>
+
+      <details class="faq">
+        <summary>如果任务执行到一半发现变难了，能立刻切回高精度吗？</summary>
+        <div class="body">
+          <p>能「后续调用切回高精度」，但「历史上下文」没法凭空变回高精度：已经以低精度写入的 KV 缺了就缺了。可选项是：带着量化误差继续用旧 KV（不保证质量）、重新 Prefill 生成高精度 KV（增加 TTFT）、或保留高精度副本（牺牲显存收益）。Downshift 的做法是压力恢复后只对新写入的页面提高精度，并提供可选的延迟验证机制重新核验低精度产生的 Token；DMR 则是用高精度权重对上一轮低精度输出补做 Prefill，防止误差沿历史积累。</p>
+        </div>
+      </details>
+
+      <details class="faq">
+        <summary>改造 vLLM 的工作量大吗？一定要写 GPU Kernel 吗？</summary>
+        <div class="body">
+          <p>首版不需要重写 GPU Kernel：vLLM 的 Triton Attention 后端已经有 INT4/INT8 的 KV 写入、反量化与 Attention 实现，只在 Attention 内部按精度分组、分别调用现有算子即可，估计 4–7 人周做出功能原型（P0 1–2 人周 + P1 3–5 人周）。生产级、高性能（原生混合精度 Attention Kernel + CUDA Graph 适配）需要再投入 6–12 人周以上。改造边界很清晰：不碰权重、Linear、GEMM、FFN、MoE 计算算子。</p>
+        </div>
+      </details>
+
+      <details class="faq">
+        <summary>现有研究已经做到了哪一步，我还能做什么？</summary>
+        <div class="body">
+          <p>单点能力基本都有先例：请求显式传 KV 位宽（DiffKV）、外部控制器选压缩配置（MetaKV）、同实例异构 KV 存储与混合精度 Attention（Allotrope、Downshift）、共享权重多精度（NestMSQ、Any-Precision LLM）、异精度权重分组计算（AutoEMatic）、双向协同协议（HEAR）。空白在于把它们组合起来，并回答记录里反复强调的问题：<strong>Harness 掌握的任务语义信息，能否比引擎单纯根据负载调整精度，在相同资源和质量约束下带来可量化的额外收益。</strong>这也是相对于 Allotrope、Downshift 等工作的差异化价值。</p>
+        </div>
+      </details>
+    </section>
+
+    <!-- ==================== 14 ==================== -->
+    <section id="reference">
+      <h2><span class="no">14</span>数字速查与原文</h2>
+
+      <div class="numbers">
+        <div class="num-card"><div class="v">27 篇</div><div class="k">调研论文（12 会议 + 13 近半年预印本 + 2 早期）+ 6 类接口</div></div>
+        <div class="num-card"><div class="v">L5</div><div class="k">按请求/会话/任务需求动态选精度：当前引擎缺乏通用支持</div></div>
+        <div class="num-card"><div class="v">128 / 64 / 32 KiB</div><div class="k">每 token KV 占用：BF16 / K8V8 / K4V4（32 层·8 头·128 维）</div></div>
+        <div class="num-card"><div class="v">3.81×</div><div class="k">Allotrope 相对 FP8 KV 基线的最佳输出吞吐（vLLM）；SGLang 2.73×</div></div>
+        <div class="num-card"><div class="v">27% → 1%</div><div class="k">Downshift 时延 SLO 违约率（vs FP8 Offloading）</div></div>
+        <div class="num-card"><div class="v">+27.2 / −1.4 pp</div><div class="k">Downshift Azure Code 轨迹：时延达标率 / 精确匹配率</div></div>
+        <div class="num-card"><div class="v">0.49–0.97×</div><div class="k">现有四种混合 KV 实现的吞吐（并发 1.4–4.2×，但吞吐反降）</div></div>
+        <div class="num-card"><div class="v">2.38× vs 2.36×</div><div class="k">NestMSQ 固定 W4A4 vs 动态 W8A8→W4A16 吞吐；准确率 −18.4 vs −1.8 pp</div></div>
+        <div class="num-card"><div class="v">70 / 35 / 105 GB</div><div class="k">70B 模型每轮权重读取：全 W8 / 全 W4 / W4+W8 拆批</div></div>
+        <div class="num-card"><div class="v">0.9<sup>B</sup></div><div class="k">Batch 内请求全为 W4 的概率；Batch=32 时 3.4% → 权重节省 1.7%，KV 仍 45%</div></div>
+        <div class="num-card"><div class="v">1121 → 352.3 GB</div><div class="k">Nemotron 3 Ultra 550B 静态混合精度，压缩约 3.2×</div></div>
+        <div class="num-card"><div class="v">−41.34 pp</div><div class="k">GPT-OSS-120B AIME 2025：KV4 vs KV8（GSM8K 仅 −0.11 pp）</div></div>
+        <div class="num-card"><div class="v">34.0 → 24.8 / 32.0</div><div class="k">BFCL-v3 准确率：KIVI-K4V2 vs KVTuner（同为约 1.7× 吞吐提升）</div></div>
+        <div class="num-card"><div class="v">10.96 ms</div><div class="k">MetaKV LightGBM 预测器开销，约占推理时延 0.34%</div></div>
+        <div class="num-card"><div class="v">4–7 人周</div><div class="k">vLLM 首版功能原型（P0 1–2 + P1 3–5）；P3 融合算子 6–12 人周</div></div>
+        <div class="num-card"><div class="v">17,000 行</div><div class="k">Allotrope 整个系统 Python 规模（另 2,400 行 C++/CUDA；vLLM 适配 1,685 行）</div></div>
+      </div>
+
+      <h3>原文文件</h3>
+      <ul class="sources">
+        <li><a href="混合精度推理调研.md">混合精度推理调研.md</a><span>多轮调研记录（约 9800 行 / 4 MB，含内嵌图片与 PPT 制作过程日志；正文约 12.8 万字）</span></li>
+      </ul>
+      <p class="small">原始记录中还包含配套产出：13 页 PPT（原理页、七篇论文对照页、架构页、引擎改造清单）、6 分钟讲稿 PDF 与讲解音频，以及架构图 PNG/SVG 的生成过程；这些文件引用的是记录生成环境的 <code>./output/</code> 路径，当前目录中只有上面这份 markdown 本身。</p>
+
+      <h3>关键论文链接速查</h3>
+      <div class="table-wrap">
+        <table class="wide">
+          <thead><tr><th>方向</th><th>论文</th><th>链接</th></tr></thead>
+          <tbody>
+            <tr><td rowspan="3">KV 混合精度</td><td>Allotrope（2026-12-09）</td><td><a href="https://arxiv.org/html/2612.14202v1" target="_blank" rel="noopener">arxiv.org/html/2612.14202v1</a></td></tr>
+            <tr><td>Downshift（2026-12-11）</td><td><a href="https://arxiv.org/html/2612.18060v1" target="_blank" rel="noopener">arxiv.org/html/2612.18060v1</a></td></tr>
+            <tr><td>DiffKV（SOSP 2025）</td><td><a href="https://arxiv.org/abs/2412.03131" target="_blank" rel="noopener">arxiv.org/abs/2412.03131</a> · <a href="https://github.com/MachineLearningSystem/25SOSP-DiffKV" target="_blank" rel="noopener">代码</a></td></tr>
+            <tr><td rowspan="3">权重混合精度</td><td>NestMSQ（2026-11）</td><td><a href="https://arxiv.org/html/2611.39201v1" target="_blank" rel="noopener">arxiv.org/html/2611.39201v1</a></td></tr>
+            <tr><td>Any-Precision LLM（ICML 2024）</td><td><a href="https://proceedings.mlr.press/v235/park24e.html" target="_blank" rel="noopener">proceedings.mlr.press/v235/park24e.html</a> · <a href="https://github.com/SNU-ARC/any-precision-llm" target="_blank" rel="noopener">代码</a></td></tr>
+            <tr><td>AutoEMatic（2026-11-06）</td><td><a href="https://arxiv.org/html/2611.10165v1" target="_blank" rel="noopener">arxiv.org/html/2611.10165v1</a></td></tr>
+            <tr><td rowspan="5">Harness 协同 / 外部决策</td><td>HEAR（2026-10-05）</td><td><a href="https://arxiv.org/html/2610.06597v1" target="_blank" rel="noopener">arxiv.org/html/2610.06597v1</a></td></tr>
+            <tr><td>QuantClaw（2026-04-24）</td><td><a href="https://arxiv.org/html/2604.22577v1" target="_blank" rel="noopener">arxiv.org/html/2604.22577v1</a> · <a href="https://github.com/SparkEngineAI/QuantClaw-plugin" target="_blank" rel="noopener">代码</a></td></tr>
+            <tr><td>DMR（v4 2026-11-10）</td><td><a href="https://arxiv.org/html/2602.02711v4" target="_blank" rel="noopener">arxiv.org/html/2602.02711v4</a></td></tr>
+            <tr><td>MetaKV（2026-09）</td><td><a href="https://arxiv.org/abs/2609.07966" target="_blank" rel="noopener">arxiv.org/abs/2609.07966</a></td></tr>
+            <tr><td>TriAxialKV（NeurIPS 2026）· CoMixKV（2026-11）</td><td><a href="https://arxiv.org/html/2605.17170v2" target="_blank" rel="noopener">2605.17170v2</a> · <a href="https://arxiv.org/abs/2611.10096" target="_blank" rel="noopener">2611.10096</a></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="callout warn">
+        <span class="label">证据边界</span>
+        <p>本文整理自原始多轮调研记录，所有结论、数字与论文判断均来自该记录。记录本身为<strong>论文 + 源码 + 理论测算</strong>调研，尚未在目标 NPU/GPU 集群上复现实验；首版原型人周数为方案级估算；预印本结论仍待进一步验证。</p>
+      </div>
+    </section>
+
+  </main>
+
+  <footer class="end">
+    <span>整理自 2026-12-18《混合精度推理调研》多轮调研记录 · 结论与数字均未改动</span>
+    <span>交互估算器按原文模型实时计算，仅作直观示意</span>
+  </footer>
+</div>
+
+<script>
+(function () {
+  "use strict";
+
+  /* ---------- TOC active highlighting ---------- */
+  var tocLinks = Array.prototype.slice.call(document.querySelectorAll('nav.toc a'));
+  var targets = tocLinks
+    .map(function (a) { return document.querySelector(a.getAttribute('href')); })
+    .filter(Boolean);
+
+  function setActive(id) {
+    tocLinks.forEach(function (a) {
+      var on = a.getAttribute('href') === '#' + id;
+      a.classList.toggle('active', on);
+      if (on) { a.setAttribute('aria-current', 'true'); }
+      else { a.removeAttribute('aria-current'); }
+    });
+  }
+
+  if ('IntersectionObserver' in window && targets.length) {
+    var visible = new Map();
+    var obs = new IntersectionObserver(function (entries) {
+      entries.forEach(function (e) {
+        if (e.isIntersecting) { visible.set(e.target.id, e.boundingClientRect.top); }
+        else { visible.delete(e.target.id); }
+      });
+      if (visible.size) {
+        var best = null, bestTop = Infinity;
+        visible.forEach(function (top, id) {
+          if (top < bestTop) { bestTop = top; best = id; }
+        });
+        if (best) setActive(best);
+      }
+    }, { rootMargin: '-12% 0px -65% 0px', threshold: 0 });
+    targets.forEach(function (t) { obs.observe(t); });
+  }
+
+  /* ---------- KV memory calculator ---------- */
+  var L = 32, HKV = 8, D = 128; // 示例模型
+  var KV_PRESETS = {
+    bf16: { bits: 16, label: 'BF16' },
+    k8v8: { bits: 8, label: 'K8V8' },
+    k4v4: { bits: 4, label: 'K4V4' },
+    k8v4: { bits: 6, label: 'K8V4' }
+  };
+  var kvSlider = document.getElementById('kvCtx');
+  var kvOut = document.getElementById('kvCtxOut');
+  var kvBtns = Array.prototype.slice.call(document.querySelectorAll('.seg button[data-kv]'));
+  var kvEls = {
+    per: document.getElementById('kvPerToken'),
+    bits: document.getElementById('kvBits'),
+    total: document.getElementById('kvTotal'),
+    save: document.getElementById('kvSave'),
+    ratio: document.getElementById('kvRatio'),
+    note: document.getElementById('kvNote')
+  };
+  var kvState = 'k8v8';
+
+  function bytesPerToken(bits) { return 2 * L * HKV * D * (bits / 8); }
+
+  function fmtSize(bytes) {
+    var mib = bytes / (1024 * 1024);
+    if (mib >= 1024) return (mib / 1024).toFixed(2) + ' GiB';
+    if (mib >= 1) return mib.toFixed(mib < 10 ? 2 : 1) + ' MiB';
+    return Math.round(bytes / 1024) + ' KiB';
+  }
+  function fmtCtx(tokens) {
+    return (tokens / 1024) + 'K tokens';
+  }
+
+  function updateKv() {
+    if (!kvSlider) return;
+    var S = parseInt(kvSlider.value, 10);
+    kvOut.textContent = fmtCtx(S);
+    var bits = KV_PRESETS[kvState].bits;
+
+    // update row texts and active state
+    Array.prototype.forEach.call(document.querySelectorAll('#kvRows .bar-row'), function (row) {
+      var key = row.getAttribute('data-row');
+      var b = KV_PRESETS[key].bits;
+      var val = row.querySelector('.val');
+      val.textContent = fmtSize(bytesPerToken(b) * S);
+      row.classList.toggle('active', key === kvState);
+    });
+
+    var bpt = bytesPerToken(bits);
+    kvEls.per.textContent = fmtSize(bpt);
+    kvEls.bits.textContent = bits + ' bit × ' + (2 * L * HKV * D).toLocaleString('en-US') + ' 个元素';
+    kvEls.total.textContent = fmtSize(bpt * S);
+    kvEls.save.textContent = ((1 - bits / 16) * 100).toFixed(bits === 6 ? 1 : 0) + '%';
+    kvEls.ratio.textContent = (16 / bits).toFixed(2) + '×';
+    kvEls.note.textContent =
+      '按 32 层、8 个 KV 头、头维度 128 的示例模型估算：每 token 元素数 = 2 × L × H_KV × D = ' + (2 * L * HKV * D).toLocaleString('en-US') +
+      '，乘以位宽/8 即每 token 字节数。K8V4 表示 K 用 8bit、V 用 4bit，平均 6bit。实际模型（Llama、Qwen 等）的层数、KV 头数和头维度不同，请按公式替换；以上未计量化参数（scale 等）、内存对齐和碎片开销。';
+  }
+
+  if (kvSlider) {
+    kvSlider.addEventListener('input', updateKv);
+    kvBtns.forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        kvState = btn.getAttribute('data-kv');
+        kvBtns.forEach(function (b) {
+          b.setAttribute('aria-pressed', b === btn ? 'true' : 'false');
+        });
+        updateKv();
+      });
+    });
+    updateKv();
+  }
+
+  /* ---------- Batch probability calculator ---------- */
+  var batchSlider = document.getElementById('batchN');
+  var batchOut = document.getElementById('batchNOut');
+  var bProb = document.getElementById('batchProb');
+  var bW = document.getElementById('batchW');
+  var bK = document.getElementById('batchK');
+  var barW = document.getElementById('barW');
+  var barK = document.getElementById('barK');
+  var barWOut = document.getElementById('barWOut');
+  var barKOut = document.getElementById('barKOut');
+  var batchNote = document.getElementById('batchNote');
+  var P_W8 = 0.1, P_W4 = 0.9;
+
+  function fmtProbPct(x) {
+    var p = x * 100;
+    if (p >= 1) return p.toFixed(1) + '%';
+    if (p >= 0.01) return p.toFixed(2) + '%';
+    return p.toPrecision(2) + '%';
+  }
+  function fmtSavePct(x) {
+    var p = x * 100;
+    if (p < 0.01) return '< 0.01%';
+    if (p < 10) return p.toFixed(2) + '%';
+    return p.toFixed(1) + '%';
+  }
+
+  function updateBatch() {
+    if (!batchSlider) return;
+    var B = parseInt(batchSlider.value, 10);
+    batchOut.textContent = String(B);
+    var allW4 = Math.pow(P_W4, B);
+    var wSave = 0.5 * allW4;
+    var kSave = P_W4 * 0.5; // 90% 的请求 KV 减半
+
+    bProb.textContent = fmtProbPct(allW4);
+    bW.textContent = fmtSavePct(wSave);
+    bK.textContent = (kSave * 100).toFixed(1) + '%';
+    barW.style.width = (wSave / 0.5 * 100).toFixed(2) + '%';
+    barK.style.width = (kSave / 0.5 * 100).toFixed(2) + '%';
+    barWOut.textContent = fmtSavePct(wSave);
+    barKOut.textContent = (kSave * 100).toFixed(1) + '%';
+
+    batchNote.textContent =
+      '当 Batch = ' + B + ' 时，整批全部请求都只需要 W4 的概率是 0.9^' + B + ' = ' + fmtProbPct(allW4) +
+      '；只有这时整批权重读取量才会减半，所以理论权重带宽节省 = 50% × 该概率 = ' + fmtSavePct(wSave) +
+      '。而 KV 精度按请求独立选择，90% 的请求 KV 减半，整体节省稳定在约 45%，不随 Batch 变化。' +
+      '这是「整批按最高精度执行」的简化模型，忽略缓存命中、量化元数据及其他计算开销；记录中的原始表见本节正文。';
+  }
+
+  if (batchSlider) {
+    batchSlider.addEventListener('input', updateBatch);
+    updateBatch();
+  }
+})();
+</script>
+</body>
+</html>

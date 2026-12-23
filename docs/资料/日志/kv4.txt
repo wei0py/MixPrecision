@@ -1,0 +1,96 @@
+INFO 12-21 16:17:26 [__init__.py:52] Available plugins for group vllm.platform_plugins:
+INFO 12-21 16:17:26 [__init__.py:54] - ascend -> vllm_ascend:register
+INFO 12-21 16:17:26 [__init__.py:57] All plugins in this group will be loaded. Set `VLLM_PLUGINS` to control which plugins to load.
+INFO 12-21 16:17:26 [__init__.py:254] Platform plugin ascend is activated
+INFO 12-21 16:17:26 [platform.py:70] Breakable CUDAGraph on Ascend is opt-in; using VLLM_USE_BREAKABLE_CUDAGRAPH=0.
+INFO 12-21 16:17:34 [cosyvoice2_dit_attn.py:202] Disabled torch.compile on CosyVoice2 UpsampleConformerEncoderV2.forward_chunk (Ascend eager)
+INFO 12-21 16:17:34 [cosyvoice2_dit_attn.py:228] Applied CosyVoice2 DiT Attention NPU patch (expand attn_mask to Bx1xSxS for aclnnFlashAttentionScore)
+INFO 12-21 16:17:34 [patch.py:252] NVFP4 W4A4 weight_scale NaN-clamp: installed.
+INFO 12-21 16:17:34 [patch.py:489] inductor factorable-divisibility patch: skipped (upstream already proves it).
+INFO 12-21 16:17:34 [patch.py:568] [cumem-cuda] CuMemAllocator._python_free_callback patched: asleep guard extended to all platforms.
+INFO 12-21 16:17:35 [__init__.py:109] Registered model loader `<class 'vllm_ascend.model_loader.netloader.netloader.ModelNetLoaderElastic'>` with load format `netloader`
+INFO 12-21 16:17:35 [__init__.py:109] Registered model loader `<class 'vllm_ascend.model_loader.rfork.rfork_loader.RForkModelLoader'>` with load format `rfork`
+(APIServer pid=1036) INFO 12-21 16:17:35 [api_utils.py:333] 
+(APIServer pid=1036) INFO 12-21 16:17:35 [api_utils.py:333]        █     █     █▄   ▄█
+(APIServer pid=1036) INFO 12-21 16:17:35 [api_utils.py:333]  ▄▄ ▄█ █     █     █ ▀▄▀ █  version 0.28.0
+(APIServer pid=1036) INFO 12-21 16:17:35 [api_utils.py:333]   █▄█▀ █     █     █     █  model   /opt/huawei/dataset/omni_rl_data_zck/model/Qwen3.5-35B-A3B
+(APIServer pid=1036) INFO 12-21 16:17:35 [api_utils.py:333]    ▀▀  ▀▀▀▀▀ ▀▀▀▀▀ ▀     ▀
+(APIServer pid=1036) INFO 12-21 16:17:35 [api_utils.py:333] 
+(APIServer pid=1036) INFO 12-21 16:17:35 [api_utils.py:272] non-default args: {'model_tag': '/opt/huawei/dataset/omni_rl_data_zck/model/Qwen3.5-35B-A3B', 'host': '127.0.0.1', 'port': 8004, 'model': '/opt/huawei/dataset/omni_rl_data_zck/model/Qwen3.5-35B-A3B', 'dtype': 'bfloat16', 'max_model_len': 4096, 'enforce_eager': True, 'served_model_name': ['qwen'], 'tensor_parallel_size': 4, 'gpu_memory_utilization': 0.85, 'kv_cache_dtype': 'int4_per_token_head', 'enable_prefix_caching': False, 'language_model_only': True, 'max_num_seqs': 4}
+(APIServer pid=1036) ERROR 12-21 16:17:53 [registry.py:1072] Error in inspecting model architecture 'Qwen3_5MoeForConditionalGeneration'
+(APIServer pid=1036) ERROR 12-21 16:17:53 [registry.py:1072] Traceback (most recent call last):
+(APIServer pid=1036) ERROR 12-21 16:17:53 [registry.py:1072]   File "/vllm-（本地文件 registry.py，未收入本仓库）", line 1507, in _run_in_subprocess
+(APIServer pid=1036) ERROR 12-21 16:17:53 [registry.py:1072]     returned.check_returncode()
+(APIServer pid=1036) ERROR 12-21 16:17:53 [registry.py:1072]   File "/usr/local/python3.12.13/lib/python3.12/subprocess.py", line 502, in check_returncode
+(APIServer pid=1036) ERROR 12-21 16:17:53 [registry.py:1072]     raise CalledProcessError(self.returncode, self.args, self.stdout,
+(APIServer pid=1036) ERROR 12-21 16:17:53 [registry.py:1072] subprocess.CalledProcessError: Command '['/usr/local/python3.12.13/bin/python3', '-m', 'vllm.model_executor.models.registry']' died with <Signals.SIGABRT: 6>.
+(APIServer pid=1036) ERROR 12-21 16:17:53 [registry.py:1072] 
+(APIServer pid=1036) ERROR 12-21 16:17:53 [registry.py:1072] The above exception was the direct cause of the following exception:
+(APIServer pid=1036) ERROR 12-21 16:17:53 [registry.py:1072] 
+(APIServer pid=1036) ERROR 12-21 16:17:53 [registry.py:1072] Traceback (most recent call last):
+(APIServer pid=1036) ERROR 12-21 16:17:53 [registry.py:1072]   File "/vllm-（本地文件 registry.py，未收入本仓库）", line 1070, in _try_inspect_model_cls
+(APIServer pid=1036) ERROR 12-21 16:17:53 [registry.py:1072]     return model.inspect_model_cls()
+(APIServer pid=1036) ERROR 12-21 16:17:53 [registry.py:1072]            ^^^^^^^^^^^^^^^^^^^^^^^^^
+(APIServer pid=1036) ERROR 12-21 16:17:53 [registry.py:1072]   File "/vllm-（本地文件 log_time.py，未收入本仓库）", line 21, in _wrapper
+(APIServer pid=1036) ERROR 12-21 16:17:53 [registry.py:1072]     result = func(*args, **kwargs)
+(APIServer pid=1036) ERROR 12-21 16:17:53 [registry.py:1072]              ^^^^^^^^^^^^^^^^^^^^^
+(APIServer pid=1036) ERROR 12-21 16:17:53 [registry.py:1072]   File "/vllm-（本地文件 registry.py，未收入本仓库）", line 1031, in inspect_model_cls
+(APIServer pid=1036) ERROR 12-21 16:17:53 [registry.py:1072]     mi = _run_in_subprocess(
+(APIServer pid=1036) ERROR 12-21 16:17:53 [registry.py:1072]          ^^^^^^^^^^^^^^^^^^^
+(APIServer pid=1036) ERROR 12-21 16:17:53 [registry.py:1072]   File "/vllm-（本地文件 registry.py，未收入本仓库）", line 1510, in _run_in_subprocess
+(APIServer pid=1036) ERROR 12-21 16:17:53 [registry.py:1072]     raise RuntimeError(
+(APIServer pid=1036) ERROR 12-21 16:17:53 [registry.py:1072] RuntimeError: Error raised in subprocess:
+(APIServer pid=1036) ERROR 12-21 16:17:53 [registry.py:1072] <frozen runpy>:128: RuntimeWarning: 'vllm.model_executor.models.registry' found in sys.modules after import of package 'vllm.model_executor.models', but prior to execution of 'vllm.model_executor.models.registry'; this may result in unpredictable behaviour
+(APIServer pid=1036) ERROR 12-21 16:17:53 [registry.py:1072] corrupted size vs. prev_size
+(APIServer pid=1036) ERROR 12-21 16:17:53 [registry.py:1072] 
+(APIServer pid=1036) Traceback (most recent call last):
+(APIServer pid=1036)   File "/usr/local/python3.12.13/bin/vllm", line 6, in <module>
+(APIServer pid=1036)     sys.exit(main())
+(APIServer pid=1036)              ^^^^^^
+(APIServer pid=1036)   File "/vllm-（本地文件 main.py，未收入本仓库）", line 97, in main
+(APIServer pid=1036)     args.dispatch_function(args)
+(APIServer pid=1036)   File "/vllm-（本地文件 serve.py，未收入本仓库）", line 152, in cmd
+(APIServer pid=1036)     uvloop.run(run_server(args))
+(APIServer pid=1036)   File "/usr/local/python3.12.13/lib/python3.12/site-packages/uvloop/__init__.py", line 96, in run
+(APIServer pid=1036)     return __asyncio.run(
+(APIServer pid=1036)            ^^^^^^^^^^^^^^
+(APIServer pid=1036)   File "/usr/local/python3.12.13/lib/python3.12/asyncio/runners.py", line 195, in run
+(APIServer pid=1036)     return runner.run(main)
+(APIServer pid=1036)            ^^^^^^^^^^^^^^^^
+(APIServer pid=1036)   File "/usr/local/python3.12.13/lib/python3.12/asyncio/runners.py", line 118, in run
+(APIServer pid=1036)     return self._loop.run_until_complete(task)
+(APIServer pid=1036)            ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+(APIServer pid=1036)   File "uvloop/loop.pyx", line 1518, in uvloop.loop.Loop.run_until_complete
+(APIServer pid=1036)   File "/usr/local/python3.12.13/lib/python3.12/site-packages/uvloop/__init__.py", line 48, in wrapper
+(APIServer pid=1036)     return await main
+(APIServer pid=1036)            ^^^^^^^^^^
+(APIServer pid=1036)   File "/vllm-（本地文件 api_server.py，未收入本仓库）", line 739, in run_server
+(APIServer pid=1036)     await run_server_worker(listen_address, sock, args, **uvicorn_kwargs)
+(APIServer pid=1036)   File "/vllm-（本地文件 api_server.py，未收入本仓库）", line 753, in run_server_worker
+(APIServer pid=1036)     async with build_async_engine_client(
+(APIServer pid=1036)                ^^^^^^^^^^^^^^^^^^^^^^^^^^
+(APIServer pid=1036)   File "/usr/local/python3.12.13/lib/python3.12/contextlib.py", line 210, in __aenter__
+(APIServer pid=1036)     return await anext(self.gen)
+(APIServer pid=1036)            ^^^^^^^^^^^^^^^^^^^^^
+(APIServer pid=1036)   File "/vllm-（本地文件 api_server.py，未收入本仓库）", line 127, in build_async_engine_client
+(APIServer pid=1036)     async with build_async_engine_client_from_engine_args(
+(APIServer pid=1036)                ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+(APIServer pid=1036)   File "/usr/local/python3.12.13/lib/python3.12/contextlib.py", line 210, in __aenter__
+(APIServer pid=1036)     return await anext(self.gen)
+(APIServer pid=1036)            ^^^^^^^^^^^^^^^^^^^^^
+(APIServer pid=1036)   File "/vllm-（本地文件 api_server.py，未收入本仓库）", line 151, in build_async_engine_client_from_engine_args
+(APIServer pid=1036)     vllm_config = engine_args.create_engine_config(usage_context=usage_context)
+(APIServer pid=1036)                   ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+(APIServer pid=1036)   File "/vllm-（本地文件 arg_utils.py，未收入本仓库）", line 1969, in create_engine_config
+(APIServer pid=1036)     model_config = self.create_model_config()
+(APIServer pid=1036)                    ^^^^^^^^^^^^^^^^^^^^^^^^^^
+(APIServer pid=1036)   File "/vllm-（本地文件 arg_utils.py，未收入本仓库）", line 1727, in create_model_config
+(APIServer pid=1036)     return ModelConfig(
+(APIServer pid=1036)            ^^^^^^^^^^^^
+(APIServer pid=1036)   File "/usr/local/python3.12.13/lib/python3.12/site-packages/pydantic/_internal/_dataclasses.py", line 121, in __init__
+(APIServer pid=1036)     s.__pydantic_validator__.validate_python(ArgsKwargs(args, kwargs), self_instance=s)
+(APIServer pid=1036) pydantic_core._pydantic_core.ValidationError: 1 validation error for ModelConfig
+(APIServer pid=1036)   Value error, Model architectures ['Qwen3_5MoeForConditionalGeneration'] failed to be inspected. Please check the logs for more details. [type=value_error, input_value=ArgsKwargs((), {'model': ...nderer_num_workers': 1}), input_type=ArgsKwargs]
+(APIServer pid=1036)     For further information visit https://errors.pydantic.dev/2.13/v/value_error
+(APIServer pid=1036) [ERROR] 2026-12-21-16:17:53 (PID:1036, Device:-1, RankID:-1) ERR99999 UNKNOWN applicaiton exception
+corrupted size vs. prev_size
