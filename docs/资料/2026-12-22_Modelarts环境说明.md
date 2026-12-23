@@ -16,7 +16,81 @@ INT8 KV 探测中服务启动成功，但首个请求写 KV 时失败：aclnnSca
 
 README 称单实例 INT8 独立后端已实现，仍待实机验收；核对时 cann-verl-env 和 wei0py/feilian 未见对应提交。后续验收需保留首次写入、后续 decode 读取、实际 dtype/scale 和 BF16 回归证据。排查保留 report.json、bf16/tasks.jsonl、int8/probe.json、kv16.log、kv8.log。
 
-生产环境与探索机分开：生产为 8 张 NPU，顺序 TP=4 或两路并行 TP=4，BF16 基线尚待运行。MTP 入口与 ATB 修复已合入；mixkv/start-mtp.sh 需要 source CANN 和 nnal/atb 并加载 libatb.so。WebStudio 保存镜像时 work 盘不进镜像，飞廉源码与 JiuwenSwarm 环境需按手册放进 conda 环境。
+生产环境与探索机分开：生产为 8 张 NPU，顺序 TP=4 或两路并行 TP=4。2026-12-23 生产 BF16 Agent 基线已跑通，完成 24/24，成功 21/24。MTP 入口与 ATB 修复已合入；mixkv/start-mtp.sh 需要 source CANN 和 nnal/atb 并加载 libatb.so。WebStudio 保存镜像时 work 盘不进镜像。保存前必须把飞廉源码和 JiuwenSwarm 放进 conda 环境，步骤见下一节。这一步不要再做 `pip install -e`。
+
+## 保存镜像前：把飞廉和 JiuwenSwarm 放进 conda 环境
+
+2026-12-23 核对。后续重建或保存生产镜像时按本节做。work 盘上的源码和 venv 不会进入保存后的镜像。
+
+飞廉包已经装在 `feilian910` 里，`site-packages` 里是指向 work 盘源码的 editable 指针。`cp -a` 只拷源码目录，没有 `.git`。这时再 `pip install -e`，vLLM 的 setuptools-scm 找不到版本；还会按飞廉文档重走编译，可能冲掉已经能用的 A2 构建。拷贝完成后只改指针，不要重装。
+
+1. 若上一轮 `pip` 还在 `Building editable`，先 `Ctrl+C`。
+2. 先停掉还在跑的 vllm-ascend（`Ctrl+C`），不要让它重编 kernel。
+3. 把 work 盘上的飞廉源码拷到 `feilian910` 环境内的 `src/`。目标目录需要已有 `src/vllm/vllm` 和 `src/vllm-ascend`。
+4. 把 `feilian910` 的 `site-packages` 里所有指向旧 work 盘源码的 editable / `.pth` 指针改到新的 `src/`。
+5. 用 `feilian910` 的 Python 检查 `vllm.__file__` 和 `vllm_ascend.__file__`。两条都必须落在该环境的 `src/vllm/` 和 `src/vllm-ascend/` 下，不能再指向 work 盘。
+6. 把 work 盘上的 `jiuwenswarm-venv` 整目录拷到 conda 的 `envs/jiuwenswarm-venv`。拷过来的 `python` 是二进制，不用改。只改入口脚本的 shebang，使它们指向新 venv 里的 `python`。
+7. `jiuwenswarm-init` 的第一行必须是新 venv 的 Python。`jiuwenswarm-process --help` 必须能看到 `--kv-precision-policy`。
+8. 用开发机普通用户保存镜像，不要切到 root。
+9. 新镜像里的 MTP / ModelArts 作业显式传入 conda 环境路径。ModelArts 入口默认仍从 work 盘找 JiuwenSwarm，保存后的镜像里这条默认路径不存在。
+
+```bash
+# 若 pip 还在 Building editable，先 Ctrl+C
+# 先停掉还在跑的 vllm-ascend，不要重编 kernel
+# 不要执行 pip install -e
+
+CONDA_ENVS=<conda 的 envs 目录>
+FEILIAN_ENV="$CONDA_ENVS/feilian910"
+OLD_FEILIAN=<work 盘上的飞廉源码目录>
+NEW_FEILIAN="$FEILIAN_ENV/src"
+PY="$FEILIAN_ENV/bin/python"
+SITE="$FEILIAN_ENV/lib/python3.12/site-packages"
+OLD_JIUWEN=<work 盘上的 jiuwenswarm-venv>
+NEW_JIUWEN="$CONDA_ENVS/jiuwenswarm-venv"
+
+mkdir -p "$NEW_FEILIAN"
+cp -a "$OLD_FEILIAN/vllm" "$NEW_FEILIAN/vllm"
+cp -a "$OLD_FEILIAN/vllm-ascend" "$NEW_FEILIAN/vllm-ascend"
+ls -ld "$NEW_FEILIAN/vllm/vllm" "$NEW_FEILIAN/vllm-ascend"
+
+OLD_FEILIAN="$OLD_FEILIAN" NEW_FEILIAN="$NEW_FEILIAN" SITE="$SITE" "$PY" - <<'PY'
+import os
+from pathlib import Path
+site = Path(os.environ["SITE"])
+old = os.environ["OLD_FEILIAN"]
+new = os.environ["NEW_FEILIAN"]
+for path in site.iterdir():
+    if not path.is_file():
+        continue
+    if "editable" not in path.name.lower() and path.suffix != ".pth":
+        continue
+    text = path.read_text(encoding="utf-8", errors="surrogateescape")
+    if old in text:
+        path.write_text(text.replace(old, new), encoding="utf-8")
+        print("updated", path.name)
+PY
+
+"$PY" -E -c "import vllm, vllm_ascend, pathlib as p; print(p.Path(vllm.__file__).resolve()); print(p.Path(vllm_ascend.__file__).resolve()); print(vllm.__version__)"
+
+cp -a "$OLD_JIUWEN" "$NEW_JIUWEN"
+# python 是拷过来的二进制，不用动。只改入口脚本。
+# sed 若报 bin/__pycache__ 不是普通文件，可以忽略。
+grep -I -l "$OLD_JIUWEN" "$NEW_JIUWEN"/bin/* 2>/dev/null | while read -r script; do
+  sed -i "s|$OLD_JIUWEN|$NEW_JIUWEN|g" "$script"
+done
+
+head -1 "$NEW_JIUWEN/bin/jiuwenswarm-init"
+"$NEW_JIUWEN/bin/jiuwenswarm-process" --help | grep kv-precision-policy
+```
+
+核对通过后的 shebang 第一行必须指向 `$NEW_JIUWEN/bin/python`。`--help` 中要出现 `--kv-precision-policy`。探索机上这两项已经核对通过；`sed` 扫到 `bin/__pycache__` 目录时报错可以忽略。
+
+保存后的作业参数：
+
+```text
+--vllm-path <conda 的 envs 目录>/feilian910
+--jiuwenswarm-bin-dir <conda 的 envs 目录>/jiuwenswarm-venv/bin
+```
 
 ---
 
@@ -168,7 +242,7 @@ npu-smi info    # Process 必须为空再开新 KV
 | 前缀缓存 | MixKV 关了 `--no-enable-prefix-caching`，`--enforce-eager` |
 | 工具调用 | JiuwenSwarm 才加 `--enable-auto-tool-choice --tool-call-parser qwen3_coder`；0.26 没有这些 flag 时脚本会打印警告并跳过 |
 
-`vllm.__file__` 必须在 `feilian-main/vllm/` 下，不是 site-packages。改 `.py` 后必须杀进程重开，EngineCore 不热更新。改 `csrc/` 才需要 `COMPILE_CUSTOM_KERNELS=1` 重编。
+保存镜像前，`vllm.__file__` 必须在 `feilian910` 环境内的 `src/vllm/` 下，不是 site-packages，也不能再指向 work 盘。改 `.py` 后必须杀进程重开，EngineCore 不热更新。改 `csrc/` 才需要 `COMPILE_CUSTOM_KERNELS=1` 重编。保存镜像这一步不要再 `pip install -e`。
 
 ### 评测 HTTP
 
@@ -241,5 +315,6 @@ python mixkv/main.py --mode baseline --backend ascend \
 - 不要为消 `pip check` 红字去升 triton-ascend / fastapi。
 - 不要 CANN 9.0 编飞廉 0.26。
 - 不要把 Origin 网页存成 `run.sh`。
+- 保存镜像前不要对已装好的飞廉再做 `pip install -e`，不要让仍在运行的 vllm-ascend 重编 kernel。
 
 更细的飞廉编译步骤见 cann-verl-env 仓库的 `docs/feilian_worktree.md`，版本矩阵见 cann-verl-env 仓库的 `docs/stack_matrix.md`，MixKV 参数见 mixkv/README.md。
