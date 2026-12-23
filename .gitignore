@@ -1,8 +1,0 @@
-__pycache__/
-*.pyc
-
-# The binary runtime asset is uploaded to WiseMLOps separately.
-dataset/vllm_runtime/wheelhouse/
-dataset/vllm_runtime/site-packages/
-dataset-runtime.zip
-dataset-runtime.zip.tmp
