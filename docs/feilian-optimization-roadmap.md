@@ -8,7 +8,7 @@
 2. **用真实 Agent 请求形状找优先项。** 对约 23K 输入、短输出的代表性调用，分别测排队、prefill、decode 和工具耗时。若长上下文 decode 被历史 KV 的 gather 和反量化拖慢，先做直接读 INT8 paged KV。若重复前缀与 prefill 占主导，优先验证前缀复用和 prefill。若线性层或 MoE 占主导，独立验证 W8A16/W8A8。
 3. **并行验证策略收益与引擎能力。** 低精度档通过后，用两种精度端点做固定 NPU 预算的难度路由对照。再做单实例共享权重、同一 decode step 按 KV 精度分组执行。用 trace 证明混批，用同预算、同流量比较两种部署方式。
 
-现有探索 BF16 结果是 4B/TP=1 成功 9/24，历史 INT8 初次写入报 161002。生产 BF16 结果是 35B-A3B/TP=4 成功 21/24，作业 stdout 统计平均 37.897 秒，实际 KV dtype 和镜像标识待补。两条线各自重跑 BF16 对照。飞廉 `f78badc` 已推送，INT8 实机验收待完成。MixPrecision 已有 P0–P6 作业和串行 Agent 评测，下面的混批、负载回放和发布测试需要随对应功能接入。 [项目进度](进度.md) · [已可运行的精度探测和 Agent 对照](benchmark-precision-matrix.md) · [飞廉候选提交](https://github.com/wei0py/feilian/commit/f78badcd50e35dc31cea4133cc00724c8771a8f9)
+现有探索 BF16 结果是 4B/TP=1 成功 9/24。2026-12-24 能力探测 `capability.8ppxy7ys` 已完成 P0：导入为 `feilian910` 环境内 `src/`，`vllm` `0.26.0+empty`，CANN 9.1.0，2×910B4 A2。同作业对 INT8、FP8 e4m3、INT4 短请求全部失败：INT8 为 161002 / EZ0021，后两档为 161002 / EZ0020；未测 BF16 对照。这是未打补丁拷贝，不是 `f78badc` 验收失败。生产 BF16 结果是 35B-A3B/TP=4 成功 21/24，作业 stdout 统计平均 37.897 秒，实际 KV dtype 和镜像标识待补。两条线各自重跑 BF16 对照。飞廉 `f78badc` 已推送，下一步是把它拷进这次实际导入的 `src/` 再验收。MixPrecision 已有 P0–P6 作业和串行 Agent 评测，下面的混批、负载回放和发布测试需要随对应功能接入。 [项目进度](进度.md) · [已可运行的精度探测和 Agent 对照](benchmark-precision-matrix.md) · [飞廉候选提交](https://github.com/wei0py/feilian/commit/f78badcd50e35dc31cea4133cc00724c8771a8f9)
 
 ## 飞廉和 Harness 的接口
 

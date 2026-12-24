@@ -1,0 +1,28 @@
+{
+  "python": "feilian910/bin/python",
+  "python_version": "3.12.13",
+  "packages": {
+    "vllm": "0.26.0+empty",
+    "vllm-ascend": "0.26.0",
+    "torch": "2.10.0",
+    "torch-npu": "2.10.0.post4",
+    "triton-ascend": "3.2.1"
+  },
+  "errors": {},
+  "cann_version_file": "cann-9.1.0/aarch64-linux/ascend_toolkit_install.info",
+  "cann_version_info": "package_name=Ascend-cann-toolkit\nversion=9.1.0\ninnerversion=V100R001C11SPC001B243\ncompatible_version=[V100R001C15],[V100R001C21],[V100R001C23],[V100R001C10]\narch=aarch64\nos=linux\npath=cann-9.1.0\n",
+  "visible_npu_names": [
+    "Ascend910B4",
+    "Ascend910B4"
+  ],
+  "npu_bf16_smoke": 16.0,
+  "npu_soc_version": 224,
+  "vllm_file": "feilian910/src/vllm/vllm/__init__.py",
+  "vllm_device_type": "npu",
+  "vllm_platform": "vllm_ascend.platform",
+  "vllm_ascend_file": "feilian910/src/vllm-ascend/vllm_ascend/__init__.py",
+  "ascend_build": {
+    "soc": null,
+    "device_type": "A2"
+  }
+}
