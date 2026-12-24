@@ -4,11 +4,11 @@
 
 ## 先做哪三件事
 
-1. **证明单实例 INT8 KV 确实能写、能读。** 在 910B、Qwen3.5-4B、TP=1 上复验 `f78badc`，用 BF16 对照，先覆盖短输入、跨块和连续 decode，再用 910C 单独复验。保留实际 K/V dtype、scale、GDN 和算子 trace。
+1. **补齐单实例量化 KV 的实机覆盖。** `72b271d` 已在 910B4、Qwen3.5-4B、TP=1 上通过 INT8、FP8 E4M3、INT4 和 BF16 回归的短请求与 131-token 探针。接着测试固定长上下文，再在 910C 独立复验。保留实际 K/V dtype、scale、GDN 和算子 trace。
 2. **用真实 Agent 请求形状找优先项。** 对约 23K 输入、短输出的代表性调用，分别测排队、prefill、decode 和工具耗时。若长上下文 decode 被历史 KV 的 gather 和反量化拖慢，先做直接读 INT8 paged KV。若重复前缀与 prefill 占主导，优先验证前缀复用和 prefill。若线性层或 MoE 占主导，独立验证 W8A16/W8A8。
 3. **并行验证策略收益与引擎能力。** 低精度档通过后，用两种精度端点做固定 NPU 预算的难度路由对照。再做单实例共享权重、同一 decode step 按 KV 精度分组执行。用 trace 证明混批，用同预算、同流量比较两种部署方式。
 
-现有探索 BF16 结果是 4B/TP=1 成功 9/24。2026-12-24 未打补丁作业 `capability.8ppxy7ys` 已完成 P0：导入为 `feilian910` 环境内 `src/`，`vllm` `0.26.0+empty`，CANN 9.1.0，2×910B4 A2。同作业 INT8 为 161002 / EZ0021，FP8 e4m3 与 INT4 为 161002 / EZ0020。部署 `f78badc` 后 `capability.ogeshtcq` 汇总 `partial`：`auto` 解码通过，INT8 `decoded`，FP8/INT4 仍 EZ0020。生产 BF16 结果是 35B-A3B/TP=4 成功 21/24，作业 stdout 统计平均 37.897 秒，实际 KV dtype 和镜像标识待补。下一步是同一 `src/` 上的 BF16/INT8 Agent 对照。MixPrecision 已有 P0–P6 作业和串行 Agent 评测，下面的混批、负载回放和发布测试需要随对应功能接入。 [项目进度](进度.md) · [已可运行的精度探测和 Agent 对照](benchmark-precision-matrix.md) · [飞廉候选提交](https://github.com/wei0py/feilian/commit/f78badcd50e35dc31cea4133cc00724c8771a8f9)
+探索 BF16 基线为 Qwen3.5-4B、TP=1，成功 9/24。生产 BF16 基线为 Qwen3.5-35B-A3B、TP=4，成功 21/24，平均耗时 37.897 秒，实际 KV dtype 和镜像标识待补。飞廉首版 `f78badc` 的 INT8 功能验收通过，第二版 `72b271d` 增加 FP8 和 INT4，并保留同提交的 INT8 与 BF16 回归证据。下一步在同一环境跑 BF16/INT8 Agent 对照。MixPrecision 已有 P0–P6 作业和串行 Agent 评测，混批、负载回放和发布测试随对应功能接入。[项目进度](进度.md) · [精度探测和 Agent 对照](benchmark-precision-matrix.md) · [Feilian PR #1](https://github.com/wei0py/feilian/pull/1)
 
 ## 飞廉和 Harness 的接口
 
@@ -24,7 +24,7 @@
 
 ## 第一阶段的固定精度正确性与性能
 
-`f78badc` 的动态 KV8 将 K/V 分别按 token、head 做对称 INT8 量化，FP32 scale 随物理 slot 存放。读取按 block table gather，乘 scale 后生成模型 dtype 的 TND K/V，再调 FIA。按 head dim 为 `d` 计算，普通 attention 的原始 BF16 KV payload 为每 token/head `4d` 字节，INT8 连同两份 FP32 scale 为 `2d+8` 字节。实际可容纳的 token 数还取决于 GDN、页对齐、池预留和工作区。候选约束包含 A2/A3、单卡、V1、eager、本地 KV、标准全因果 attention、未量化权重。prefix、speculative MTP、KV transfer/offload 及当前会话 Hint 关闭。 [配置约束与混合页预算](https://github.com/wei0py/feilian/blob/f78badcd50e35dc31cea4133cc00724c8771a8f9/vllm-ascend/vllm_ascend/attention/int8_kv_config.py#L38-L109) · [KV 读写实现](https://github.com/wei0py/feilian/blob/f78badcd50e35dc31cea4133cc00724c8771a8f9/vllm-ascend/vllm_ascend/attention/int8_kv_cache.py#L31-L95) · [FIA 调用](https://github.com/wei0py/feilian/blob/f78badcd50e35dc31cea4133cc00724c8771a8f9/vllm-ascend/vllm_ascend/attention/int8_kv_backend.py#L78-L116)
+`72b271d` 的 INT8 和 INT4 分别按 token、head 对 K/V 做对称量化，FP32 scale 随物理 slot 存放。FP8 E4M3 使用每层 K/V 的 per-tensor scale。三档均按 block table 读取历史缓存，再将 K/V 反量化到模型 dtype 后调用 FIA TND。KV head 维度为 `d` 时，普通 attention 每 token/head 的 K/V 用量分别为 BF16 `4d` 字节、INT8 `2d+8` 字节、FP8 `2d` 字节和 INT4 `d+8` 字节，整数档含各自的两份 FP32 scale。实际可容纳的 token 数还取决于 GDN、页对齐、池预留和工作区。候选约束包含 A2/A3、单卡、V1、eager、本地 KV、标准全因果 attention、未量化权重。prefix、speculative MTP、KV transfer/offload 及当前会话 Hint 关闭。[配置约束与混合页预算](https://github.com/wei0py/feilian/blob/72b271d1dc8f51a22aa35f287b26682c52300067/vllm-ascend/vllm_ascend/attention/quantized_kv_config.py) · [KV 读写实现](https://github.com/wei0py/feilian/blob/72b271d1dc8f51a22aa35f287b26682c52300067/vllm-ascend/vllm_ascend/attention/quantized_kv_cache.py) · [FIA 调用](https://github.com/wei0py/feilian/blob/72b271d1dc8f51a22aa35f287b26682c52300067/vllm-ascend/vllm_ascend/attention/quantized_kv_backend.py)
 
 | 实验 | 首次改动或对照 | 测什么 | 通过条件及回退 |
 | --- | --- | --- | --- |
@@ -82,6 +82,6 @@ W8A16 主要检验权重带宽，W8A8 还要检验量化和矩阵乘能否抵消
 
 ## 首轮可执行作业
 
-1. 用现有 [P0/P1 作业参数](benchmark-precision-matrix.md#探索环境和-mtp-运行方式) 在 910B 上先跑 `auto,int8_per_token_head`。检查候选的实际 import、短请求和跨块请求各连续 decode，附上引擎读写证据。采同一模型的 1K 和 24576-token 结果，并在 910C 按相同流程复验。
+1. 用现有 [P0/P1 作业参数](benchmark-precision-matrix.md#探索环境和-mtp-运行方式) 在 910B 上复跑 `72b271d` 的 `auto,int8_per_token_head,fp8_e4m3,int4_per_token_head`。检查实际 import，保留短请求、跨块和 1K、24576-token 探针结果及引擎读写证据，再在 910C 按相同流程复验。
 2. 通过 E1 后，用现有 `mode=agent_baseline`、`baseline_precisions=bf16,int8` 跑探索环境 24 题。用 E2 做实际 Agent 请求长度的画像，登记每档成功数、失败类型、平均 E2E 和 HBM。由瓶颈决定优先做 E3、E4、E7 的前缀部分或 E8。
 3. 有通过质量和时延初筛的低精度档后，执行 E5 的固定预算路由对照，采低精度覆盖率与回退成本。按 E6 验证同一步两种 KV 精度，再按生产实际需求挑选 E7/E9/E10。每轮结果更新到 [项目进度](进度.md)。
