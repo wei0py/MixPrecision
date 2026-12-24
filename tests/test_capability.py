@@ -127,6 +127,21 @@ class CapabilityTest(unittest.TestCase):
         self.assertEqual(json.loads(command[command.index("--speculative-config") + 1])["method"], "mtp")
         self.assertIn("--language-model-only", command)
         self.assertIn("--no-enable-prefix-caching", command)
+        self.assertNotIn("--block-size", command)
+
+    def test_bfloat16_kv_alias_uses_auto_and_pinning_is_opt_in(self):
+        args, _ = parse_task_args(build_parser(), ["mode=capability", "--probe-pin-block-size"])
+        args.gpu_memory_utilization = 0.5
+        command = capability.serving_command(args, ["vllm"], "/fake/model", "bfloat16", 8765, "", {})
+        self.assertEqual(command[command.index("--kv-cache-dtype") + 1], "auto")
+        self.assertEqual(command[command.index("--block-size") + 1], "128")
+
+    def test_startup_hint_prefers_the_last_engine_error(self):
+        with tempfile.TemporaryDirectory() as directory:
+            log = Path(directory) / "serve.log"
+            log.write_text("INFO loading\nValueError: block size 128 is too small\n"
+                           "EngineCore failed to start\n")
+            self.assertIn("block size 128 is too small", capability.last_startup_hint(log))
 
     def test_agent_baseline_uses_explicit_fp8_format(self):
         args, _ = parse_task_args(build_parser(), [

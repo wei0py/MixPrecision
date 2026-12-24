@@ -444,7 +444,10 @@ def build_parser():
                        help="按顺序试跑的 vLLM KV dtype，逗号分隔")
     probe.add_argument("--probe-contexts", type=capability.context_lengths, default=(),
                        help="额外探测的固定输入 token 数，逗号分隔")
-    probe.add_argument("--probe-block-size", type=positive_int, default=128)
+    probe.add_argument("--probe-block-size", type=positive_int, default=128,
+                       help="跨块探测按该值加 3 构造输入长度；默认不传给 vLLM serve")
+    probe.add_argument("--probe-pin-block-size", action="store_true",
+                       help="把 --block-size 传给 vLLM serve。Qwen3.5 混合页需要引擎自行调整 attention block，不要开这个开关")
     probe.add_argument("--probe-output-tokens", type=positive_int, default=8)
     probe.add_argument("--probe-timeout", type=positive_int, default=180,
                        help="每个能力探测 HTTP 请求的超时秒数")

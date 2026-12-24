@@ -45,10 +45,10 @@ VLLM_USE_V2_MODEL_RUNNER=0 VLLM_ASCEND_ENABLE_AGENT_HINT=0 \
 | 作业 | 模型及计算 dtype | KV 参数 | 目的与需要核对的证据 |
 | --- | --- | --- | --- |
 | P0 | 无需模型，传入开关 `--inventory-only` | — | 驱动及卡型、Torch/TorchNPU、CANN、Feilian 实际导入位置、BF16 NPU 小矩阵乘、CLI 帮助。 |
-| P1 | Qwen3.5-4B BF16，TP=1 | `auto,bfloat16,int8_per_token_head,fp8_e4m3,int4_per_token_head` | 短请求、请求跨 128-token block，检查首写和后续 decode。先用这一组做 BF16 回归与第一轮格式筛选。 |
+| P1 | Qwen3.5-4B BF16，TP=1 | `auto,int8_per_token_head,fp8_e4m3,int4_per_token_head` | 短请求、请求跨 128-token **INT8 内核块**，检查首写和后续 decode。BF16 基线用 `auto`，不要传 `--kv-cache-dtype bfloat16`。先用这一组做 BF16 回归与第一轮格式筛选。 |
 | P2 | P1 同一模型和同一张卡 | `auto,fp8,fp8_e5m2,fp8_per_token_head,int8_per_token_head` | 补齐 8 位格式，区分 FP8 格式与 scale 粒度。可先挑通过的格式做 1024 和 24576 token 长度对照。 |
-| P3 | 与 P1 同源的 W8A16、W8A8-INT8、W8A8-FP8、W4A16 或 W4A8 checkpoint，每个单独运行 | 先 `auto,bfloat16`，再选已经单独验收的低精度 KV | 检查 loader、存储格式、加载内存和连续生成。当前飞廉动态 KV8 候选明确限制无量化模型。 |
-| P4 | Qwen3.8-27B 原版和官方 FP8 版，分别运行，选能容纳 BF16 参考组的相同 TP 和卡数组合 | 每个模型先 `auto,bfloat16`，再测 `fp8_e4m3,int8_per_token_head` | 判断官方 FP8 checkpoint 能否在目标 Ascend 镜像加载，并分开验证 KV 格式。以实际报告判断适用性。 |
+| P3 | 与 P1 同源的 W8A16、W8A8-INT8、W8A8-FP8、W4A16 或 W4A8 checkpoint，每个单独运行 | 先 `auto`，再选已经单独验收的低精度 KV | 检查 loader、存储格式、加载内存和连续生成。当前飞廉动态 KV8 候选明确限制无量化模型。 |
+| P4 | Qwen3.8-27B 原版和官方 FP8 版，分别运行，选能容纳 BF16 参考组的相同 TP 和卡数组合 | 每个模型先 `auto`，再测 `fp8_e4m3,int8_per_token_head` | 判断官方 FP8 checkpoint 能否在目标 Ascend 镜像加载，并分开验证 KV 格式。以实际报告判断适用性。 |
 | P5 | Qwen3.5-35B-A3B，按生产资源 TP=4 | `auto`，通过候选绑定 TP 支持后再加低精度档 | 建立生产同模型参考。记录显存预算、拓扑和 CANN 启动栈。 |
 | P6 | 选 P1、P3 或 P5 已通过的一格 | 基线和候选分别运行 | 单独切换 `probe_serving=prefix`、`probe_serving=graph`、`probe_model_runner=2`，或传 `--speculative-config` 验证模型的 speculative MTP。服务启动及解码通过后再核对缓存命中、图回放和实际草稿接受指标。 |
 
@@ -65,14 +65,14 @@ bash algorithm/run-modelarts.sh --mode capability --inventory-only \
 bash algorithm/run-modelarts.sh --mode capability \
   --vllm-path "$FEILIAN_ENV" --model-dir "$MODEL_DIR" --model-dtype bfloat16 \
   --tensor-parallel-size 1 --gpu-memory-utilization 0.5 --max-model-len 32768 \
-  --kv-cache-dtypes auto,bfloat16,int8_per_token_head,fp8_e4m3,int4_per_token_head \
+  --kv-cache-dtypes auto,int8_per_token_head,fp8_e4m3,int4_per_token_head \
   --probe-contexts 1024,24576
 ```
 
 MTP 上传 [algorithm.zip](../algorithm.zip)，启动命令用 `bash run-mtp.sh`。该脚本加载 CANN 和 ATB，采用平台的 `LOG_DIR`。这里的 MTP 是作业平台，模型 speculative MTP 由 `speculative_config` 独立选择。Argument 示例中的环境路径和模型子路径使用该作业的实际值。可用 `model_dir` 直接选择含 `config.json` 的目录。
 
 ```text
-mode=capability backend=ascend runtime_source=image vllm_path=容器内飞廉环境目录 model_subpath=/downloaded_models/Qwen3.5-4B tensor_parallel_size=1 gpu_memory_utilization=0.5 model_dtype=bfloat16 max_model_len=32768 kv_cache_dtypes=auto,bfloat16,int8_per_token_head,fp8_e4m3,int4_per_token_head probe_contexts=1024,24576
+mode=capability backend=ascend runtime_source=image vllm_path=容器内飞廉环境目录 model_subpath=/downloaded_models/Qwen3.5-4B tensor_parallel_size=1 gpu_memory_utilization=0.5 model_dtype=bfloat16 max_model_len=32768 kv_cache_dtypes=auto,int8_per_token_head,fp8_e4m3,int4_per_token_head probe_contexts=1024,24576
 ```
 
 MTP 环境预检可用 `mode=capability --inventory_only runtime_source=image vllm_path=容器内飞廉环境目录`。入口可覆盖 `MIXKV_MTP_PYTHON`、`MIXKV_CANN_ENV`、`MIXKV_ATB_ENV` 和 `MIXKV_ATB_LIB`。如果 `vllm_path` 指向以 Shell 封装的启动器，增加 `vllm_python=实际启动飞廉的Python` 以采集正确的 runtime 元数据。每格保存 checkpoint 的量化配置、传给 vLLM 的启动命令、服务日志及逐次请求结果。
@@ -93,7 +93,7 @@ mode=agent_baseline backend=ascend runtime_source=image vllm_path=容器内飞�
 | `decoded_unverified` | 请求连续生成成功。结合引擎配置日志、算子或运行时 trace 继续检查实际 KV dtype。 |
 | `decoded` 加 `runtime_kv_dtype=int8` | 在当前候选的日志中同时观察到 INT8 写入和 DecodeOnly 读回。不同后端需要相应的实际读写证据。 |
 
-跨块探测显式传 `--block-size 128`，用 `/tokenize` 构造 131-token 输入，并检查服务返回的输入和输出 token 数。如果引擎重设 block size，用其实际大小调整 `probe_block_size` 后复测。对每格保留运行时能力和 Agent 成功率两项证据。能力探测的多档拒绝是矩阵结果，汇总会保留所有已尝试档位和对应日志。
+跨块探测用 `/tokenize` 构造 `probe_block_size + 3`（默认 131）token 输入，并检查服务返回的输入和输出 token 数。默认**不**把 `--block-size` 传给 `vllm serve`：Qwen3.5 混合页会把 attention block 调到 1024（BF16）或 2048（INT8），钉死 128 会在就绪前退出。131-token 探测覆盖的是 INT8 内核块 128，不是混合页。需要钉死 serve 的 block size 时再开 `--probe-pin-block-size`。`--kv-cache-dtype bfloat16` 不是本项目的 BF16 基线，探测脚本会改成 `auto`。对每格保留运行时能力和 Agent 成功率两项证据。能力探测的多档拒绝是矩阵结果，汇总会保留所有已尝试档位和对应日志。
 
 ## 3. Harness 路由矩阵
 

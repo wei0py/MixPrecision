@@ -18,11 +18,13 @@ from pathlib import Path
 from evaluate import RESPONSE_ERRORS, discover_model, request_json, write_json
 
 DEFAULT_KV_DTYPES = ("auto", "int8_per_token_head", "fp8_e4m3", "int4_per_token_head")
+BF16_KV_ALIAS = "bfloat16"
 INT8_WRITE = "Ascend INT8 KV write"
 INT8_DECODE = "Ascend INT8 KV read"
 CACHE_CONFIG = re.compile(r"Using\s+([\w.]+)\s+data type to store kv cache")
 CLI_KV_CHOICES = re.compile(r"--kv-cache-dtype\s+\{([\w,\s]+)\}")
 ERROR_CODES = re.compile(r"\b(?:161002|EZ\d{4})\b")
+STARTUP_HINT = re.compile(r"ValueError|TypeError|RuntimeError|Exception|Error:|EZ\d{4}|161002")
 
 
 def kv_cache_dtypes(value):
@@ -164,14 +166,30 @@ def collect_runtime(args, command, backend, logs, env):
     return checks, help_text
 
 
+def serve_kv_dtype(dtype):
+    return "auto" if dtype == BF16_KV_ALIAS else dtype
+
+
+def last_startup_hint(log_path):
+    try:
+        lines = [line.strip() for line in log_path.read_text(encoding="utf-8", errors="replace").splitlines()
+                 if line.strip()]
+    except OSError:
+        return None
+    matches = [line for line in lines if STARTUP_HINT.search(line)]
+    return matches[-1] if matches else (lines[-1] if lines else None)
+
+
 def serving_command(args, command, model, dtype, port, help_text, config):
     options = [
         "serve", str(model), "--served-model-name", "qwen", "--host", "127.0.0.1", "--port", str(port),
-        "--dtype", args.model_dtype, "--kv-cache-dtype", dtype,
-        "--tensor-parallel-size", str(args.tensor_parallel_size), "--block-size", str(args.probe_block_size),
+        "--dtype", args.model_dtype, "--kv-cache-dtype", serve_kv_dtype(dtype),
+        "--tensor-parallel-size", str(args.tensor_parallel_size),
         "--max-model-len", str(args.max_model_len), "--max-num-seqs", "1",
         "--gpu-memory-utilization", str(args.gpu_memory_utilization),
     ]
+    if getattr(args, "probe_pin_block_size", False):
+        options.extend(["--block-size", str(args.probe_block_size)])
     if args.probe_serving != "graph":
         options.append("--enforce-eager")
     options.append("--enable-prefix-caching" if args.probe_serving == "prefix" else "--no-enable-prefix-caching")
@@ -287,7 +305,10 @@ def evidence(log_path):
 
 
 def probe_stage(args, command, model, config, dtype, log_path, help_text, env):
-    row = {"requested_kv_dtype": dtype, "log": log_path.name, "probes": {}}
+    serve_dtype = serve_kv_dtype(dtype)
+    row = {"requested_kv_dtype": dtype, "serve_kv_dtype": serve_dtype, "log": log_path.name, "probes": {}}
+    if serve_dtype != dtype:
+        print(f"KV {dtype}: 不是 BF16 基线参数，改为 --kv-cache-dtype {serve_dtype}", flush=True)
     with log_path.open("w", encoding="utf-8") as log:
         process = None
         try:
@@ -295,7 +316,7 @@ def probe_stage(args, command, model, config, dtype, log_path, help_text, env):
                 sock.bind(("127.0.0.1", 0))
                 port = sock.getsockname()[1]
             api_base = f"http://127.0.0.1:{port}/v1"
-            serve = serving_command(args, command, model, dtype, port, help_text, config)
+            serve = serving_command(args, command, model, serve_dtype, port, help_text, config)
             row["serve_command"] = serve
             start = time.monotonic()
             process = subprocess.Popen(serve, env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
@@ -309,12 +330,16 @@ def probe_stage(args, command, model, config, dtype, log_path, help_text, env):
         finally:
             if process is not None:
                 stop_engine(process)
+    if row.get("status") in {"startup_failed", "startup_timeout"}:
+        hint = last_startup_hint(log_path)
+        if hint:
+            row["startup_log_hint"] = hint
     proof = evidence(log_path)
     row.update(proof)
     if row["status"] == "decoded":
         if proof["runtime_kv_dtype"] is None:
             row["status"] = "decoded_unverified"
-        elif dtype not in {"auto", "int8_per_token_head"}:
+        elif serve_dtype not in {"auto", "int8_per_token_head"}:
             row["status"] = "kv_dtype_mismatch"
     return row
 
@@ -332,6 +357,10 @@ def save_report(out, report):
         lines.append(f"| {row['requested_kv_dtype']} | {row['status']} | "
                      f"{', '.join(row['configured_kv_dtypes']) or '—'} | {row['runtime_kv_dtype'] or '—'} | "
                      f"{short} / {cross} | {', '.join(row['error_codes']) or '—'} |")
+    hints = [row for row in report["stages"] if row.get("startup_log_hint")]
+    if hints:
+        lines.extend(["", "启动失败摘录："])
+        lines.extend(f"- `{row['requested_kv_dtype']}`：{row['startup_log_hint']}" for row in hints)
     lines.extend(["", "`decoded_unverified` 表示连续解码已通过，实际 KV dtype 仍需后端 trace。",
                   "长上下文和 prefix 复用探测见 `report.json` 的 `probes` 字段。"])
     (out / "report.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -353,6 +382,7 @@ def run(args, command, model, config, backend, output_dir, log_dir):
         "checkpoint_quantization": config.get("quantization_config"), "requested_quantization": args.quantization,
         "model_dtype": args.model_dtype, "backend": backend, "tensor_parallel_size": args.tensor_parallel_size,
         "max_model_len": args.max_model_len, "block_size_requested": args.probe_block_size,
+        "block_size_pinned": bool(getattr(args, "probe_pin_block_size", False)),
         "serving_profile": args.probe_serving, "speculative_config": args.speculative_config,
         "model_runner_env": env.get("VLLM_USE_V2_MODEL_RUNNER"), "log_dir": str(logs),
         "runtime_env": {name: env.get(name) for name in (
