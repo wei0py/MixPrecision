@@ -88,7 +88,7 @@ mode=agent_baseline backend=ascend runtime_source=image vllm_path=容器内飞�
 | 证据 | 能判断什么 |
 | --- | --- |
 | `runtime.json`、`npu-smi.log` 和 `vllm-serve-help.log` | 运行时、驱动、可见卡、BF16 小算子以及 CLI 声明。 |
-| `startup_failed` 或 `startup_timeout` | 该模型加该参数的服务未就绪。看对应 `serve-*.log` 区分参数校验、算子库、显存、加载时间和 TP。 |
+| `startup_failed` 或 `startup_timeout` | 该模型加该参数的服务未就绪。看对应 `serve-*.log` 区分参数校验、算子库、显存、加载时间和 TP。`capability.odgmhmmm` 的原文是空闲显存小于 `gpu-memory-utilization × 设备容量`，发生在 `init_device`，不是请求阶段。 |
 | `short_failed`、`cross_block_failed` 或 `context_…_failed` | 已有可用端点，错误发生在相应请求。保留 HTTP 错误和诸如 161002、EZ1001 的引擎错误码。 |
 | `decoded_unverified` | 请求连续生成成功。结合引擎配置日志、算子或运行时 trace 继续检查实际 KV dtype。 |
 | `decoded` 加 `runtime_kv_dtype=int8` | 在当前候选的日志中同时观察到 INT8 写入和 DecodeOnly 读回。不同后端需要相应的实际读写证据。 |
