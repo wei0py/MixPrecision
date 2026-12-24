@@ -1,5 +1,7 @@
 # MixPrecision 推理评测
 
+飞廉的优化顺序、Harness 接口、每步的测试和上线门槛见 [飞廉混合精度优化路线与验收矩阵](docs/feilian-optimization-roadmap.md)。现有 ModelArts 与 MTP 能力探测作业见 [精度探测矩阵](docs/benchmark-precision-matrix.md)。
+
 ## ModelArts 开发机
 
 在已有 CANN 9.1.0 和 Feilian 环境的开发容器内运行。入口使用 `verl910` 或当前激活的 `verl-cann91-py312` 的 Python 3.12，Feilian 从 `/home/ma-user/anaconda3/envs/feilian910` 启动，JiuwenSwarm 使用 `/home/ma-user/work/compile_vllm/jiuwenswarm-venv/bin`。默认模型是 Qwen3.5-4B，TP=1，显存利用率 0.5。

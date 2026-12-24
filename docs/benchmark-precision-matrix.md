@@ -116,6 +116,8 @@ mode=agent_baseline backend=ascend runtime_source=image vllm_path=容器内飞�
 
 ## 5. 飞廉 / vLLM 优化目标
 
+按实验执行时，使用 [飞廉混合精度优化路线与验收矩阵](feilian-optimization-roadmap.md) 中的开发顺序、对照组、实机证据和回退条件。
+
 1. **先建准确的性能画像。** 用 K1 做读写正确性参照。把 Agent E2E 拆到模型等待、prefill、decode、工具和重试。确认真实请求中哪一段占主要时间。
 2. **优先验证直接读取 INT8 paged KV 的 decode 路径。** 当前 eager 路径每一步 gather 历史 KV，再物化 BF16 临时张量后运行 FIA。分卡型核对 CANN/TorchNPU 支持的 cache 布局、逐 token/逐 head scale、GQA、block table 和计算 dtype。可用时在 attention 内融合反量化。收益以长上下文 TPOT、峰值显存、并发容量和 Agent E2E 对照验证。若 prefill 或线性层耗时占主导，再按测量决定优先做前缀复用、prefill 或 W8A8。
 3. **把精度选择接进请求调度。** 由 Harness 传请求精度，执行端返回实际精度。先用独立实例验证策略，再实现单实例在同一 decode step 共享模型权重、按 KV dtype 分组，并把 dtype 和 scale 布局纳入缓存标识。记录长短请求间排队影响以及升级到高精度的时间成本。
