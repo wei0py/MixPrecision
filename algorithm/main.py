@@ -15,6 +15,7 @@ from pathlib import Path
 
 from evaluate import load_items
 from agent_baseline import PRECISIONS, load_baseline_items
+import capability
 import modelarts
 
 TARGET_DTYPES = {"int4_per_token_head", "int8_per_token_head"}
@@ -354,7 +355,7 @@ def check_environment(output_dir):
 def baseline_precisions(value):
     names = [name.strip() for name in value.split(",")]
     if not set(names) <= PRECISIONS.keys() or len(names) != len(set(names)):
-        raise argparse.ArgumentTypeError("请从 bf16,fp16,int8,int4 选择，以逗号分隔且不要重复")
+        raise argparse.ArgumentTypeError(f"请从 {','.join(PRECISIONS)} 选择，以逗号分隔且不要重复")
     return names
 
 
@@ -391,7 +392,7 @@ def build_parser():
     parser.add_argument("--profile", choices=(modelarts.PROFILE,),
                         help="使用 ModelArts 910B4 / Qwen3.5-4B 的运行参数")
     parser.add_argument("--mode", type=lambda value: value.replace("_", "-"),
-                        choices=("check", "baseline", "4", "8", "dual", "experiment", "agent-baseline"),
+                        choices=("check", "capability", "baseline", "4", "8", "dual", "experiment", "agent-baseline"),
                         default=os.environ.get("MODE"))
     parser.add_argument("--baseline-precisions", type=baseline_precisions,
                         help="Agent 基线 KV 精度，逗号分隔")
@@ -399,6 +400,7 @@ def build_parser():
                         help="每批并行运行的 Agent 基线精度数")
     parser.add_argument("--model-dtype", choices=("bfloat16", "float16"),
                         help="各实例的模型计算 dtype")
+    parser.add_argument("--quantization", help="显式指定 checkpoint 对应的 vLLM 量化方法")
     parser.add_argument("--npu-devices", help="并行基线可使用的逻辑 NPU 列表，以逗号分隔")
     parser.add_argument("--baseline-repeats", type=positive_int, default=1,
                         help="每档 Agent 基线中整个评测集的重复次数")
@@ -436,6 +438,22 @@ def build_parser():
                         help="每个 JiuwenSwarm 任务的超时秒数")
     parser.add_argument("--startup-timeout", type=positive_int, default=900,
                         help="每个 vLLM 实例等待 /v1/models 就绪的秒数")
+    probe = parser.add_argument_group("capability 模式")
+    probe.add_argument("--inventory-only", action="store_true", help="只检查硬件和 vLLM 环境，无需模型资产")
+    probe.add_argument("--kv-cache-dtypes", type=capability.kv_cache_dtypes, default=capability.DEFAULT_KV_DTYPES,
+                       help="按顺序试跑的 vLLM KV dtype，逗号分隔")
+    probe.add_argument("--probe-contexts", type=capability.context_lengths, default=(),
+                       help="额外探测的固定输入 token 数，逗号分隔")
+    probe.add_argument("--probe-block-size", type=positive_int, default=128)
+    probe.add_argument("--probe-output-tokens", type=positive_int, default=8)
+    probe.add_argument("--probe-timeout", type=positive_int, default=180,
+                       help="每个能力探测 HTTP 请求的超时秒数")
+    probe.add_argument("--probe-serving", choices=("eager", "prefix", "graph"), default="eager")
+    probe.add_argument("--probe-model-runner", choices=("1", "2", "auto"), default="1")
+    probe.add_argument("--speculative-config", type=capability.json_object,
+                       help="能力探测使用的 vLLM speculative config，JSON 对象")
+    probe.add_argument("--vllm-python", type=Path,
+                       help="vLLM 启动器实际使用的 Python，用于记录运行时能力")
     parser.add_argument("--tool-call-parser", help="Agent 使用的 vLLM 工具调用解析器")
     parser.add_argument("--output-dir", type=Path)
     parser.add_argument("--log-dir", type=Path)
@@ -454,7 +472,7 @@ def main():
         if args.backend == "ascend":
             try:
                 logical_devices = modelarts.configure_devices(os.environ)
-                if logical_devices and args.mode != "check":
+                if logical_devices and args.mode != "check" and not args.inventory_only:
                     count = len(modelarts.device_ids(logical_devices))
                     if args.tensor_parallel_size > count:
                         parser.error(f"TP={args.tensor_parallel_size} 超过当前可见的 {count} 张逻辑 NPU")
@@ -498,16 +516,22 @@ def main():
             parser.error("--jiuwenswarm-precision-policy 需要 JiuwenSwarm 单档 BF16 基线")
     if args.mode == "agent-baseline" and args.evaluator == "direct":
         parser.error("--mode agent-baseline 使用 JiuwenSwarm 评测器")
+    if args.speculative_config is not None and args.mode != "capability":
+        parser.error("--speculative-config 当前用于 capability 模式")
+    if args.inventory_only and args.mode != "capability":
+        parser.error("--inventory-only 需要 --mode capability")
 
-    if args.mode != "check":
+    model, config = None, {}
+    if args.mode != "check" and not args.inventory_only:
         if not 0 < args.gpu_memory_utilization <= 1:
             parser.error("--gpu-memory-utilization 必须在 (0, 1] 内")
         try:
             model = model_path(args, assets).resolve()
             config = json.loads((model / "config.json").read_text(encoding="utf-8"))
-            data = dataset_path(args, assets).resolve()
-            read_dataset = load_baseline_items if args.mode == "agent-baseline" else load_items
-            samples = len(read_dataset(data))
+            if args.mode != "capability":
+                data = dataset_path(args, assets).resolve()
+                read_dataset = load_baseline_items if args.mode == "agent-baseline" else load_items
+                samples = len(read_dataset(data))
         except (OSError, ValueError) as error:
             parser.error(str(error))
 
@@ -533,6 +557,26 @@ def main():
                 }
             return check_vllm_command(command, output_dir, runtime=runtime)
         return check_environment(output_dir)
+
+    if args.mode == "capability":
+        backend = "ascend" if backend == "auto" else backend
+        try:
+            if backend == "ascend" and not use_modelarts:
+                logical_devices = modelarts.configure_devices(os.environ)
+            if (model is not None and logical_devices
+                    and len(modelarts.device_ids(logical_devices)) < args.tensor_parallel_size):
+                raise ValueError(f"TP={args.tensor_parallel_size} 超过当前可见的 NPU 数")
+            args.max_model_len = args.max_model_len or 4096
+            if model is not None and args.probe_output_tokens < 2:
+                raise ValueError("连续解码探测至少需要两个输出 token")
+            longest_input = max((args.probe_block_size + 3, *args.probe_contexts))
+            if model is not None and longest_input + args.probe_output_tokens > args.max_model_len:
+                raise ValueError("能力探测的输入和输出 token 总数超过 --max-model-len")
+        except ValueError as error:
+            parser.error(str(error))
+        output_path = Path(output_dir or "/output").resolve()
+        return capability.run(args, command, model, config, backend, output_path,
+                              Path(log_dir or output_path).resolve())
 
     if backend == "auto":
         backend = "ascend" if importlib.util.find_spec("vllm_ascend") else "cuda"
@@ -571,6 +615,7 @@ def main():
         MIXKV_LOGICAL_DEVICES=logical_devices,
         MIXKV_BACKEND=backend,
         MIXKV_MODEL_DTYPE=args.model_dtype,
+        MIXKV_QUANTIZATION=args.quantization or "",
         MIXKV_TP=str(args.tensor_parallel_size),
         MIXKV_MAX_LEN=str(max_model_len),
         MIXKV_MEMORY=str(args.gpu_memory_utilization),

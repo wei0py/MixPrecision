@@ -1,14 +1,29 @@
 #!/bin/bash
-set +u
-source /usr/local/Ascend/cann-9.1.0/set_env.sh
-if [[ -r /usr/local/Ascend/nnal/atb/set_env.sh ]]; then
-  source /usr/local/Ascend/nnal/atb/set_env.sh
+set -eo pipefail
+algorithm_dir=$(cd "$(dirname "$0")" && pwd)
+conda_envs=${MIXKV_MODELARTS_CONDA_ENVS:-/home/ma-user/anaconda3/envs}
+python=${MIXKV_MTP_PYTHON:-${MIXKV_MODELARTS_PYTHON:-$conda_envs/verl910/bin/python}}
+cann_env=${MIXKV_CANN_ENV:-/usr/local/Ascend/cann-9.1.0/set_env.sh}
+atb_env=${MIXKV_ATB_ENV:-/usr/local/Ascend/nnal/atb/set_env.sh}
+atb_lib=${MIXKV_ATB_LIB:-/usr/local/Ascend/nnal/atb/9.1.0/atb/cxx_abi_1/lib}
+if [[ ! -x "$python" ]]; then
+  printf '无法执行 MTP Python %s\n' "$python" >&2
+  exit 2
 fi
-ATB_LIB=/usr/local/Ascend/nnal/atb/9.1.0/atb/cxx_abi_1/lib
-export LD_LIBRARY_PATH="$ATB_LIB${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-export ASCEND_HOME_PATH=/usr/local/Ascend/cann-9.1.0
-export VLLM_WORKER_MULTIPROC_METHOD=spawn
-echo "LD_LIBRARY_PATH=$LD_LIBRARY_PATH" >&2
-ldd /home/ma-user/anaconda3/envs/feilian910/lib/python3.12/site-packages/torch_npu/lib/libop_plugin_atb.so | grep atb >&2
+set +u
+if [[ -r "$cann_env" ]]; then
+  source "$cann_env"
+  export ASCEND_HOME_PATH=${ASCEND_HOME_PATH:-$(dirname "$cann_env")}
+elif [[ -n "${MIXKV_CANN_ENV:-}" ]]; then
+  printf '无法读取 CANN 环境脚本 %s\n' "$cann_env" >&2
+  exit 2
+fi
+if [[ -r "$atb_env" ]]; then
+  source "$atb_env"
+fi
 set -u
-exec /home/ma-user/anaconda3/envs/verl910/bin/python -u main.py --output-to-logs "$@"
+if [[ -d "$atb_lib" ]]; then
+  export LD_LIBRARY_PATH="$atb_lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+fi
+export VLLM_WORKER_MULTIPROC_METHOD=${VLLM_WORKER_MULTIPROC_METHOD:-spawn}
+exec "$python" -u "$algorithm_dir/main.py" --output-to-logs "$@"
