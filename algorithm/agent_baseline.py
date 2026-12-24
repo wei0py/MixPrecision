@@ -15,13 +15,14 @@ from pathlib import Path
 
 from agent import Agent, AgentFailure
 from evaluate import (
-    POLICY_BITS, REQUESTED_CACHE, STAGE_STATUS, endpoint, interrupt_evaluation, load_items, probe_pools,
+    FP8_KV_DTYPES, POLICY_BITS, REQUESTED_CACHE, STAGE_STATUS, endpoint, interrupt_evaluation, load_items, probe_pools,
     write_json,
 )
 from model_trace import TraceProxy
 
 
-PRECISIONS = {"bf16": "baseline", "fp16": "baseline", "int8": "8", "int4": "4"}
+PRECISIONS = {"bf16": "baseline", "fp16": "baseline", "int8": "8", "int4": "4",
+              **{dtype: dtype for dtype in FP8_KV_DTYPES}}
 WARMUP_ITEM = {"id": "warmup", "task": "warmup", "prompt": "请只回复 WARMUP_OK。", "expected": "WARMUP_OK"}
 
 
@@ -105,6 +106,7 @@ def score(rows):
         "verified_tool_tasks": sum(row["required_tool_ok"] for row in tool_tasks),
         "tool_tasks": len(tool_tasks),
         "tool_results": sum(row["tool_result_count"] for row in rows),
+        "mean_task_latency_seconds": statistics.fmean(row["seconds"] for row in rows),
         "task_latency_seconds": distribution(row["seconds"] for row in rows),
         "completed_task_latency_seconds": distribution(
             row["seconds"] for row in rows if row["status"] == "completed"
@@ -168,6 +170,7 @@ def run_precision(data, out, precision):
     write_json(out / "metrics.json", {
         "requested_precision": precision, "requested_kv_cache_dtype": REQUESTED_CACHE[mode],
         "model_dtype": os.environ.get("MIXKV_MODEL_DTYPE", "bfloat16"),
+        "requested_quantization": os.environ.get("MIXKV_QUANTIZATION") or None,
         "device_group": os.environ.get("MIXKV_STAGE_DEVICE_GROUP") or None,
         "repeats": repeats, "samples": len(items), "warmup_status": warmup["status"],
         "evaluation_wall_seconds": elapsed,
@@ -197,6 +200,8 @@ def compare(reference, candidate):
         "regressions": sum(base["task_success"] and not trial["task_success"] for base, trial in pairs),
         "improvements": sum(trial["task_success"] and not base["task_success"] for base, trial in pairs),
         "completed_pairs": len(completed),
+        "mean_task_latency_delta_seconds": statistics.fmean(trial["seconds"] - base["seconds"]
+                                                          for base, trial in pairs),
         "median_task_latency_delta_seconds": (
             statistics.median(trial["seconds"] - base["seconds"] for base, trial in completed)
             if completed else None
@@ -230,7 +235,7 @@ def render(report):
                      f"{overall['answer_exact_match']:.1%} | {overall['task_success_rate']:.1%} | "
                      f"{metrics['successful_tasks_per_second']:.3f} |")
 
-    columns = ("| 精度 | 任务 | 成功 / 尝试 | 答案 EM | 工具通过 | Agent P50 / P95 秒 | "
+    columns = ("| 精度 | 任务 | 成功 / 尝试 | 答案 EM | 工具通过 | Agent 均值 / P50 / P95 秒 | "
                "模型 P50 / P95 秒 | TTFT P50 / P95 毫秒 | TPOT P50 / P95 毫秒 |")
     lines.extend(["", columns, "|---|---|---:|---:|---:|---:|---:|---:|---:|"])
     for precision, metrics in report["precisions"].items():
@@ -239,8 +244,10 @@ def render(report):
             for field, scale in (("task_latency_seconds", 1), ("model_latency_seconds", 1),
                                  ("model_ttft_seconds", 1000), ("model_tpot_seconds", 1000)):
                 values = stats[field]
-                delays.append(" / ".join(fmt(values[p] * scale if values[p] is not None else None)
-                                         for p in ("p50", "p95")))
+                formatted = [fmt(values[p] * scale if values[p] is not None else None) for p in ("p50", "p95")]
+                if field == "task_latency_seconds":
+                    formatted.insert(0, fmt(stats.get("mean_task_latency_seconds")))
+                delays.append(" / ".join(formatted))
             tool = f"{stats['verified_tool_tasks']}/{stats['tool_tasks']}" if stats["tool_tasks"] else "—"
             lines.append(
                 f"| {precision.upper()} | {group} | {stats['successful_tasks']}/{stats['attempts']} | "
@@ -264,12 +271,14 @@ def render(report):
         comparison = report[f"vs_{reference}"]
         if not comparison:
             continue
-        lines.extend(["", "| 对照 | 配对尝试 | 任务成功率差（百分点） | 双方完成配对 | Agent 延迟差中位数（秒） |",
-                      "|---|---:|---:|---:|---:|"])
+        lines.extend(["", "| 对照 | 配对尝试 | 任务成功率差（百分点） | 双方完成配对 | "
+                      "全体配对 Agent 平均耗时差（秒） | 双方完成耗时差中位数（秒） |",
+                      "|---|---:|---:|---:|---:|---:|"])
         for precision, stats in comparison.items():
             lines.append(
                 f"| {precision.upper()} − {reference.upper()} | {stats['paired_attempts']} | "
                 f"{stats['task_success_delta_pp']:+.1f} | {stats['completed_pairs']} | "
+                f"{fmt(stats['mean_task_latency_delta_seconds'], '+.3f')} | "
                 f"{fmt(stats['median_task_latency_delta_seconds'], '+.3f')} |"
             )
     lines.extend([
@@ -319,6 +328,7 @@ def summarize(data, out, stages):
         "model": Path(os.environ["MODEL"]).name, "backend": os.environ.get("MIXKV_BACKEND"),
         "tensor_parallel_size": tp,
         "model_dtype": os.environ.get("MIXKV_MODEL_DTYPE", "bfloat16"),
+        "requested_quantization": os.environ.get("MIXKV_QUANTIZATION") or None,
         "baseline_parallelism": parallelism, "device_groups": device_groups,
         "max_model_len": int(os.environ["MIXKV_MAX_LEN"]),
         "agent_timeout_seconds": int(os.environ.get("MIXKV_AGENT_TIMEOUT", "180")),

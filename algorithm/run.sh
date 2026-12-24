@@ -150,10 +150,17 @@ with socket.socket() as sock:
     print(sock.getsockname()[1])') || return 1
   local api_base="http://127.0.0.1:$port/v1"
   local log_file="$LOG_DIR/kv$bits.log"
-  local cache_dtype=auto
-  if [[ "$bits" != 16 ]]; then cache_dtype="int${bits}_per_token_head"; fi
+  local cache_dtype
+  case "$bits" in
+    16) cache_dtype=auto;;
+    4|8) cache_dtype="int${bits}_per_token_head";;
+    fp8|fp8_*) cache_dtype="$bits";;
+  esac
   local serve_args=(--kv-cache-dtype "$cache_dtype")
-  if [[ "$bits" != 16 && "$MIXKV_BACKEND" != ascend ]]; then
+  if [[ -n "${MIXKV_QUANTIZATION:-}" ]]; then
+    serve_args+=(--quantization "$MIXKV_QUANTIZATION")
+  fi
+  if [[ ( "$bits" == 4 || "$bits" == 8 || "$bits" == fp8_per_token_head ) && "$MIXKV_BACKEND" != ascend ]]; then
     serve_args+=(--attention-backend TRITON_ATTN)
   fi
   if [[ "${MIXKV_DISABLE_THINKING:-0}" == 1 ]]; then
@@ -309,6 +316,7 @@ run_baseline_stage() {
     bf16|fp16) bits=16;;
     int8) bits=8;;
     int4) bits=4;;
+    fp8|fp8_e4m3|fp8_e5m2|fp8_per_token_head) bits="$precision";;
     *) echo "未知基线精度 $precision" >&2; return 2;;
   esac
   if ! start_pool "$bits" "$group"; then

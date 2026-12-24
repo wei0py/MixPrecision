@@ -83,6 +83,8 @@ def output_dir(mode, evaluator):
     runs = modelarts_root() / "mixkv"
     if mode == "check":
         return runs / "out-feilian-check"
+    if mode == "capability":
+        return runs / "out-feilian-capability"
     if evaluator == "jiuwenswarm":
         return runs / "out-feilian-jiuwen"
     return runs / "out-feilian-direct"

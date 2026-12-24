@@ -17,9 +17,10 @@ from zipfile import BadZipFile, ZipFile
 from agent import Agent
 
 
-POLICY_BITS = {"4": 4, "8": 8, "baseline": 16}
+FP8_KV_DTYPES = ("fp8", "fp8_e4m3", "fp8_e5m2", "fp8_per_token_head")
+POLICY_BITS = {"4": 4, "8": 8, "baseline": 16, **{dtype: dtype for dtype in FP8_KV_DTYPES}}
 REQUESTED_CACHE = {"4": "int4_per_token_head", "8": "int8_per_token_head",
-                   "baseline": "auto", "route": "INT4 / INT8"}
+                   "baseline": "auto", "route": "INT4 / INT8", **{dtype: dtype for dtype in FP8_KV_DTYPES}}
 STAGE_STATUS = {
     "completed": "已完成",
     "completed_with_errors": "部分任务执行失败，已保留评测指标",

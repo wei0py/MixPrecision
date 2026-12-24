@@ -31,6 +31,27 @@ jiuwenswarm-venv/bin/python -m pip install --no-deps \
   'jiuwenswarm-wheels/workswarm-0.2.10+mixprecision.1-py3-none-any.whl'
 ```
 
+## 910B / 飞廉能力探测
+
+先用 `capability` 检查实际 vLLM 环境，再让同一个模型顺序试跑各 KV 档。每档启动独立引擎，执行短请求、跨 KV block 连续生成和可选的固定长度输入。该模式无需加载评测集或 JiuwenSwarm。日志分别记录 CLI 声明、启动、请求阶段和能够观测到的实际 KV dtype。
+
+```bash
+bash algorithm/run-modelarts.sh --mode capability --inventory-only
+
+bash algorithm/run-modelarts.sh --mode capability \
+  --vllm-path "$FEILIAN_ENV" --model-dir "$MODEL_DIR" \
+  --kv-cache-dtypes auto,int8_per_token_head,fp8_e4m3,int4_per_token_head \
+  --probe-contexts 1024,24576 --max-model-len 32768
+```
+
+MTP 上传新版 [algorithm.zip](algorithm.zip)，启动命令填 `bash run-mtp.sh`。下面是单卡 Qwen3.5-4B 的 Argument 示例，按镜像和挂载情况填写环境目录和模型子路径。
+
+```text
+mode=capability backend=ascend runtime_source=image vllm_path=容器内飞廉环境目录 model_subpath=/downloaded_models/Qwen3.5-4B tensor_parallel_size=1 gpu_memory_utilization=0.5 kv_cache_dtypes=auto,int8_per_token_head,fp8_e4m3,int4_per_token_head probe_contexts=1024,24576 max_model_len=32768
+```
+
+探索环境的默认结果在 `mixkv/out-feilian-capability/capability.*/`，MTP 结果和服务日志在 `LOG_DIR/capability.*/`。先看 `report.md`，再用 `report.json`、`runtime.json` 和各档 `serve-*.log` 核对依据。读取不透明启动器的运行时信息时，可另传 `vllm_python` 指定实际启动服务的 Python。[完整测试矩阵和判定口径](docs/benchmark-precision-matrix.md)
+
 ## 生产环境 8 卡自动评测
 
 上传本分支的 `algorithm.zip`，入口选 `main.py`，分配同一容器内的 8 张 NPU，并选择预装 Feilian 和 JiuwenSwarm 的生产镜像。示例使用 `omni_rl_data_zck` 中的 Qwen3.5-35B-A3B 和包内的 24 条评测样本。[算法包](algorithm.zip)
