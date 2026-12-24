@@ -17,16 +17,18 @@
 | 档位 | 权重和激活 | KV | 要回答的问题 | 启动条件 |
 | --- | --- | --- | --- | --- |
 | B0 | BF16 / BF16 | BF16 | 同环境的质量、耗时和容量参考是多少？ | 已有结果。每次对照在相同候选镜像上复跑。 |
-| K1 | BF16 / BF16 | INT8，逐 token、逐 head | 单独降低 KV 精度的质量、TPOT 和容量变化是多少？ | 飞廉 `f78badc`，先用 Qwen3.5-4B、TP=1、eager、关闭 prefix cache。 |
+| K1 | BF16 / BF16 | INT8，逐 token、逐 head | 单独降低 KV 精度的质量、TPOT 和容量变化是多少？ | `f78badc` 已通过首次功能验收。`72b271d` 的 INT8 回归通过。使用 Qwen3.5-4B、TP=1、eager、关闭 prefix cache。 |
 | W1 | INT8 / BF16 | BF16 | 单独压缩权重的收益在哪里？ | 有同源 W8A16 checkpoint，并确认目标卡上的权重算子。 |
 | W2 | INT8 / INT8 | BF16 | W8A8 的矩阵乘收益能否抵消激活量化开销？ | 有兼容 W8A8 checkpoint。静态和动态版本分别标记。与 B0 比较净收益，与 W1 对照增量时记录两者权重量化方法。 |
 | C1 | 通过验收的 W1 或 W2 | INT8 | 模型量化和 KV 量化叠加后，收益和质量如何？ | 飞廉当前的动态 INT8 KV 路径要求无模型量化。这一格待支持。若另测静态 C8，单独标记 scale 来源与布局。 |
 | X1 | W4A16 或 W4A8 | BF16 | 进一步压缩模型是否值得？ | 有同源 checkpoint 和对应 kernel 后逐档验证，记录哪些层实际降精度。 |
-| X2 | BF16 / BF16 | INT4 或 FP8 | KV 进一步压缩是否值得？ | 每种格式独立建档，先验证目标 Ascend 后端的分配、写入、读回和实际 dtype。 |
+| X2 | BF16 / BF16 | INT4 或 FP8 E4M3 | KV 进一步压缩是否值得？ | `72b271d` 在 910B4 确认了两档写入、`DecodeOnly` 读回及连续生成。长上下文、Agent 对照和 910C 待验证。 |
 
 探索线使用 Qwen3.5-4B、TP=1。已有 BF16 Agent 结果为成功 9/24，可用于回归和诊断。生产线使用 Qwen3.5-35B-A3B、TP=4，已有 BF16 作业成功 21/24，逐题平均 37.897 秒。生产记录的实际 KV dtype 和镜像标识待从日志补齐。两条线各有自己的 B0。当前 K1 先在单卡验收，生产线需等对应的 TP=4 后端通过。[已有实测记录](https://github.com/wei0py/MixPrecision/blob/47c7ed6899691ccc3dfbc87cbfee7b30a7fe3b38/docs/进度.md) · [INT8 候选配置约束](https://github.com/wei0py/feilian/blob/f78badcd50e35dc31cea4133cc00724c8771a8f9/vllm-ascend/vllm_ascend/attention/int8_kv_config.py#L38)
 
-探索环境 2026-12-24 作业 `capability.8ppxy7ys` 已含 P0：`feilian910`、Python 3.12.13、CANN 9.1.0、2×910B4、A2、BF16 小矩阵乘通过，实际导入为环境内 `src/`，`vllm` 为 `0.26.0+empty`。同作业的 INT8、FP8 e4m3 和 INT4 均为 `short_failed`（INT8：161002 / EZ0021；后两档：161002 / EZ0020）。未测 `auto`/`bfloat16`。这是未打补丁拷贝。部署 `f78badc` 后的 `capability.ogeshtcq` 汇总 `partial`：`auto` 为 `decoded_unverified`，`int8_per_token_head` 为 `decoded`，FP8 e4m3 与 INT4 仍为 161002 / EZ0020。完整表见 [进度](进度.md#探索环境补丁后-capability2026-12-24)。下一步在同一环境跑 B0 和 K1 的 Agent 对照。
+探索环境 2026-12-24 作业 `capability.8ppxy7ys` 已含 P0：`feilian910`、Python 3.12.13、CANN 9.1.0、2×910B4、A2、BF16 小矩阵乘通过，实际导入为环境内 `src/`，`vllm` 为 `0.26.0+empty`。同作业的 INT8、FP8 e4m3 和 INT4 均为 `short_failed`（INT8：161002 / EZ0021；后两档：161002 / EZ0020）。未测 `auto`/`bfloat16`。这是未打补丁拷贝。部署 `f78badc` 后的 `capability.ogeshtcq` 汇总 `partial`：`auto` 为 `decoded_unverified`，`int8_per_token_head` 为 `decoded`，FP8 e4m3 与 INT4 仍为 161002 / EZ0020。[首版补丁后探测](进度.md#探索环境补丁后-capability2026-12-24)
+
+部署 `72b271d` 后，INT8、FP8 E4M3、INT4 与 BF16 回归的 20-token 和 131-token 手工探针均生成 8 个 token。后续用该提交复跑完整 P1，并在同一环境跑 B0 和 K1 的 Agent 对照。[第二版实测](进度.md#当前状态) · [Feilian PR #1](https://github.com/wei0py/feilian/pull/1)
 
 ```bash
 VLLM_USE_V2_MODEL_RUNNER=0 VLLM_ASCEND_ENABLE_AGENT_HINT=0 \
@@ -91,7 +93,8 @@ mode=agent_baseline backend=ascend runtime_source=image vllm_path=容器内飞�
 | `startup_failed` 或 `startup_timeout` | 该模型加该参数的服务未就绪。看对应 `serve-*.log` 区分参数校验、算子库、显存、加载时间和 TP。 |
 | `short_failed`、`cross_block_failed` 或 `context_…_failed` | 已有可用端点，错误发生在相应请求。保留 HTTP 错误和诸如 161002、EZ1001 的引擎错误码。 |
 | `decoded_unverified` | 请求连续生成成功。结合引擎配置日志、算子或运行时 trace 继续检查实际 KV dtype。 |
-| `decoded` 加 `runtime_kv_dtype=int8` | 在当前候选的日志中同时观察到 INT8 写入和 DecodeOnly 读回。不同后端需要相应的实际读写证据。 |
+| `decoded` 加 `runtime_kv_dtype=int8` | 探测脚本匹配到首版 `f78badc` 的 INT8 写入和 DecodeOnly 读回。 |
+| `72b271d` 的 `Ascend quantized KV` | 在 `serve-*.log` 中核对写入与 `state=DecodeOnly` 读回的 `format` 一致。Qwen3.5-4B 的 INT8/FP8 为 256 bytes per head，INT4 为 128。当前 `main` 的探测脚本识别首版 INT8 日志，第二版成功生成时可能报告 `decoded_unverified`。 |
 
 跨块探测显式传 `--block-size 128`，用 `/tokenize` 构造 131-token 输入，并检查服务返回的输入和输出 token 数。如果引擎重设 block size，用其实际大小调整 `probe_block_size` 后复测。对每格保留运行时能力和 Agent 成功率两项证据。能力探测的多档拒绝是矩阵结果，汇总会保留所有已尝试档位和对应日志。
 

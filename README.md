@@ -2,6 +2,8 @@
 
 飞廉的优化顺序、Harness 接口、每步的测试和上线门槛见 [飞廉混合精度优化路线与验收矩阵](docs/feilian-optimization-roadmap.md)。现有 ModelArts 与 MTP 能力探测作业见 [精度探测矩阵](docs/benchmark-precision-matrix.md)。
 
+最近的实机结果和代码版本见[项目进度](docs/进度.md)与[项目总索引](docs/项目总索引.md)。
+
 ## ModelArts 开发机
 
 在已有 CANN 9.1.0 和 Feilian 环境的开发容器内运行。入口使用 `verl910` 或当前激活的 `verl-cann91-py312` 的 Python 3.12，Feilian 从 `/home/ma-user/anaconda3/envs/feilian910` 启动，JiuwenSwarm 使用 `/home/ma-user/work/compile_vllm/jiuwenswarm-venv/bin`。默认模型是 Qwen3.5-4B，TP=1，显存利用率 0.5。
@@ -36,6 +38,8 @@ jiuwenswarm-venv/bin/python -m pip install --no-deps \
 ## 910B / 飞廉能力探测
 
 先用 `capability` 检查实际 vLLM 环境，再让同一个模型顺序试跑各 KV 档。每档启动独立引擎，执行短请求、跨 KV block 连续生成和可选的固定长度输入。该模式无需加载评测集或 JiuwenSwarm。日志分别记录 CLI 声明、启动、请求阶段和能够观测到的实际 KV dtype。
+
+飞廉 `72b271d` 已在 910B4、Qwen3.5-4B、TP=1 上通过 INT8、FP8 E4M3、INT4 和 BF16 回归的短请求与 131-token 探针。[合入 INT8 分支的 Feilian PR](https://github.com/wei0py/feilian/pull/1)
 
 ```bash
 bash algorithm/run-modelarts.sh --mode capability --inventory-only
