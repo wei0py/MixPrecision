@@ -26,7 +26,7 @@
 
 探索线使用 Qwen3.5-4B、TP=1。已有 BF16 Agent 结果为成功 9/24，可用于回归和诊断。生产线使用 Qwen3.5-35B-A3B、TP=4，已有 BF16 作业成功 21/24，逐题平均 37.897 秒。生产记录的实际 KV dtype 和镜像标识待从日志补齐。两条线各有自己的 B0。当前 K1 先在单卡验收，生产线需等对应的 TP=4 后端通过。[已有实测记录](https://github.com/wei0py/MixPrecision/blob/47c7ed6899691ccc3dfbc87cbfee7b30a7fe3b38/docs/进度.md) · [INT8 候选配置约束](https://github.com/wei0py/feilian/blob/f78badcd50e35dc31cea4133cc00724c8771a8f9/vllm-ascend/vllm_ascend/attention/int8_kv_config.py#L38)
 
-探索环境 2026-12-24 作业 `capability.8ppxy7ys` 已含 P0：`feilian910`、Python 3.12.13、CANN 9.1.0、2×910B4、A2、BF16 小矩阵乘通过，实际导入为环境内 `src/`，`vllm` 为 `0.26.0+empty`。同作业的 INT8、FP8 e4m3 和 INT4 均为 `short_failed`（INT8：161002 / EZ0021；后两档：161002 / EZ0020）。未测 `auto`/`bfloat16`。这是未打补丁拷贝，不是 `f78badc` 的验收结果。完整表见 [进度](进度.md#探索环境飞廉能力探测2026-12-24)。能力探测通过后，在已更新的 ModelArts 环境跑 B0 和 K1 的 Agent 对照。
+探索环境 2026-12-24 作业 `capability.8ppxy7ys` 已含 P0：`feilian910`、Python 3.12.13、CANN 9.1.0、2×910B4、A2、BF16 小矩阵乘通过，实际导入为环境内 `src/`，`vllm` 为 `0.26.0+empty`。同作业的 INT8、FP8 e4m3 和 INT4 均为 `short_failed`（INT8：161002 / EZ0021；后两档：161002 / EZ0020）。未测 `auto`/`bfloat16`。这是未打补丁拷贝。部署 `f78badc` 后的 `capability.ogeshtcq` 汇总 `partial`：`auto` 为 `decoded_unverified`，`int8_per_token_head` 为 `decoded`，FP8 e4m3 与 INT4 仍为 161002 / EZ0020。完整表见 [进度](进度.md#探索环境补丁后-capability2026-12-24)。下一步在同一环境跑 B0 和 K1 的 Agent 对照。
 
 ```bash
 VLLM_USE_V2_MODEL_RUNNER=0 VLLM_ASCEND_ENABLE_AGENT_HINT=0 \
