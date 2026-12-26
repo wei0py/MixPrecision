@@ -1,8 +1,8 @@
 # MixPrecision 推理评测
 
-飞廉的优化顺序、Harness 接口、每步的测试和上线门槛见 [飞廉混合精度优化路线与验收矩阵](docs/feilian-optimization-roadmap.md)。现有 ModelArts 与 MTP 能力探测作业见 [精度探测矩阵](docs/benchmark-precision-matrix.md)。
+**现行基线（2026-12-26 起）**：vLLM 0.35.0 + vLLM-Ascend 0.35.0rc1（wei0py mixkv 分支）。现行任务和实机结果见[项目进度](docs/进度.md)与[项目总索引](docs/项目总索引.md)。飞廉 0.26 / CANN 9.1 的进度已冻结在 [归档](docs/归档-飞廉0.26进度.md)，下面的 ModelArts / MTP 操作说明仍针对那套环境，尚未迁到 v0.35。
 
-最近的实机结果和代码版本见[项目进度](docs/进度.md)与[项目总索引](docs/项目总索引.md)。
+飞廉时期的优化顺序见 [飞廉混合精度优化路线与验收矩阵](docs/feilian-optimization-roadmap.md)。飞廉能力探测作业见 [精度探测矩阵](docs/benchmark-precision-matrix.md)。
 
 ## ModelArts 开发机
 

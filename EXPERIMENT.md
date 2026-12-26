@@ -1,5 +1,7 @@
 # WiseMLOps 方案一实验
 
+> 本页是飞廉 0.26 / 生产作业说明。现行基线为 vLLM 0.35.0 + vLLM-Ascend 0.35.0rc1，见 [docs/进度.md](docs/进度.md)。飞廉进度已冻结在 [docs/归档-飞廉0.26进度.md](docs/归档-飞廉0.26进度.md)。
+
 ## JiuwenSwarm 单精度基线
 
 ### 数据和作业配置
