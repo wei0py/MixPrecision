@@ -107,6 +107,8 @@ vllm bench serve --dataset-name timed_trace --dataset-path /tmp/conversation_tra
 
 MixKV 服务需开启 `mixed_kv_cache_config.enabled`。对照端不要加 `--send-precision`（或加了也会被拒绝 / 忽略）。
 
+INT4 候选可用 `--send-precision --precision-override int4` 在相同样本上跑全 INT4。启用 `packed_pages` 和 `packed_int4` 后再验证容量收益。对照时采用 JSON 中以整轮 wall time 计算的 `output_tokens_per_s`，同时核对失败数、实际 prompt tokens、TTFT 和 TPOT。如果已有结果来自早期客户端，先核对是否存在 SSE 提前断流或 reasoning token 未计入 TTFT 的情况。
+
 ```bash
 # MixKV：50% INT8 与 50% BF16 同实例
 python dataset/mixkv-perf/run_mixed_bench.py \

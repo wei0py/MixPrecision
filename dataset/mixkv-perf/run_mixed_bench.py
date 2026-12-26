@@ -13,6 +13,7 @@ import statistics
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from http.client import HTTPException
 from pathlib import Path
 from typing import Any
 from urllib.error import HTTPError, URLError
@@ -57,6 +58,7 @@ def chat(base_url: str, model: str, row: dict[str, Any], *, send_precision: bool
         "ignore_eos": True,
         "stream": True,
         "stream_options": {"include_usage": True},
+        "return_token_ids": True,
     }
     precision = row.get("kv_cache_precision")
     if send_precision and precision:
@@ -68,7 +70,8 @@ def chat(base_url: str, model: str, row: dict[str, Any], *, send_precision: bool
     )
     started = time.perf_counter()
     first_token = None
-    completion_tokens = 0
+    last_token = None
+    done = False
     usage = {}
     try:
         with urlopen(request, timeout=timeout) as response:
@@ -78,15 +81,22 @@ def chat(base_url: str, model: str, row: dict[str, Any], *, send_precision: bool
                     continue
                 data = line[5:].strip()
                 if data == "[DONE]":
+                    done = True
                     break
                 chunk = json.loads(data)
+                if chunk.get("error"):
+                    raise ValueError(str(chunk["error"]))
                 if chunk.get("usage"):
                     usage = chunk["usage"]
-                delta = (chunk.get("choices") or [{}])[0].get("delta") or {}
-                if delta.get("content"):
+                choice = (chunk.get("choices") or [{}])[0]
+                delta = choice.get("delta") or {}
+                if choice.get("token_ids") or delta.get("reasoning") or delta.get("content"):
+                    last_token = time.perf_counter()
                     if first_token is None:
-                        first_token = time.perf_counter()
-                    completion_tokens += 1
+                        first_token = last_token
+        tokens = usage.get("completion_tokens")
+        if not done or tokens != payload["max_completion_tokens"] or first_token is None or last_token is None:
+            raise ValueError(f"Incomplete stream: expected {payload['max_completion_tokens']} tokens, got {tokens}")
     except HTTPError as error:
         detail = error.read().decode("utf-8", errors="replace")
         return {
@@ -96,19 +106,18 @@ def chat(base_url: str, model: str, row: dict[str, Any], *, send_precision: bool
             "error": detail[:500],
             "kv_cache_precision": precision if send_precision else None,
         }
-    except (URLError, TimeoutError, json.JSONDecodeError, KeyError) as error:
+    except (URLError, TimeoutError, HTTPException, ValueError, KeyError) as error:
         return {
             "id": row.get("id"),
             "ok": False,
             "status": None,
-            "error": str(error),
+            "error": str(error)[:500],
             "kv_cache_precision": precision if send_precision else None,
         }
     ended = time.perf_counter()
-    tokens = int(usage.get("completion_tokens") or completion_tokens)
     latency = ended - started
-    ttft = (first_token - started) if first_token is not None else latency
-    tpot = ((latency - ttft) / max(tokens - 1, 1)) if tokens else None
+    ttft = first_token - started
+    tpot = (last_token - first_token) / (tokens - 1) if tokens > 1 else None
     return {
         "id": row.get("id"),
         "ok": True,
@@ -116,6 +125,7 @@ def chat(base_url: str, model: str, row: dict[str, Any], *, send_precision: bool
         "seconds": round(latency, 6),
         "ttft_seconds": round(ttft, 6),
         "tpot_seconds": None if tpot is None else round(tpot, 6),
+        "prompt_tokens": usage.get("prompt_tokens"),
         "completion_tokens": tokens,
         "kv_cache_precision": precision if send_precision else None,
     }
@@ -126,6 +136,7 @@ def summarize(results: list[dict[str, Any]]) -> dict[str, Any]:
     failed = [row for row in results if not row.get("ok")]
     latencies = [row["seconds"] for row in ok]
     ttfts = [row["ttft_seconds"] for row in ok]
+    tpots = [row["tpot_seconds"] for row in ok if row.get("tpot_seconds") is not None]
     tokens = sum(row.get("completion_tokens") or 0 for row in ok)
     wall = sum(latencies)
     return {
@@ -142,18 +153,27 @@ def summarize(results: list[dict[str, Any]]) -> dict[str, Any]:
             "p50": round(percentile(ttfts, 0.50), 6),
             "p95": round(percentile(ttfts, 0.95), 6),
         },
+        "tpot_seconds": {
+            "p50": round(percentile(tpots, 0.50), 6),
+            "p95": round(percentile(tpots, 0.95), 6),
+        },
         "approx_output_tokens_per_s": round(tokens / wall, 4) if wall else 0.0,
         "errors": [{"id": row.get("id"), "status": row.get("status"), "error": row.get("error")} for row in failed[:8]],
     }
 
 
-def run(args: argparse.Namespace) -> dict[str, Any]:
+def prepare_rows(args: argparse.Namespace) -> list[dict[str, Any]]:
     rows = load_rows(args.dataset)
     if args.limit:
         rows = rows[: args.limit]
     if args.precision_override:
         for row in rows:
             row["kv_cache_precision"] = args.precision_override
+    return rows
+
+
+def run(args: argparse.Namespace) -> dict[str, Any]:
+    rows = prepare_rows(args)
     started = time.perf_counter()
     results: list[dict[str, Any]] = []
     if args.schedule and any("arrival_ms" in row for row in rows):
@@ -196,15 +216,13 @@ def main() -> None:
     parser.add_argument("--timeout", type=float, default=180)
     parser.add_argument("--limit", type=int)
     parser.add_argument("--send-precision", action="store_true", help="Send vllm_xargs.kv_cache_precision (mixkv only)")
-    parser.add_argument("--precision-override", choices=("bf16", "int8", "auto"))
+    parser.add_argument("--precision-override", choices=("bf16", "int8", "int4", "auto"))
     parser.add_argument("--schedule", action="store_true", help="Honor arrival_ms in burst-schedule.jsonl")
     parser.add_argument("--output", type=Path)
     parser.add_argument("--dry-run", action="store_true", help="Load the dataset and exit without sending requests")
     args = parser.parse_args()
     if args.dry_run:
-        rows = load_rows(args.dataset)
-        if args.limit:
-            rows = rows[: args.limit]
+        rows = prepare_rows(args)
         precisions = {}
         for row in rows:
             key = row.get("kv_cache_precision") or "unset"
