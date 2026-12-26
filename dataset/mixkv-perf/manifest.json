@@ -1,0 +1,56 @@
+{
+  "seed": 910,
+  "files": [
+    {
+      "name": "custom-256.jsonl",
+      "count": 64,
+      "target_chars": 256,
+      "output_tokens": 64
+    },
+    {
+      "name": "custom-1024.jsonl",
+      "count": 64,
+      "target_chars": 1024,
+      "output_tokens": 128
+    },
+    {
+      "name": "custom-2048.jsonl",
+      "count": 32,
+      "target_chars": 2048,
+      "output_tokens": 128
+    },
+    {
+      "name": "sharegpt-like.json",
+      "count": 48,
+      "format": "sharegpt"
+    },
+    {
+      "name": "mixed-25.jsonl",
+      "count": 64,
+      "int8_ratio": 0.25,
+      "target_chars": 1024
+    },
+    {
+      "name": "mixed-50.jsonl",
+      "count": 64,
+      "int8_ratio": 0.5,
+      "target_chars": 1024
+    },
+    {
+      "name": "mixed-75.jsonl",
+      "count": 64,
+      "int8_ratio": 0.75,
+      "target_chars": 1024
+    },
+    {
+      "name": "prefix-share.jsonl",
+      "count": 32,
+      "shared_prefix_chars": 2075
+    },
+    {
+      "name": "burst-schedule.jsonl",
+      "count": 64,
+      "span_ms": 2232
+    }
+  ]
+}

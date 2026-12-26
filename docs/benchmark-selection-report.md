@@ -2,7 +2,7 @@
 
 调研日期 2026-12-25 · 飞廉 / vLLM 推理服务、JiuwenSwarm Harness 与隔离执行环境
 
-> **选型进行中，尚未冻结。** 本报告写于飞廉 0.26 语境。2026-12-26 起现行基线为 vLLM 0.35.0 + vLLM-Ascend 0.35.0rc1，需按新栈确认首期必跑项后再写入 [进度](进度.md)。飞廉期进度见 [归档](归档-飞廉0.26进度.md)。
+> **选型进行中，尚未全部冻结。** 本报告写于飞廉 0.26 语境。2026-12-26 起现行基线为 vLLM 0.35.0 + vLLM-Ascend 0.35.0rc1。同 batch 混精度的引擎压测负载已写入 [dataset/mixkv-perf](../dataset/mixkv-perf/README.md)。无沙箱质量题已写入 [dataset/harness](../dataset/harness/README.md)；需要沙箱的基准只留 [dataset/sandbox](../dataset/sandbox/README.md) 的 FETCH，当前环境不能跑。飞廉期进度见 [归档](归档-飞廉0.26进度.md)。
 
 ## 首期采用什么
 
