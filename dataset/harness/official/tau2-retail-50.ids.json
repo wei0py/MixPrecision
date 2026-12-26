@@ -1,0 +1,13 @@
+{
+  "name": "retail_50",
+  "source": "https://github.com/sierra-research/tau2-bench/blob/main/data/tau2/task_subsets/retail_50.json",
+  "sandbox": false,
+  "note": "Official τ² Retail 50 task ids. Running them needs the tau2-bench simulator, not dataset/sandbox containers. Do not treat this file as the full tasks.json.",
+  "task_ids": [
+    "6", "8", "11", "13", "14", "16", "17", "18", "19", "21",
+    "22", "23", "25", "26", "30", "32", "36", "38", "39", "40",
+    "42", "47", "49", "50", "52", "53", "56", "58", "59", "63",
+    "64", "65", "66", "68", "70", "71", "74", "78", "79", "80",
+    "83", "85", "86", "89", "97", "102", "104", "105", "107", "112"
+  ]
+}

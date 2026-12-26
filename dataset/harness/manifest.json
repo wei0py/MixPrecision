@@ -1,0 +1,38 @@
+{
+  "seed": 910,
+  "sandbox": false,
+  "files": [
+    {
+      "name": "ruler-niah.jsonl",
+      "count": 6,
+      "sandbox": false,
+      "benchmarks": [
+        "ruler-niah"
+      ]
+    },
+    {
+      "name": "longbench-offline.jsonl",
+      "count": 6,
+      "sandbox": false,
+      "benchmarks": [
+        "longbench-offline"
+      ]
+    },
+    {
+      "name": "bfcl-offline.jsonl",
+      "count": 8,
+      "sandbox": false,
+      "benchmarks": [
+        "bfcl-offline"
+      ]
+    },
+    {
+      "name": "tau2-retail-offline.jsonl",
+      "count": 8,
+      "sandbox": false,
+      "benchmarks": [
+        "tau2-retail-offline"
+      ]
+    }
+  ]
+}

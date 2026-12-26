@@ -1,0 +1,42 @@
+# Harness 评测（不需要沙箱）
+
+这一目录给 **Harness 成功率 / 质量诊断** 用。工具模拟和评分都在当前进程里完成，**不启动容器、不执行模型生成的代码、不改宿主机包**。当前 910B 环境可以跑。
+
+需要隔离执行环境的 SWE / Terminal / AppWorld 在 [`../sandbox/`](../sandbox/README.md)，**现在不要跑**。
+
+引擎吞吐对照仍在 [`../mixkv-perf/`](../mixkv-perf/README.md)。
+
+## 文件
+
+由 `generate.py`（种子 910）生成，全部带 `"sandbox": false`。
+
+| 文件 | 对应选型 | 怎么判 |
+| --- | --- | --- |
+| `../agent-baseline.jsonl` | 本地 24 题（5/5 工程回归） | 既有 JiuwenSwarm / `evaluate.py`。`file_lookup` 只把 `fixture` 写到工作目录，不是容器沙箱 |
+| `tau2-retail-offline.jsonl` | τ²-Bench Retail 的**离线接线子集** | 模型只输出 tool JSON；用 `expected_calls` 比对。不是官方 50 题模拟器 |
+| `bfcl-offline.jsonl` | BFCL 多轮的**离线函数调用子集** | 同上。无外部 HTTP API |
+| `ruler-niah.jsonl` | RULER 针状检索 | 答案与 `expected` 精确匹配 |
+| `longbench-offline.jsonl` | LongBench 风格的长日志问答 | 精确匹配 ticket id |
+| `official/tau2-retail-50.ids.json` | 官方 Retail 50 的 task id 冻结 | 要跑官方 τ² 需另装 `tau2-bench`，见 `official/FETCH.md` |
+| `official/ACEBench.md` / `official/VitaBench.md` | ACEBench、VitaBench | 不需要沙箱；当前环境先用 BFCL 离线接线 |
+
+这些离线子集用来在没有沙箱、没有官方模拟器时先把 MixKV 的 `kv_cache_precision` 接到 Harness 评分。官方全量成绩仍以 FETCH 后的原协议为准。
+
+## 怎么跑
+
+```bash
+python dataset/harness/generate.py
+
+python dataset/harness/run_offline_eval.py \
+  --dataset dataset/harness/ruler-niah.jsonl \
+  --base-url http://127.0.0.1:8000 \
+  --model "$MODEL_DIR" \
+  --send-precision \
+  --output /tmp/ruler-niah.json
+```
+
+把 `--dataset` 换成 `bfcl-offline.jsonl`、`tau2-retail-offline.jsonl`、`longbench-offline.jsonl`。
+
+模型被要求在 tool 题里只输出 `{"name":"...","arguments":{...}}`，或 `NO_CALL`。不要让它在当前环境 `exec` 这段 JSON。
+
+本地 24 题仍走原来的 Agent 入口，不要用 `run_offline_eval.py` 评 `file_lookup` 的工具副作用。
