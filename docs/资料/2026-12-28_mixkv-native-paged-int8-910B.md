@@ -134,4 +134,17 @@ PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}" python benchmarks/paged_c8_decode.p
 - **通过条件**为进程退出码为 0，日志包含 `"int8_kv_layout": "ND"` 和 `"check_only": true` 的结果。与同量化值 BF16 对照的最坏请求相对 L2 ≤ 3%，同时通过逐元素 BF16 与稠密 FP32 校验（`rtol=0.04, atol=0.02`）。仅 K/V 页的字节数预期为 INT8 1,048,576、BF16 2,097,152；JSON 另列 scale 字节数。请回传完整结果 JSON。
 - **失败时**请回传完整 `paged-int8-nd-910b.log`，包括异常栈和 CANN 错误码，并附 `npu-smi info`、CANN、torch / TorchNPU 版本及两个仓库的 SHA。
 
-先用结果确认当前 CANN 的 256 维 INT8 ND 读取是否可用。通过后再拆分量化、KV 写入和只读 attention 的成本，并评估 640-token 物理页映射。吞吐、整模与三档混批验收留到后续阶段。
+### 复测结果
+
+`c983223` 在同卡上两次运行均成功退出并得到相同 JSON。**910B4 / CANN 9.3.0.P253 已通过这一组 16/4/256、128-token 页、并发 1、上下文 512 的单层 INT8 ND 读入和数值验收。** [复测原始结果](https://github.com/wei0py/MixPrecision/pull/29#issuecomment-8149411768)
+
+| 指标 | 结果 |
+| --- | ---: |
+| 与同量化值 BF16 对照的最坏请求相对 L2 | 0.3502%（门槛 3%） |
+| 与同量化值 BF16 对照的最大绝对误差 | 0.001953125 |
+| 与原始 BF16 输入对照的相对 L2 | 1.5896% |
+| 逐元素 BF16 与稠密 FP32 对照 | 通过 |
+| INT8 / BF16 K/V 页字节数 | 1,048,576 / 2,097,152 |
+| INT8 K/V scale 字节数 | 4,096 |
+
+下一步在 128-token 页上对比 INT8 ND 与 BF16 的只读 attention，先在相同形状上计时，再扩到更长上下文和更高并发。随后分别测量量化、ND 分页写入和完整 decode step 的开销。640-token 物理页映射、整模吞吐及三档混批待后续验证。
