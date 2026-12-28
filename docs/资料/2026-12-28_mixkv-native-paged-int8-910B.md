@@ -116,16 +116,15 @@ python tests/e2e/nightly/single_node/model_runner_v2/mixed_kv_smoke.py \
 
 ## 在 910B 验证 INT8 ND 分页读取
 
-沿用本报告的 910B 单卡、CANN `9.3.0.P253`、TorchNPU `2.13.0.post1` 和 [vLLM `08bdd90`](https://github.com/wei0py/vllm/commit/08bdd9040dae60bc38b6ff925f0237a8b7ba62f3)。vLLM-Ascend 从 `5390003` 切到 [vLLM-Ascend `0bf5523`](https://github.com/wei0py/vllm-ascend/commit/0bf5523e8b8b21e6bbffacc9a27a88e5a3b8bccc)（`mixkv/v0.35.0rc1-probe-paged-int8-nd`）。
+首轮 vLLM-Ascend [`0bf5523`](https://github.com/wei0py/vllm-ascend/commit/0bf5523e8b8b21e6bbffacc9a27a88e5a3b8bccc) 在 910B4 单卡、CANN `9.3.0.P253`、torch `2.13.0+cpu`、TorchNPU `2.13.0.post1` 和 [vLLM `08bdd90`](https://github.com/wei0py/vllm/commit/08bdd9040dae60bc38b6ff925f0237a8b7ba62f3) 上运行。首次 FIA 调用以 `561103 / EZ0010` 失败，进程退出码为 1，同卡复跑一致。ND 的 per-channel K/V scale 是 `[4, 1, 256]`，报错列出的形状为 `[1, 4, 1, 256]`、`[1, 4, 256]` 或 `[1, 1024]`。数值对照未开始，256 维 ND 读取兼容性仍待验证。[首轮结果](https://github.com/wei0py/MixPrecision/pull/29#issuecomment-8149284972)
 
-第一轮只跑 1 组，使用 Qwen3.5-4B 的 16 个 Q heads、4 个 KV heads、head size 256。页大小 128 tokens，并发 1，上下文 512。探针在 CPU 按逆序 block table 预填真实 INT8 ND 页，随后传给 FIA，继续使用 BNSD query 和静态 per-channel scale。BF16 对照使用同一批 INT8 codes 和 scales 还原的 K/V。
+同一 Ascend 分支的 [`c983223`](https://github.com/wei0py/vllm-ascend/commit/c983223dbd41afa25c1fd24391c47a81c85cbb77) 将 ND 的 K/V scale 调整为 `[1, 4, 1, 256]`。复测沿用上面的环境和 vLLM `08bdd90`，只跑首轮的 1 组。使用 Qwen3.5-4B 的 16 个 Q heads、4 个 KV heads、head size 256，页大小 128 tokens，并发 1，上下文 512。探针在 CPU 按逆序 block table 预填真实 INT8 ND 页，随后传给 FIA，继续使用 BNSD query 和静态 per-channel scale。BF16 对照使用同一批 INT8 codes 和 scales 还原的 K/V。
 
-激活原 910B venv，再从 vLLM-Ascend 源码仓库运行以下命令。
+激活原 910B venv，在服务器已有的 vLLM-Ascend checkout 中增量更新并运行探针。
 
 ```sh
 git fetch https://github.com/wei0py/vllm-ascend.git mixkv/v0.35.0rc1-probe-paged-int8-nd
-git worktree add --detach ../vllm-ascend-int8-nd 0bf5523e8b8b21e6bbffacc9a27a88e5a3b8bccc
-cd ../vllm-ascend-int8-nd
+git switch --detach c983223dbd41afa25c1fd24391c47a81c85cbb77
 PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}" python benchmarks/paged_c8_decode.py \
   --device 0 --int8-kv-layout ND --check-only \
   --heads 16 --kv-heads 4 --head-size 256 \
