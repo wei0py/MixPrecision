@@ -116,7 +116,7 @@ python tests/e2e/nightly/single_node/model_runner_v2/mixed_kv_smoke.py \
 
 ## 在 910B 验证 INT8 ND 分页读取
 
-首轮 vLLM-Ascend [`0bf5523`](https://github.com/wei0py/vllm-ascend/commit/0bf5523e8b8b21e6bbffacc9a27a88e5a3b8bccc) 在 910B4 单卡、CANN `9.3.0.P253`、torch `2.13.0+cpu`、TorchNPU `2.13.0.post1` 和 [vLLM `08bdd90`](https://github.com/wei0py/vllm/commit/08bdd9040dae60bc38b6ff925f0237a8b7ba62f3) 上运行。首次 FIA 调用以 `561103 / EZ0010` 失败，进程退出码为 1，同卡复跑一致。ND 的 per-channel K/V scale 是 `[4, 1, 256]`，报错列出的形状为 `[1, 4, 1, 256]`、`[1, 4, 256]` 或 `[1, 1024]`。数值对照未开始，256 维 ND 读取兼容性仍待验证。[首轮结果](https://github.com/wei0py/MixPrecision/pull/29#issuecomment-8149284972)
+首轮 vLLM-Ascend [`0bf5523`](https://github.com/wei0py/vllm-ascend/commit/0bf5523e8b8b21e6bbffacc9a27a88e5a3b8bccc) 在 910B4 单卡、CANN `9.3.0.P253`、torch `2.13.0+cpu`、TorchNPU `2.13.0.post1` 和 [vLLM `08bdd90`](https://github.com/wei0py/vllm/commit/08bdd9040dae60bc38b6ff925f0237a8b7ba62f3) 上运行。首次 FIA 调用以 `561103 / EZ0010` 失败，进程退出码为 1，同卡复跑一致。ND 的 per-channel K/V scale 是 `[4, 1, 256]`，报错列出的形状为 `[1, 4, 1, 256]`、`[1, 4, 256]` 或 `[1, 1024]`。数值对照未开始。当时还不能判定 256 维 ND 读取是否可用；后续 `c983223` 复测见下方。[首轮结果](https://github.com/wei0py/MixPrecision/pull/29#issuecomment-8149284972)
 
 同一 Ascend 分支的 [`c983223`](https://github.com/wei0py/vllm-ascend/commit/c983223dbd41afa25c1fd24391c47a81c85cbb77) 将 ND 的 K/V scale 调整为 `[1, 4, 1, 256]`。复测沿用上面的环境和 vLLM `08bdd90`，只跑首轮的 1 组。使用 Qwen3.5-4B 的 16 个 Q heads、4 个 KV heads、head size 256，页大小 128 tokens，并发 1，上下文 512。探针在 CPU 按逆序 block table 预填真实 INT8 ND 页，随后传给 FIA，继续使用 BNSD query 和静态 per-channel scale。BF16 对照使用同一批 INT8 codes 和 scales 还原的 K/V。
 
@@ -146,5 +146,13 @@ PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}" python benchmarks/paged_c8_decode.p
 | 逐元素 BF16 与稠密 FP32 对照 | 通过 |
 | INT8 / BF16 K/V 页字节数 | 1,048,576 / 2,097,152 |
 | INT8 K/V scale 字节数 | 4,096 |
+
+两次运行的原始 JSON 相同：
+
+```json
+{"batch_size": 1, "context": 512, "lengths": [512], "block_size": 128, "num_heads": 16, "num_kv_heads": 4, "head_size": 256, "int8_kv_layout": "ND", "check_only": true, "accuracy": {"max_abs_vs_bf16_with_same_quantized_values": 0.001953125, "worst_request_relative_l2_vs_bf16_with_same_quantized_values": 0.0035021330695599318, "relative_l2_vs_original_bf16": 0.015895997799341734}, "memory": {"bf16_page_bytes": 2097152, "int8_page_bytes": 1048576, "int8_read_scale_bytes": 4096}}
+```
+
+复测环境补充：Python `3.12.13`，vLLM-Ascend `c983223dbd41afa25c1fd24391c47a81c85cbb77`，配套 vLLM `08bdd90`。这一组通过的是单层读入与数值门槛，不是只读 attention 计时、写入成本或整模验收。
 
 下一步在 128-token 页上对比 INT8 ND 与 BF16 的只读 attention，先在相同形状上计时，再扩到更长上下文和更高并发。随后分别测量量化、ND 分页写入和完整 decode step 的开销。640-token 物理页映射、整模吞吐及三档混批待后续验证。
