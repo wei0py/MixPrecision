@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | `wei0py/vllm` | `mixkv/v0.35.0-int4` | [`08bdd9040dae60bc38b6ff925f0237a8b7ba62f3`](https://github.com/wei0py/vllm/commit/08bdd9040dae60bc38b6ff925f0237a8b7ba62f3) |
 | `wei0py/vllm-ascend` | `mixkv/v0.35.0rc1-probe-paged-int8-nd` | [`c983223dbd41afa25c1fd24391c47a81c85cbb77`](https://github.com/wei0py/vllm-ascend/commit/c983223dbd41afa25c1fd24391c47a81c85cbb77) |
-| `wei0py/MixPrecision` 的 runner 与数据 | 基线快照 | [`9759eef50c46d92a3b7195060d0eb1f625624fe0`](https://github.com/wei0py/MixPrecision/commit/9759eef50c46d92a3b7195060d0eb1f625624fe0) |
+| `wei0py/MixPrecision` 的 runner 与数据 | 基线快照 | [`656293d617b30826d986019ad717dfef0ad23887`](https://github.com/wei0py/MixPrecision/commit/656293d617b30826d986019ad717dfef0ad23887) |
 
 版本选择基于三组实测。`c983223` 的 INT8 ND 单层读取在 16/4/256、128-token 页、并发 1、上下文 512 上通过。与同量化值 BF16 对照的相对 L2 为 0.35%，真实 INT8 K/V 页占用为 BF16 的一半。`e02037f` 的固定页融合读取适合作为压缩路径对照，同轮质量逐题一致，但三档 mixed 吞吐只有全 BF16 的 28%–30%。`13d022f` 的分页 QDQ 接近 BF16 吞吐，物理 KV 页为 BF16，适合作为原生分页路径的性能参照。所有历史数字都用同卡新跑的基线复核。[ND 复测](https://github.com/wei0py/MixPrecision/pull/29#issuecomment-8149411768) · [固定页融合报告](2026-12-28_mixkv-verified-fused-gather-910B.md) · [分页 QDQ 报告](2026-12-28_mixkv-paged-qdq-fused-decode-910B.md)
 
