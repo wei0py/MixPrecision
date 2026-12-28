@@ -113,3 +113,38 @@ python tests/e2e/nightly/single_node/model_runner_v2/mixed_kv_smoke.py \
   --model "$MODEL_DIR" --mode int4 --optimize-decode --fuse-decode-kv \
   --log native-int8-5390003-smoke.log
 ```
+
+## 在 910B 验证 INT8 ND 分页读取
+
+首轮 vLLM-Ascend [`0bf5523`](https://github.com/wei0py/vllm-ascend/commit/0bf5523e8b8b21e6bbffacc9a27a88e5a3b8bccc) 在 910B4 单卡、CANN `9.3.0.P253`、torch `2.13.0+cpu`、TorchNPU `2.13.0.post1` 和 [vLLM `08bdd90`](https://github.com/wei0py/vllm/commit/08bdd9040dae60bc38b6ff925f0237a8b7ba62f3) 上运行。首次 FIA 调用以 `561103 / EZ0010` 失败，进程退出码为 1，同卡复跑一致。ND 的 per-channel K/V scale 是 `[4, 1, 256]`，报错列出的形状为 `[1, 4, 1, 256]`、`[1, 4, 256]` 或 `[1, 1024]`。数值对照未开始，256 维 ND 读取兼容性仍待验证。[首轮结果](https://github.com/wei0py/MixPrecision/pull/29#issuecomment-8149284972)
+
+同一 Ascend 分支的 [`c983223`](https://github.com/wei0py/vllm-ascend/commit/c983223dbd41afa25c1fd24391c47a81c85cbb77) 将 ND 的 K/V scale 调整为 `[1, 4, 1, 256]`。复测沿用上面的环境和 vLLM `08bdd90`，只跑首轮的 1 组。使用 Qwen3.5-4B 的 16 个 Q heads、4 个 KV heads、head size 256，页大小 128 tokens，并发 1，上下文 512。探针在 CPU 按逆序 block table 预填真实 INT8 ND 页，随后传给 FIA，继续使用 BNSD query 和静态 per-channel scale。BF16 对照使用同一批 INT8 codes 和 scales 还原的 K/V。
+
+激活原 910B venv，在服务器已有的 vLLM-Ascend checkout 中增量更新并运行探针。
+
+```sh
+git fetch https://github.com/wei0py/vllm-ascend.git mixkv/v0.35.0rc1-probe-paged-int8-nd
+git switch --detach c983223dbd41afa25c1fd24391c47a81c85cbb77
+PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}" python benchmarks/paged_c8_decode.py \
+  --device 0 --int8-kv-layout ND --check-only \
+  --heads 16 --kv-heads 4 --head-size 256 \
+  --block-size 128 --batch-sizes 1 --contexts 512 > paged-int8-nd-910b.log 2>&1
+```
+
+- **通过条件**为进程退出码为 0，日志包含 `"int8_kv_layout": "ND"` 和 `"check_only": true` 的结果。与同量化值 BF16 对照的最坏请求相对 L2 ≤ 3%，同时通过逐元素 BF16 与稠密 FP32 校验（`rtol=0.04, atol=0.02`）。仅 K/V 页的字节数预期为 INT8 1,048,576、BF16 2,097,152；JSON 另列 scale 字节数。请回传完整结果 JSON。
+- **失败时**请回传完整 `paged-int8-nd-910b.log`，包括异常栈和 CANN 错误码，并附 `npu-smi info`、CANN、torch / TorchNPU 版本及两个仓库的 SHA。
+
+### 复测结果
+
+`c983223` 在同卡上两次运行均成功退出并得到相同 JSON。**910B4 / CANN 9.3.0.P253 已通过这一组 16/4/256、128-token 页、并发 1、上下文 512 的单层 INT8 ND 读入和数值验收。** [复测原始结果](https://github.com/wei0py/MixPrecision/pull/29#issuecomment-8149411768)
+
+| 指标 | 结果 |
+| --- | ---: |
+| 与同量化值 BF16 对照的最坏请求相对 L2 | 0.3502%（门槛 3%） |
+| 与同量化值 BF16 对照的最大绝对误差 | 0.001953125 |
+| 与原始 BF16 输入对照的相对 L2 | 1.5896% |
+| 逐元素 BF16 与稠密 FP32 对照 | 通过 |
+| INT8 / BF16 K/V 页字节数 | 1,048,576 / 2,097,152 |
+| INT8 K/V scale 字节数 | 4,096 |
+
+下一步在 128-token 页上对比 INT8 ND 与 BF16 的只读 attention，先在相同形状上计时，再扩到更长上下文和更高并发。随后分别测量量化、ND 分页写入和完整 decode step 的开销。640-token 物理页映射、整模吞吐及三档混批待后续验证。
