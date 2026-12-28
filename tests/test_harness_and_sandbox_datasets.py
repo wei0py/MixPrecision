@@ -38,6 +38,7 @@ class HarnessDatasetTest(unittest.TestCase):
                 self.assertIs(row["sandbox"], False)
                 self.assertIn("id", row)
                 self.assertIn("prompt", row)
+                self.assertIn(row["kv_cache_precision"], {"bf16", "int8", "int4"})
 
     def test_offline_scorer_and_dry_run(self):
         ruler = json.loads((HARNESS / "ruler-niah.jsonl").read_text().splitlines()[0])
@@ -49,6 +50,9 @@ class HarnessDatasetTest(unittest.TestCase):
         missing = next(json.loads(line) for line in (HARNESS / "bfcl-offline.jsonl").read_text().splitlines()
                        if json.loads(line)["id"].endswith("missing"))
         self.assertTrue(score_item(missing, "NO_CALL")["ok"])
+        self.assertFalse(score_item(missing, "")["ok"])
+        self.assertFalse(score_item(missing, "I will not call a tool")["ok"])
+        self.assertFalse(score_item(missing, "{not-json")["ok"])
 
         dry = subprocess.run(
             [sys.executable, str(HARNESS / "run_offline_eval.py"),
@@ -57,6 +61,15 @@ class HarnessDatasetTest(unittest.TestCase):
         )
         self.assertEqual(json.loads(dry.stdout)["count"], 6)
         self.assertIs(json.loads(dry.stdout)["sandbox"], False)
+        self.assertEqual(json.loads(dry.stdout)["precisions"], {"bf16": 2, "int8": 2, "int4": 2})
+
+        pi_dry = subprocess.run(
+            [sys.executable, str(HARNESS / "run_pi_harness.py"),
+             "--dataset", str(HARNESS / "ruler-niah.jsonl"), "--model", "unused", "--dry-run"],
+            check=True, capture_output=True, text=True,
+        )
+        self.assertEqual(json.loads(pi_dry.stdout)["count"], 6)
+        self.assertEqual(json.loads(pi_dry.stdout)["agent"], "pi")
 
     def test_sandbox_lane_has_no_runnable_tasks(self):
         self.assertTrue((SANDBOX / "README.md").read_text(encoding="utf-8").startswith("# 沙箱赛道"))

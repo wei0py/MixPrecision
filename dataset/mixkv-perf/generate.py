@@ -13,6 +13,7 @@ QUESTION = (
     "Summarize whether any device in the log is outside the approved threshold. "
     "Reply with one word: ok."
 )
+THREE_WAY = ("bf16", "int8", "int4")
 
 
 def pad_prompt(target_chars: int) -> str:
@@ -40,6 +41,18 @@ def mixed_row(prefix: str, index: int, target_chars: int, output_tokens: int, pr
 
 def write_jsonl(path: Path, rows: list[dict]) -> None:
     path.write_text("".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows), encoding="utf-8")
+
+
+def spread_low_precision(index: int, count: int, low_count: int) -> bool:
+    """Return True when this index should take the low-precision slot.
+
+    Bresenham spacing keeps the requested ratio while interleaving bf16 and
+    quantized requests, so a concurrent client actually mixes formats in one
+    decode batch.
+    """
+    if count <= 0:
+        return False
+    return ((index + 1) * low_count) // count > (index * low_count) // count
 
 
 def generate(output_dir: Path) -> dict:
@@ -72,16 +85,35 @@ def generate(output_dir: Path) -> dict:
     mixed_specs = (("mixed-25.jsonl", 0.25), ("mixed-50.jsonl", 0.50), ("mixed-75.jsonl", 0.75))
     for name, int8_ratio in mixed_specs:
         rows = []
+        int8_count = round(64 * int8_ratio)
         for index in range(64):
-            precision = "int8" if index < round(64 * int8_ratio) else "bf16"
+            precision = "int8" if spread_low_precision(index, 64, int8_count) else "bf16"
             rows.append(mixed_row(Path(name).stem, index, 1024, 128, precision))
         write_jsonl(output_dir / name, rows)
-        manifest["files"].append({"name": name, "count": 64, "int8_ratio": int8_ratio, "target_chars": 1024})
+        manifest["files"].append({
+            "name": name,
+            "count": 64,
+            "int8_ratio": int8_ratio,
+            "interleaved": True,
+            "target_chars": 1024,
+        })
+
+    three_way_rows = []
+    for index in range(63):
+        three_way_rows.append(mixed_row("mixed-3way", index, 1024, 128, THREE_WAY[index % 3]))
+    write_jsonl(output_dir / "mixed-3way.jsonl", three_way_rows)
+    manifest["files"].append({
+        "name": "mixed-3way.jsonl",
+        "count": len(three_way_rows),
+        "precisions": list(THREE_WAY),
+        "interleaved": True,
+        "target_chars": 1024,
+    })
 
     prefix = pad_prompt(2048)
     prefix_rows = []
     for index in range(32):
-        precision = "int8" if index % 2 else "bf16"
+        precision = THREE_WAY[index % 3]
         unique = f" Session {index:03d} asks for the latest ticket id only."
         prefix_rows.append({
             "id": f"prefix-{index:03d}",
@@ -106,7 +138,31 @@ def generate(output_dir: Path) -> dict:
         })
         arrival += 40 if index % 8 else 4
     write_jsonl(output_dir / "burst-schedule.jsonl", burst_rows)
-    manifest["files"].append({"name": "burst-schedule.jsonl", "count": 64, "span_ms": burst_rows[-1]["arrival_ms"]})
+    manifest["files"].append({
+        "name": "burst-schedule.jsonl",
+        "count": 64,
+        "span_ms": burst_rows[-1]["arrival_ms"],
+        "precisions": ["bf16", "int8"],
+    })
+
+    burst_3way = []
+    arrival = 0
+    for index in range(63):
+        burst_3way.append({
+            "id": f"burst-3way-{index:03d}",
+            "prompt": pad_prompt(512),
+            "output_tokens": 64,
+            "arrival_ms": arrival,
+            "kv_cache_precision": THREE_WAY[index % 3],
+        })
+        arrival += 40 if index % 8 else 4
+    write_jsonl(output_dir / "burst-schedule-3way.jsonl", burst_3way)
+    manifest["files"].append({
+        "name": "burst-schedule-3way.jsonl",
+        "count": len(burst_3way),
+        "span_ms": burst_3way[-1]["arrival_ms"],
+        "precisions": list(THREE_WAY),
+    })
 
     (output_dir / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     return manifest

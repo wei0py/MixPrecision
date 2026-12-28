@@ -10,25 +10,28 @@ from typing import Any
 CALL_RE = re.compile(r"\{.*\}", re.S)
 
 
-def parse_calls(text: str) -> list[dict[str, Any]]:
+def parse_calls(text: str) -> list[dict[str, Any]] | None:
     stripped = text.strip()
-    if stripped == "NO_CALL" or not stripped:
+    if stripped == "NO_CALL":
         return []
+    if not stripped:
+        return None
     try:
         payload = json.loads(stripped)
     except json.JSONDecodeError:
         match = CALL_RE.search(stripped)
         if not match:
-            return []
+            return None
         try:
             payload = json.loads(match.group(0))
         except json.JSONDecodeError:
-            return []
+            return None
     if isinstance(payload, dict) and "name" in payload:
         return [payload]
     if isinstance(payload, list):
-        return [item for item in payload if isinstance(item, dict) and "name" in item]
-    return []
+        calls = [item for item in payload if isinstance(item, dict) and "name" in item]
+        return calls if calls or payload == [] else None
+    return None
 
 
 def calls_match(actual: list[dict[str, Any]], expected: list[dict[str, Any]]) -> bool:
@@ -49,7 +52,11 @@ def score_item(item: dict[str, Any], output: str) -> dict[str, Any]:
         ok = normalize_answer(output) == normalize_answer(item["expected"])
         return {"id": item["id"], "ok": ok, "score": method, "output": output}
     if method == "tool_calls":
+        expected = item.get("expected_calls") or []
+        if not expected:
+            ok = output.strip() == "NO_CALL"
+            return {"id": item["id"], "ok": ok, "score": method, "output": output, "actual_calls": []}
         actual = parse_calls(output)
-        ok = calls_match(actual, item.get("expected_calls") or [])
-        return {"id": item["id"], "ok": ok, "score": method, "output": output, "actual_calls": actual}
+        ok = actual is not None and calls_match(actual, expected)
+        return {"id": item["id"], "ok": ok, "score": method, "output": output, "actual_calls": actual or []}
     raise ValueError(f"unsupported score method: {method}")
