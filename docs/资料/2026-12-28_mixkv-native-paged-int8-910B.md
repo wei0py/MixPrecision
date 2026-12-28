@@ -1,0 +1,115 @@
+# MixKV 原生分页 INT8 单层 A/B 910B 实测（2026-12-28）
+
+日期：2026-12-28。对象：[原生分页 INT8 单层 A/B](2026-12-28_mixkv-native-paged-int8.md)。引擎为 [vLLM `08bdd90`](https://github.com/wei0py/vllm/commit/08bdd9040dae60bc38b6ff925f0237a8b7ba62f3) + [vLLM-Ascend `5390003`](https://github.com/wei0py/vllm-ascend/commit/5390003e7a6b5b3a39cb70d448ea54a2213b02a0)（分支 `mixkv/v0.35.0rc1-native-paged-int8`）。Ascend 910B 单卡。默认探针形状为 16 个 Q heads、4 个 KV heads、head size 256，与 Qwen3.5-4B full attention 一致。
+
+本报告记录 PR #26 待测项的 910B 结果。**默认形状下原生 INT8 页兼容性未通过，不能进入默认可计时验收。** `5390003` 的三档版本切换 smoke 通过。Harness 与整模 A/B 未重跑。
+
+## 环境与版本
+
+| 项 | 值 |
+| --- | --- |
+| 设备 | Ascend 910B（32GB），单卡 |
+| CANN | 9.3.0.P253，aarch64 |
+| Python | 3.12.13 |
+| torch / torch_npu | 2.13.0+cpu / 2.13.0.post1 |
+| vLLM | 0.35.0，`08bdd90`（`mixkv/v0.35.0-int4`） |
+| vLLM-Ascend | `5390003`（`mixkv/v0.35.0rc1-native-paged-int8`） |
+| 探针 | `benchmarks/paged_c8_decode.py` |
+| 默认形状 | `--heads 16 --kv-heads 4 --head-size 256` |
+
+## 1. 默认形状兼容性
+
+按候选文档命令分别跑 128 与 640-token 页，并发 1/4/16、上下文 512/2048/4096，共 18 组。脚本在首个 FIA 调用失败后中止，因此又按组单独复跑，确认每一组的拒绝原因相同。同卡复跑 4096 上下文，结论不变。
+
+| 页大小 | 组数 | 结果 | CANN 报错 |
+| --- | ---: | --- | --- |
+| 128 | 9 | 全部失败 | `Invalid_Argument(EZ0026): Parameter headDim of FusedInferAttentionScore has incorrect value 256. Reason: IFA GQA with KV NZ only support 128.` |
+| 640 | 9 | 全部失败 | `Invalid_Argument(EZ0026): Parameter blockSize of FusedInferAttentionScore has incorrect value 640. Reason: When Page Attention is enabled, blockSize can not be larger than 512.` |
+
+128 页在默认 head size 256 上被 CANN 拒绝，数值对照和计时都没有开始。640 页先被页大小上限拒绝；把 `--head-size` 改成 128 后，640 仍因 `blockSize > 512` 失败。同一诊断下，512-token 页可以通过。当前 FIA 不能直接使用 hybrid attention 的 640 物理页。
+
+完整报错要点：
+
+```text
+RuntimeError: npu_fused_infer_attention_score_symint:... call aclnnFusedInferAttentionScoreV3 failed, error code is 561103
+Invalid_Argument(EZ0026): Parameter headDim of FusedInferAttentionScore has incorrect value 256. Reason: IFA GQA with KV NZ only support 128.
+Failed to execute tiling.
+Kernel GetWorkspace failed. opType: 15
+FusedInferAttentionScore LaunchAicore failed.
+```
+
+```text
+RuntimeError: npu_fused_infer_attention_score_symint:... call aclnnFusedInferAttentionScoreV3 failed, error code is 561103
+Invalid_Argument(EZ0026): Parameter blockSize of FusedInferAttentionScore has incorrect value 640. Reason: When Page Attention is enabled, blockSize can not be larger than 512.
+Failed to execute tiling.
+Kernel GetWorkspace failed. opType: 15
+FusedInferAttentionScore LaunchAicore failed.
+```
+
+## 2. 默认形状数值与单层收益
+
+默认形状在计时前失败，因此没有 128/640 页的同量化值数值、页字节数、`attention_only` 或 `decode_step` 验收数据。
+
+## 3. 诊断：CANN 允许的 head size 128
+
+为确认 INT8 NZ 路径本身能否运行，额外用 `--block-size 128 --head-size 128` 跑了同样九组。这组**不是** Qwen3.5-4B 的 256 维验收，只说明 128 维时探针可以完成数值对照和计时。
+
+九组都通过同量化值 BF16 对照：逐元素在脚本容差内，最坏请求相对 L2 为 0.0034–0.0039，低于 3%；首末请求通过稠密 FP32 参考抽查。INT8 页字节数是 BF16 的一半，静态 scale 固定 2048 B。
+
+| 并发 | 上下文 | BF16 页字节 | INT8 页字节 | scale 字节 | 最坏相对 L2 | attention `event_speedup` | decode-step `event_speedup` |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 512 | 1048576 | 524288 | 2048 | 0.00384 | 0.844 | 0.411 |
+| 1 | 2048 | 4194304 | 2097152 | 2048 | 0.00340 | 0.850 | 0.425 |
+| 1 | 4096 | 8388608 | 4194304 | 2048 | 0.00379 | 0.847 | 0.423 |
+| 4 | 512 | 4194304 | 2097152 | 2048 | 0.00370 | 0.860 | 0.428 |
+| 4 | 2048 | 16777216 | 8388608 | 2048 | 0.00383 | 0.863 | 0.429 |
+| 4 | 4096 | 33554432 | 16777216 | 2048 | 0.00386 | 0.853 | 0.423 |
+| 16 | 512 | 16777216 | 8388608 | 2048 | 0.00387 | 0.928 | 0.444 |
+| 16 | 2048 | 67108864 | 33554432 | 2048 | 0.00387 | 0.926 | 0.445 |
+| 16 | 4096 | 134217728 | 67108864 | 2048 | 0.00388 | 1.843 | 0.442 |
+
+同卡复跑 4096：并发 1/4 的 `attention_only` `event_speedup` 仍约 0.85；并发 16 为 2.079。三组 `decode_step` `event_speedup` 分别为 0.428、0.432、0.448。含量化写入后，读取收益没有覆盖写入。
+
+## 4. 版本切换 smoke
+
+`5390003` 仍保留 `e02037f` 的三档混批路径。按候选文档补了一次版本切换 smoke：
+
+| 检查 | 结果 |
+| --- | --- |
+| `test_mixed_kv_decode.py -k cache_bytes` | `2 passed` |
+| `tests/ut/attention/test_mixed_kv.py` | `19 passed` |
+| `mixed_kv_smoke.py --mode int4 --optimize-decode --fuse-decode-kv` | 通过 |
+
+纯 decode forward 4–16 均满足：
+
+- `executed_formats` 覆盖 `bf16` / `int8` / `int4`，每档 8 个 attention 层
+- `fia_calls=8`
+- `fused_kv_layers=8`
+- `verified_fused_kv_layers=8`
+- `converted_layers=0`
+
+smoke 无差异，原生分页 INT8 也还没有接到调度，因此没有重跑 Harness 和整模 A/B。
+
+## 结论
+
+1. **默认形状的原生 INT8 单层 A/B 未通过兼容性门槛。** Qwen3.5-4B 的 head size 256 被当前 CANN 的 IFA GQA + KV NZ 路径拒绝；640 物理页超过 FIA 页大小上限 512。
+2. **128 维诊断可以跑通数值对照，但不能替代默认形状验收。** 该诊断里 INT8 页占用减半；多数组只读 attention 仍慢于 BF16，含量化写入的 decode step 全面更慢。
+3. **`5390003` 版本切换 smoke 通过。** 三档同 forward 的 `fia_calls=8`、`verified_fused_kv_layers=8`。整模质量与吞吐仍以 `e02037f` 的既有结果为参考。
+
+## 复测命令
+
+```sh
+python benchmarks/paged_c8_decode.py \
+  --device 0 --block-size 128 --batch-sizes 1 4 16 --contexts 512 2048 4096 \
+  > native-c8-128.jsonl
+python benchmarks/paged_c8_decode.py \
+  --device 0 --block-size 640 --batch-sizes 1 4 16 --contexts 512 2048 4096 \
+  > native-c8-640.jsonl
+
+export VLLM_WORKER_MULTIPROC_METHOD=spawn
+pytest -q tests/e2e/nightly/single_node/ops/singlecard_ops/triton/test_mixed_kv_decode.py -k cache_bytes
+pytest -q tests/ut/attention/test_mixed_kv.py
+python tests/e2e/nightly/single_node/model_runner_v2/mixed_kv_smoke.py \
+  --model "$MODEL_DIR" --mode int4 --optimize-decode --fuse-decode-kv \
+  --log native-int8-5390003-smoke.log
+```
