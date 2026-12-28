@@ -113,3 +113,26 @@ python tests/e2e/nightly/single_node/model_runner_v2/mixed_kv_smoke.py \
   --model "$MODEL_DIR" --mode int4 --optimize-decode --fuse-decode-kv \
   --log native-int8-5390003-smoke.log
 ```
+
+## 在 910B 验证 INT8 ND 分页读取
+
+沿用本报告的 910B 单卡、CANN `9.3.0.P253`、TorchNPU `2.13.0.post1` 和 [vLLM `08bdd90`](https://github.com/wei0py/vllm/commit/08bdd9040dae60bc38b6ff925f0237a8b7ba62f3)。vLLM-Ascend 从 `5390003` 切到 [vLLM-Ascend `0bf5523`](https://github.com/wei0py/vllm-ascend/commit/0bf5523e8b8b21e6bbffacc9a27a88e5a3b8bccc)（`mixkv/v0.35.0rc1-probe-paged-int8-nd`）。
+
+第一轮只跑 1 组，使用 Qwen3.5-4B 的 16 个 Q heads、4 个 KV heads、head size 256。页大小 128 tokens，并发 1，上下文 512。探针在 CPU 按逆序 block table 预填真实 INT8 ND 页，随后传给 FIA，继续使用 BNSD query 和静态 per-channel scale。BF16 对照使用同一批 INT8 codes 和 scales 还原的 K/V。
+
+激活原 910B venv，再从 vLLM-Ascend 源码仓库运行以下命令。
+
+```sh
+git fetch https://github.com/wei0py/vllm-ascend.git mixkv/v0.35.0rc1-probe-paged-int8-nd
+git worktree add --detach ../vllm-ascend-int8-nd 0bf5523e8b8b21e6bbffacc9a27a88e5a3b8bccc
+cd ../vllm-ascend-int8-nd
+PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}" python benchmarks/paged_c8_decode.py \
+  --device 0 --int8-kv-layout ND --check-only \
+  --heads 16 --kv-heads 4 --head-size 256 \
+  --block-size 128 --batch-sizes 1 --contexts 512 > paged-int8-nd-910b.log 2>&1
+```
+
+- **通过条件**为进程退出码为 0，日志包含 `"int8_kv_layout": "ND"` 和 `"check_only": true` 的结果。与同量化值 BF16 对照的最坏请求相对 L2 ≤ 3%，同时通过逐元素 BF16 与稠密 FP32 校验（`rtol=0.04, atol=0.02`）。仅 K/V 页的字节数预期为 INT8 1,048,576、BF16 2,097,152；JSON 另列 scale 字节数。请回传完整结果 JSON。
+- **失败时**请回传完整 `paged-int8-nd-910b.log`，包括异常栈和 CANN 错误码，并附 `npu-smi info`、CANN、torch / TorchNPU 版本及两个仓库的 SHA。
+
+先用结果确认当前 CANN 的 256 维 INT8 ND 读取是否可用。通过后再拆分量化、KV 写入和只读 attention 的成本，并评估 640-token 物理页映射。吞吐、整模与三档混批验收留到后续阶段。
