@@ -4,7 +4,11 @@ vLLM-Ascend 候选 [`5390003`](https://github.com/wei0py/vllm-ascend/commit/5390
 
 这一步验证纯 INT8 原生分页 attention。线上 C8 后端与探针共用 NZ 页视图、当前 K/V 量化、写入和 FIA 调用。INT8 路径把实际压缩的页和静态 per-channel scale 传给 FIA。BF16 对照走原生 ND 分页。探针使用合成输入和单独校准样本，可以独立于模型服务运行。
 
-用 `5390003` 和原来的配置启动 MixKV 服务时，BF16、INT8、INT4 仍走 `e02037f` 的请求级混批路径。原生 INT8 探针少搬运的历史 KV 只体现在单层结果里。主服务的三档质量和吞吐需要用原来的负载单独核对。
+用 `5390003` 和原来的配置启动 MixKV 服务时，BF16、INT8、INT4 仍走 `e02037f` 的请求级混批路径。原生 INT8 探针的数值、延迟与页占用单独记录。
+
+## 已完成的整模对照
+
+PR #27 测试的是 vLLM `08bdd90` 和 vLLM-Ascend `e02037f`。910B 上三档 smoke 在 FIA 前逐位校验通过，离线及 Pi Harness 均完成 28/28，成功数分别为 21/28、23/28。融合开关前后逐题输出 0 差异。关闭 trace 的 `burst-schedule` c4 从 20.74 提升到 24.95 tok/s，TPOT p95 从 196.8 变为 204.7 ms。`mixed-3way` 的 mixed 相对同轮 BF16 吞吐为 c4 29.9%、c16 28.2%。 [910B 实测报告](2026-12-28_mixkv-verified-fused-gather-910B.md)
 
 ## 先上 910B 跑算子 A/B
 
@@ -35,4 +39,5 @@ python benchmarks/paged_c8_decode.py \
 - [ ] 保存 128 和 640 页的结果，分别覆盖并发 1/4/16、上下文 512/2048/4096，共九组。若驱动拒绝某组，记录页大小、上下文、并发和完整报错。
 - [ ] 确认每组先通过同量化值的数值对照，单请求最坏相对 L2 ≤3%。保存两种页字节数和 scale 开销。
 - [ ] 分别对比 `attention_only` 和 `decode_step` 的 `event_speedup` 与 `wall_speedup`。在同一张卡上复跑，核实长上下文的收益是否能覆盖量化与写入。
-- [ ] 单独复测已有三档 MixKV。用 `--mode int4 --optimize-decode --fuse-decode-kv` 跑 smoke，Qwen3.5-4B 的同一个纯 decode forward 要有 `verified_fused_kv_layers=8` 且 `fia_calls=8`。再按 PR #24 的口径跑离线和 Pi Harness，逐题核对结果，并检查 28/28 完成与历史成功数 21/28、23/28。 [混批回归命令](2026-12-28_mixkv-verified-fused-gather.md)
+- [x] `e02037f` 的三档逐位 smoke、离线和 Pi Harness、关闭 trace 的固定页 A/B 与 c4/c16 三档扫描已完成。 [PR #27](https://github.com/wei0py/MixPrecision/pull/27)
+- [ ] 若用 `5390003` 启动整模服务，只先补一次版本切换 smoke。用 `--mode int4 --optimize-decode --fuse-decode-kv` 确认同一纯 decode forward 的 `verified_fused_kv_layers=8` 和 `fia_calls=8`。出现差异或接入原生分页 INT8 后再重跑 Harness 和整模 A/B。 [混批回归命令](2026-12-28_mixkv-verified-fused-gather.md)
