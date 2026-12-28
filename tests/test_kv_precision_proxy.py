@@ -20,6 +20,9 @@ class KVPrecisionProxyTest(unittest.TestCase):
         precision, rest = proxy.split_precision("/int4/v1/chat/completions")
         self.assertEqual(precision, "int4")
         self.assertEqual(rest, "/v1/chat/completions")
+        precision, rest = proxy.split_precision("/auto/v1/chat/completions")
+        self.assertEqual(precision, "auto")
+        self.assertEqual(rest, "/v1/chat/completions")
 
     def test_inject_precision_and_rewrite_model(self):
         body = json.dumps({"model": "mixkv-int8", "messages": []}).encode()

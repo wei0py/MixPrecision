@@ -9,7 +9,8 @@
 | 端 | 栈 | 请求精度 |
 | --- | --- | --- |
 | **未实现混批（对照）** | 上游 vLLM 0.35.0 + vLLM-Ascend 0.35.0rc1，或 mixkv 关闭 `mixed_kv_cache_config` | 全部 BF16，不能按请求混 INT8 |
-| **MixKV** | [wei0py/vllm](https://github.com/wei0py/vllm) `mixkv/v0.35.0` + [wei0py/vllm-ascend](https://github.com/wei0py/vllm-ascend) `mixkv/v0.35.0rc1` | 全 BF16、全 INT8、全 INT4、25/50/75% INT8 同实例混批、bf16/int8/int4 三档混批 |
+| **MixKV BF16/INT8** | [wei0py/vllm](https://github.com/wei0py/vllm) [`e2120b8`](https://github.com/wei0py/vllm/commit/e2120b800995031648c869165fe235298a747921) + [wei0py/vllm-ascend](https://github.com/wei0py/vllm-ascend) [`6d63207`](https://github.com/wei0py/vllm-ascend/commit/6d6320708b49e951da3059d8d52402d36ee3c752) | 全 BF16、全 INT8、25/50/75% INT8 同实例混批。旧 Ascend 分支会拒绝 INT4 |
+| **MixKV INT4 / decode 优化** | [vLLM `08bdd90`](https://github.com/wei0py/vllm/commit/08bdd9040dae60bc38b6ff925f0237a8b7ba62f3) + [vLLM-Ascend `47d1bbb`](https://github.com/wei0py/vllm-ascend/commit/47d1bbbe3403d04352e1dda0c3e04fc1823d285d) | bf16 / int8 / int4 请求级精度。服务必须加 `mixed_kv_cache_config.enabled=true` |
 
 两端必须用同一模型快照、同一 `--max-model-len`、同一 `gpu_memory_utilization`、同一并发。不要拿飞廉 0.26 的数字对比。
 
@@ -24,7 +25,8 @@
 | `mixed-25.jsonl` / `mixed-50.jsonl` / `mixed-75.jsonl` | custom 字段 + `kv_cache_precision` | MixKV 同实例混批。精度交错排列，c>1 时同一 decode batch 会同时出现 bf16 与 int8。vanilla 的 `vllm bench serve` 会忽略该字段 |
 | `mixed-3way.jsonl` | custom + `kv_cache_precision` | bf16 / int8 / int4 循环交错，测三档同 batch 混批 |
 | `prefix-share.jsonl` | custom + 公共前缀 | 测共享前缀下的 KV 占用。当前 MixKV smoke 关了 prefix caching，先当「长公共上下文」负载 |
-| `burst-schedule.jsonl` | custom + `arrival_ms` | 合成突发到达。本目录的 `run_mixed_bench.py --schedule` 使用 |
+| `burst-schedule.jsonl` | custom + `arrival_ms` | 首轮同口径 fixture：BF16/INT8 各 32 条，交错到达。`run_mixed_bench.py --schedule` 使用 |
+| `burst-schedule-3way.jsonl` | custom + `arrival_ms` | 三档 burst：bf16 / int8 / int4 循环。不要拿它替换首轮 `burst-schedule` 对照 |
 | `manifest.json` | 清单 | 条数与字段说明 |
 
 `prompt` 是英文填充文本，只为凑长度，不是质量题。
@@ -39,6 +41,7 @@
 export VLLM_WORKER_MULTIPROC_METHOD=spawn
 # 对照端：不要加 mixed_kv_cache_config
 # MixKV 端：加上 --additional-config '{"mixed_kv_cache_config":{"enabled":true,"trace":false}}'
+# INT4 / decode 优化复测改用 vLLM 08bdd90 与 vLLM-Ascend 47d1bbb，并保持 enabled=true
 vllm serve "$MODEL_DIR" \
   --host 127.0.0.1 --port 8000 \
   --dtype bfloat16 --kv-cache-dtype auto \
@@ -141,7 +144,9 @@ python dataset/mixkv-perf/run_mixed_bench.py \
   --concurrency 4 --send-precision --precision-override int4
 ```
 
-按客户端并发（batch size）对照全 BF16 / INT8 / INT4 / 混批：
+INT4 必须跑在配套提交上，并打开 `mixed_kv_cache_config.enabled=true`。客户端并发扫描只改变同时发出的请求数；是否同一 decode batch 混批，以 worker trace 为准。
+
+按客户端并发对照全 BF16 / INT8 / INT4 / 混批：
 
 ```bash
 python dataset/mixkv-perf/run_batch_sweep.py \
@@ -153,7 +158,7 @@ python dataset/mixkv-perf/run_batch_sweep.py \
   --output /tmp/mixkv-batch-sweep.json
 ```
 
-突发到达：
+突发到达（首轮 BF16/INT8 口径）：
 
 ```bash
 python dataset/mixkv-perf/run_mixed_bench.py \
@@ -162,7 +167,9 @@ python dataset/mixkv-perf/run_mixed_bench.py \
   --concurrency 4 --send-precision --schedule
 ```
 
-输出看 `ok`、`failed`、`ttft_seconds.p95`、`output_tokens_per_s`、`completed_requests_per_s`。混批是否真的发生，仍要用 MixKV worker trace（`mixed_kv_cache_config.trace=true`）核对同一 decode forward 里同时有 `bf16` 和 `int8`。
+固定页 A/B：同一 fixture、同一模型快照、同一客户端，`--schedule --concurrency 4`，关闭 trace，只切换 `optimize_decode`。三档 smoke 用 `mixed-3way.jsonl`，在同一个纯 decode forward 中核对执行格式。Qwen3.5-4B 打开 `optimize_decode` 时应看到 `executed_formats={"bf16":8,"int8":8,"int4":8}` 且 `fia_calls=8`。三档 burst 用 `burst-schedule-3way.jsonl`。
+
+输出看 `ok`、`failed`、`ttft_seconds.p95`、`tpot_seconds`、以整轮 wall time 计算的 `output_tokens_per_s`、`completed_requests_per_s`。流被截断、缺少 `[DONE]` / usage、或输出 token 数低于固定目标时记失败。混批是否真的发生，仍要用 MixKV worker trace（`mixed_kv_cache_config.trace=true`）核对同一 decode forward 里的格式。
 
 ## 3. 建议对照顺序
 

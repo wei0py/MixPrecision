@@ -120,7 +120,8 @@ def main() -> None:
     Handler.upstream = args.upstream
     Handler.timeout = args.timeout
     server = ThreadingHTTPServer((args.listen, args.port), Handler)
-    print(json.dumps({"listen": f"http://{args.listen}:{args.port}", "upstream": args.upstream}), flush=True)
+    host, port = server.server_address[:2]
+    print(json.dumps({"listen": f"http://{host}:{port}", "upstream": args.upstream}), flush=True)
     server.serve_forever()
 
 

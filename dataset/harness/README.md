@@ -35,9 +35,9 @@ python dataset/harness/run_offline_eval.py \
   --output /tmp/ruler-niah.json
 ```
 
-把 `--dataset` 换成 `bfcl-offline.jsonl`、`tau2-retail-offline.jsonl`、`longbench-offline.jsonl`。汇总同时给出 `completed`（请求完成数）和 `ok`（评分成功数）。`--concurrency` 可并发发请求，便于同一 decode batch 混精度。
+把 `--dataset` 换成 `bfcl-offline.jsonl`、`tau2-retail-offline.jsonl`、`longbench-offline.jsonl`。汇总同时给出 `completed`（请求完成数）和 `ok`（评分成功数）。`--concurrency` 是客户端并发；是否同一 decode batch 混精度以 worker trace 为准。
 
-模型被要求在 tool 题里只输出 `{"name":"...","arguments":{...}}`，或 `NO_CALL`。不要让它在当前环境 `exec` 这段 JSON。
+模型被要求在 tool 题里只输出 `{"name":"...","arguments":{...}}`。期望不调用工具的题只接受 `NO_CALL`；空串、无关文本和坏 JSON 都算评分失败。不要让它在当前环境 `exec` 这段 JSON。
 
 ## Pi Agent harness
 
@@ -59,6 +59,6 @@ python dataset/harness/run_pi_harness.py \
   --output /tmp/pi-ruler-niah.json
 ```
 
-`run_pi_harness.py` 用 `pi --print --no-tools --offline` 跑同一套无沙箱题。完成数与成功数分开统计。
+`run_pi_harness.py` 用 `pi --print --no-tools --offline` 跑同一套无沙箱题。Pi 非零退出、超时或空输出记 `completed=false`、`ok=false`，并保留部分 stdout / stderr。`--precision-override auto` 走 `/auto/v1`。完成数与成功数分开统计。INT4 需要配套 vLLM `08bdd90` 与 vLLM-Ascend `47d1bbb`，且 `mixed_kv_cache_config.enabled=true`。
 
 本地 24 题仍走原来的 Agent 入口，不要用 `run_offline_eval.py` 评 `file_lookup` 的工具副作用。

@@ -23,8 +23,8 @@ class MixKVPerfDatasetTest(unittest.TestCase):
             for name in (
                 "custom-256.jsonl", "custom-1024.jsonl", "custom-2048.jsonl",
                 "mixed-25.jsonl", "mixed-50.jsonl", "mixed-75.jsonl", "mixed-3way.jsonl",
-                "prefix-share.jsonl", "burst-schedule.jsonl", "sharegpt-like.json",
-                "manifest.json",
+                "prefix-share.jsonl", "burst-schedule.jsonl", "burst-schedule-3way.jsonl",
+                "sharegpt-like.json", "manifest.json",
             ):
                 self.assertEqual(
                     (generated / name).read_text(encoding="utf-8"),
@@ -58,6 +58,16 @@ class MixKVPerfDatasetTest(unittest.TestCase):
         self.assertEqual(len(custom), 64)
         self.assertGreaterEqual(len(custom[0]["prompt"]), 1024)
 
+        burst = [json.loads(line) for line in (PERF / "burst-schedule.jsonl").read_text(encoding="utf-8").splitlines() if line]
+        self.assertEqual(len(burst), 64)
+        self.assertEqual(sum(row["kv_cache_precision"] == "bf16" for row in burst), 32)
+        self.assertEqual(sum(row["kv_cache_precision"] == "int8" for row in burst), 32)
+        self.assertEqual([row["kv_cache_precision"] for row in burst[:4]], ["bf16", "int8", "bf16", "int8"])
+
+        burst_3way = [json.loads(line) for line in (PERF / "burst-schedule-3way.jsonl").read_text(encoding="utf-8").splitlines() if line]
+        self.assertEqual(len(burst_3way), 63)
+        self.assertEqual([row["kv_cache_precision"] for row in burst_3way[:3]], ["bf16", "int8", "int4"])
+
     def test_runner_dry_run_loads_sharegpt_and_mixed_files(self):
         mixed = subprocess.run(
             [sys.executable, str(PERF / "run_mixed_bench.py"),
@@ -81,6 +91,13 @@ class MixKVPerfDatasetTest(unittest.TestCase):
             check=True, capture_output=True, text=True,
         )
         self.assertEqual(json.loads(three.stdout)["precisions"], {"bf16": 21, "int8": 21, "int4": 21})
+
+        overridden = subprocess.run(
+            [sys.executable, str(PERF / "run_mixed_bench.py"), "--dataset", str(PERF / "mixed-50.jsonl"),
+             "--model", "unused", "--dry-run", "--precision-override", "int4"],
+            check=True, capture_output=True, text=True,
+        )
+        self.assertEqual(json.loads(overridden.stdout)["precisions"], {"int4": 64})
 
     def test_batch_sweep_dry_run_lists_batch_sizes_and_modes(self):
         sweep = subprocess.run(

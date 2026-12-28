@@ -128,16 +128,41 @@ def generate(output_dir: Path) -> dict:
     burst_rows = []
     arrival = 0
     for index in range(64):
+        precision = "int8" if index % 2 else "bf16"
         burst_rows.append({
             "id": f"burst-{index:03d}",
+            "prompt": pad_prompt(512),
+            "output_tokens": 64,
+            "arrival_ms": arrival,
+            "kv_cache_precision": precision,
+        })
+        arrival += 40 if index % 8 else 4
+    write_jsonl(output_dir / "burst-schedule.jsonl", burst_rows)
+    manifest["files"].append({
+        "name": "burst-schedule.jsonl",
+        "count": 64,
+        "span_ms": burst_rows[-1]["arrival_ms"],
+        "precisions": ["bf16", "int8"],
+    })
+
+    burst_3way = []
+    arrival = 0
+    for index in range(63):
+        burst_3way.append({
+            "id": f"burst-3way-{index:03d}",
             "prompt": pad_prompt(512),
             "output_tokens": 64,
             "arrival_ms": arrival,
             "kv_cache_precision": THREE_WAY[index % 3],
         })
         arrival += 40 if index % 8 else 4
-    write_jsonl(output_dir / "burst-schedule.jsonl", burst_rows)
-    manifest["files"].append({"name": "burst-schedule.jsonl", "count": 64, "span_ms": burst_rows[-1]["arrival_ms"]})
+    write_jsonl(output_dir / "burst-schedule-3way.jsonl", burst_3way)
+    manifest["files"].append({
+        "name": "burst-schedule-3way.jsonl",
+        "count": len(burst_3way),
+        "span_ms": burst_3way[-1]["arrival_ms"],
+        "precisions": list(THREE_WAY),
+    })
 
     (output_dir / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     return manifest

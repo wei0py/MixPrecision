@@ -41,7 +41,7 @@ def find_pi(explicit: str | None) -> str:
 def write_pi_config(agent_dir: Path, *, served_model: str, proxy_base: str, context_window: int) -> None:
     agent_dir.mkdir(parents=True, exist_ok=True)
     models = []
-    for precision in ("bf16", "int8", "int4"):
+    for precision in ("bf16", "int8", "int4", "auto"):
         models.append({
             "id": f"mixkv-{precision}",
             "name": f"mixkv-{precision}",
@@ -88,7 +88,7 @@ def write_pi_config(agent_dir: Path, *, served_model: str, proxy_base: str, cont
 
 
 def pi_model_name(precision: str | None) -> str:
-    if precision in {"int8", "int4"}:
+    if precision in {"bf16", "int8", "int4", "auto"}:
         return f"mixkv/mixkv-{precision}"
     return "mixkv/mixkv-bf16"
 
@@ -101,7 +101,7 @@ def run_pi_task(
     prompt: str,
     precision: str | None,
     timeout: float,
-) -> tuple[str, str | None]:
+) -> tuple[str, str | None, str]:
     env = os.environ.copy()
     env["PI_CODING_AGENT_DIR"] = str(agent_dir)
     env["PI_OFFLINE"] = "1"
@@ -133,12 +133,21 @@ def run_pi_task(
             check=False,
         )
     except subprocess.TimeoutExpired as error:
-        return "", f"timeout after {timeout}s: {error}"
+        stdout = error.stdout or ""
+        stderr = error.stderr or ""
+        if isinstance(stdout, bytes):
+            stdout = stdout.decode("utf-8", errors="replace")
+        if isinstance(stderr, bytes):
+            stderr = stderr.decode("utf-8", errors="replace")
+        return stdout.strip(), f"timeout after {timeout}s", stderr.strip()[:800]
     output = (proc.stdout or "").strip()
-    if proc.returncode != 0 and not output:
-        detail = (proc.stderr or proc.stdout or f"pi exit {proc.returncode}").strip()
-        return "", detail[:800]
-    return output, None
+    stderr = (proc.stderr or "").strip()
+    if proc.returncode != 0:
+        detail = stderr or output or f"pi exit {proc.returncode}"
+        return output, detail[:800], stderr[:800]
+    if not output:
+        return "", "empty Pi output", stderr[:800]
+    return output, None, stderr[:800]
 
 
 def evaluate_row(args: argparse.Namespace, row: dict, pi_bin: str, work_root: Path) -> dict[str, Any]:
@@ -146,21 +155,32 @@ def evaluate_row(args: argparse.Namespace, row: dict, pi_bin: str, work_root: Pa
     task_dir = work_root / str(row["id"])
     task_dir.mkdir(parents=True, exist_ok=True)
     started = time.perf_counter()
-    output, error = run_pi_task(
+    requested = precision if args.send_precision else "bf16"
+    output, error, stderr = run_pi_task(
         pi_bin=pi_bin,
         agent_dir=args.agent_dir,
         work_dir=task_dir,
         prompt=row["prompt"],
-        precision=precision if args.send_precision else "bf16",
+        precision=requested,
         timeout=args.timeout,
     )
     if error:
-        result = {"id": row["id"], "ok": False, "completed": False, "error": error, "output": output}
+        result = {
+            "id": row["id"],
+            "ok": False,
+            "completed": False,
+            "error": error,
+            "output": output,
+            "stderr": stderr,
+        }
     else:
         result = score_item(row, output)
         result["completed"] = True
+        if stderr:
+            result["stderr"] = stderr
     result["seconds"] = round(time.perf_counter() - started, 6)
-    result["kv_cache_precision"] = precision if args.send_precision else "bf16"
+    result["kv_cache_precision"] = requested
+    result["pi_model"] = pi_model_name(requested)
     result["agent"] = "pi"
     return result
 

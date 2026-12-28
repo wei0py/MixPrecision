@@ -64,7 +64,21 @@
     {
       "name": "burst-schedule.jsonl",
       "count": 64,
-      "span_ms": 2232
+      "span_ms": 2232,
+      "precisions": [
+        "bf16",
+        "int8"
+      ]
+    },
+    {
+      "name": "burst-schedule-3way.jsonl",
+      "count": 63,
+      "span_ms": 2192,
+      "precisions": [
+        "bf16",
+        "int8",
+        "int4"
+      ]
     }
   ]
 }

@@ -50,6 +50,9 @@ class HarnessDatasetTest(unittest.TestCase):
         missing = next(json.loads(line) for line in (HARNESS / "bfcl-offline.jsonl").read_text().splitlines()
                        if json.loads(line)["id"].endswith("missing"))
         self.assertTrue(score_item(missing, "NO_CALL")["ok"])
+        self.assertFalse(score_item(missing, "")["ok"])
+        self.assertFalse(score_item(missing, "I will not call a tool")["ok"])
+        self.assertFalse(score_item(missing, "{not-json")["ok"])
 
         dry = subprocess.run(
             [sys.executable, str(HARNESS / "run_offline_eval.py"),
