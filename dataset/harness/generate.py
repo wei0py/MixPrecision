@@ -9,6 +9,11 @@ from pathlib import Path
 
 SEED = 910
 HAY = " Ticket {:04d} is closed. The warehouse scan matched the packing list."
+PRECISIONS = ("bf16", "int8", "int4")
+
+
+def precision_for(index: int) -> str:
+    return PRECISIONS[index % len(PRECISIONS)]
 
 
 def haystack(chars: int, needle: str, needle_at: float) -> str:
@@ -38,7 +43,7 @@ def ruler_rows() -> list[dict]:
             "score": "exact",
             "prompt": haystack(chars, needle, (0.2, 0.5, 0.8)[index % 3]),
             "expected": needle,
-            "kv_cache_precision": "bf16" if index % 2 == 0 else "int8",
+            "kv_cache_precision": precision_for(index),
         })
     return rows
 
@@ -69,7 +74,7 @@ def longbench_rows() -> list[dict]:
                 f"Read the log and output only the ticket id for {node}.\n" + "\n".join(log)
             ),
             "expected": ticket,
-            "kv_cache_precision": "int8" if index % 2 else "bf16",
+            "kv_cache_precision": precision_for(index),
         })
     return rows
 
@@ -131,7 +136,7 @@ def bfcl_rows() -> list[dict]:
             "prompt": f"{instruction}\nUser: {user}",
             "tools": tools,
             "expected_calls": expected,
-            "kv_cache_precision": "bf16" if index < 4 else "int8",
+            "kv_cache_precision": precision_for(index),
         })
     return rows
 
@@ -227,7 +232,7 @@ def retail_rows() -> list[dict]:
             "db": db,
             "expected_db": expected_db,
             "expected_calls": expected_calls,
-            "kv_cache_precision": "int8" if index % 2 else "bf16",
+            "kv_cache_precision": precision_for(index),
         })
     return rows
 

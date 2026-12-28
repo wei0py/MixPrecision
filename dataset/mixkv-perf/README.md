@@ -9,7 +9,7 @@
 | 端 | 栈 | 请求精度 |
 | --- | --- | --- |
 | **未实现混批（对照）** | 上游 vLLM 0.35.0 + vLLM-Ascend 0.35.0rc1，或 mixkv 关闭 `mixed_kv_cache_config` | 全部 BF16，不能按请求混 INT8 |
-| **MixKV** | [wei0py/vllm](https://github.com/wei0py/vllm) `mixkv/v0.35.0` + [wei0py/vllm-ascend](https://github.com/wei0py/vllm-ascend) `mixkv/v0.35.0rc1` | 全 BF16、全 INT8、25/50/75% INT8 同实例混批 |
+| **MixKV** | [wei0py/vllm](https://github.com/wei0py/vllm) `mixkv/v0.35.0` + [wei0py/vllm-ascend](https://github.com/wei0py/vllm-ascend) `mixkv/v0.35.0rc1` | 全 BF16、全 INT8、全 INT4、25/50/75% INT8 同实例混批、bf16/int8/int4 三档混批 |
 
 两端必须用同一模型快照、同一 `--max-model-len`、同一 `gpu_memory_utilization`、同一并发。不要拿飞廉 0.26 的数字对比。
 
@@ -21,7 +21,8 @@
 | --- | --- | --- |
 | `custom-256.jsonl` / `custom-1024.jsonl` / `custom-2048.jsonl` | vLLM `--dataset-name custom`（`prompt`、`output_tokens`） | 长度分桶压测。`target_chars` 约为 256 / 1024 / 2048，不是 tokenizer 精确长度 |
 | `sharegpt-like.json` | vLLM `--dataset-name sharegpt` | 合成多轮对话，替代完整 ShareGPT 下载 |
-| `mixed-25.jsonl` / `mixed-50.jsonl` / `mixed-75.jsonl` | custom 字段 + `kv_cache_precision` | MixKV 同实例混批。vanilla 的 `vllm bench serve` 会忽略该字段 |
+| `mixed-25.jsonl` / `mixed-50.jsonl` / `mixed-75.jsonl` | custom 字段 + `kv_cache_precision` | MixKV 同实例混批。精度交错排列，c>1 时同一 decode batch 会同时出现 bf16 与 int8。vanilla 的 `vllm bench serve` 会忽略该字段 |
+| `mixed-3way.jsonl` | custom + `kv_cache_precision` | bf16 / int8 / int4 循环交错，测三档同 batch 混批 |
 | `prefix-share.jsonl` | custom + 公共前缀 | 测共享前缀下的 KV 占用。当前 MixKV smoke 关了 prefix caching，先当「长公共上下文」负载 |
 | `burst-schedule.jsonl` | custom + `arrival_ms` | 合成突发到达。本目录的 `run_mixed_bench.py --schedule` 使用 |
 | `manifest.json` | 清单 | 条数与字段说明 |
@@ -133,6 +134,23 @@ python dataset/mixkv-perf/run_mixed_bench.py \
   --dataset dataset/mixkv-perf/mixed-50.jsonl \
   --base-url http://127.0.0.1:8000 --model "$MODEL_DIR" \
   --concurrency 4 --send-precision --precision-override int8
+
+python dataset/mixkv-perf/run_mixed_bench.py \
+  --dataset dataset/mixkv-perf/mixed-3way.jsonl \
+  --base-url http://127.0.0.1:8000 --model "$MODEL_DIR" \
+  --concurrency 4 --send-precision --precision-override int4
+```
+
+按客户端并发（batch size）对照全 BF16 / INT8 / INT4 / 混批：
+
+```bash
+python dataset/mixkv-perf/run_batch_sweep.py \
+  --dataset dataset/mixkv-perf/mixed-3way.jsonl \
+  --base-url http://127.0.0.1:8000 --model "$MODEL_DIR" \
+  --batch-sizes 1,2,4,8,16 \
+  --modes bf16,int8,int4,mixed \
+  --send-precision \
+  --output /tmp/mixkv-batch-sweep.json
 ```
 
 突发到达：

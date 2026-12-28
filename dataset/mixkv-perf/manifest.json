@@ -28,18 +28,32 @@
       "name": "mixed-25.jsonl",
       "count": 64,
       "int8_ratio": 0.25,
+      "interleaved": true,
       "target_chars": 1024
     },
     {
       "name": "mixed-50.jsonl",
       "count": 64,
       "int8_ratio": 0.5,
+      "interleaved": true,
       "target_chars": 1024
     },
     {
       "name": "mixed-75.jsonl",
       "count": 64,
       "int8_ratio": 0.75,
+      "interleaved": true,
+      "target_chars": 1024
+    },
+    {
+      "name": "mixed-3way.jsonl",
+      "count": 63,
+      "precisions": [
+        "bf16",
+        "int8",
+        "int4"
+      ],
+      "interleaved": true,
       "target_chars": 1024
     },
     {

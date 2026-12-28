@@ -15,8 +15,8 @@
 | `../agent-baseline.jsonl` | 本地 24 题（5/5 工程回归） | 既有 JiuwenSwarm / `evaluate.py`。`file_lookup` 只把 `fixture` 写到工作目录，不是容器沙箱 |
 | `tau2-retail-offline.jsonl` | τ²-Bench Retail 的**离线接线子集** | 模型只输出 tool JSON；用 `expected_calls` 比对。不是官方 50 题模拟器 |
 | `bfcl-offline.jsonl` | BFCL 多轮的**离线函数调用子集** | 同上。无外部 HTTP API |
-| `ruler-niah.jsonl` | RULER 针状检索 | 答案与 `expected` 精确匹配 |
-| `longbench-offline.jsonl` | LongBench 风格的长日志问答 | 精确匹配 ticket id |
+| `ruler-niah.jsonl` | RULER 针状检索 | 答案与 `expected` 精确匹配。`kv_cache_precision` 按 bf16 / int8 / int4 循环 |
+| `longbench-offline.jsonl` | LongBench 风格的长日志问答 | 精确匹配 ticket id。精度同样三档循环 |
 | `official/tau2-retail-50.ids.json` | 官方 Retail 50 的 task id 冻结 | 要跑官方 τ² 需另装 `tau2-bench`，见 `official/FETCH.md` |
 | `official/ACEBench.md` / `official/VitaBench.md` | ACEBench、VitaBench | 不需要沙箱；当前环境先用 BFCL 离线接线 |
 
@@ -35,8 +35,30 @@ python dataset/harness/run_offline_eval.py \
   --output /tmp/ruler-niah.json
 ```
 
-把 `--dataset` 换成 `bfcl-offline.jsonl`、`tau2-retail-offline.jsonl`、`longbench-offline.jsonl`。
+把 `--dataset` 换成 `bfcl-offline.jsonl`、`tau2-retail-offline.jsonl`、`longbench-offline.jsonl`。汇总同时给出 `completed`（请求完成数）和 `ok`（评分成功数）。`--concurrency` 可并发发请求，便于同一 decode batch 混精度。
 
 模型被要求在 tool 题里只输出 `{"name":"...","arguments":{...}}`，或 `NO_CALL`。不要让它在当前环境 `exec` 这段 JSON。
+
+## Pi Agent harness
+
+先安装 Pi，再起精度代理。代理把 `/<precision>/v1` 转到 MixKV 服务，并写入 `vllm_xargs.kv_cache_precision`。
+
+```bash
+bash dataset/harness/install_pi.sh
+
+python dataset/harness/kv_precision_proxy.py \
+  --listen 127.0.0.1 --port 8001 \
+  --upstream http://127.0.0.1:8000 \
+  --served-model "$SERVED_MODEL"
+
+python dataset/harness/run_pi_harness.py \
+  --dataset dataset/harness/ruler-niah.jsonl \
+  --model "$SERVED_MODEL" \
+  --proxy-base http://127.0.0.1:8001 \
+  --send-precision \
+  --output /tmp/pi-ruler-niah.json
+```
+
+`run_pi_harness.py` 用 `pi --print --no-tools --offline` 跑同一套无沙箱题。完成数与成功数分开统计。
 
 本地 24 题仍走原来的 Agent 入口，不要用 `run_offline_eval.py` 评 `file_lookup` 的工具副作用。

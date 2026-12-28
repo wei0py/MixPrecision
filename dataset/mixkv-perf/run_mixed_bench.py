@@ -196,7 +196,7 @@ def main() -> None:
     parser.add_argument("--timeout", type=float, default=180)
     parser.add_argument("--limit", type=int)
     parser.add_argument("--send-precision", action="store_true", help="Send vllm_xargs.kv_cache_precision (mixkv only)")
-    parser.add_argument("--precision-override", choices=("bf16", "int8", "auto"))
+    parser.add_argument("--precision-override", choices=("bf16", "int8", "int4", "auto"))
     parser.add_argument("--schedule", action="store_true", help="Honor arrival_ms in burst-schedule.jsonl")
     parser.add_argument("--output", type=Path)
     parser.add_argument("--dry-run", action="store_true", help="Load the dataset and exit without sending requests")
