@@ -1,6 +1,7 @@
 """Schema and generator checks for MixKV engine-performance datasets."""
 
 import json
+import runpy
 import subprocess
 import sys
 import tempfile
@@ -13,6 +14,20 @@ PERF = ROOT / "dataset" / "mixkv-perf"
 
 
 class MixKVPerfDatasetTest(unittest.TestCase):
+    def test_context_windows_repeat_tokens_and_shift_each_request(self):
+        prompts_for = runpy.run_path(str(PERF / "run_context_bench.py"))["prompts_for"]
+        pool = list(range(100))
+        for length in (320, 16384, 32768):
+            batch = prompts_for(pool, length, 16)
+            self.assertEqual(len(batch), 16)
+            for i, row in enumerate(batch):
+                tokens = row["prompt_token_ids"]
+                self.assertEqual(len(tokens), length)
+                self.assertEqual(tokens[0], (51 * i) % len(pool))
+                self.assertEqual(tokens[-1], (51 * i + length - 1) % len(pool))
+        with self.assertRaises(ValueError):
+            prompts_for([], 320, 16)
+
     def test_committed_files_match_generator_and_mixed_ratios(self):
         with tempfile.TemporaryDirectory() as directory:
             subprocess.run(
