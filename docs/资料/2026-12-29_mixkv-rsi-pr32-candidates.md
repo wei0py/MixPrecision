@@ -1,6 +1,6 @@
-# PR #32 首轮候选与 ModelArts 测试入口
+# PR #32 候选与 ModelArts 测试入口
 
-日期：2026-12-29。本页登记按 [PR #32](https://github.com/wei0py/MixPrecision/pull/32) 做出的候选。910B 结果见 [报告](2026-12-29_mixkv-rsi-pr32-910B.md)。本轮只复测 C 的修订提交。不是验收通过。
+日期：2026-12-29。本页登记按 [PR #32](https://github.com/wei0py/MixPrecision/pull/32) 做出的候选。910B 结果见 [报告](2026-12-29_mixkv-rsi-pr32-910B.md)。本轮复测第三轮 A/B/C。不是验收通过。
 
 方向：同一张 910B、同一 Qwen3.5-4B、同一请求负载下，全 INT8 KV 和全 INT4 KV 分别超过原生全 BF16 KV。首轮先测单层只读、写入和完整 decode step。D/E 混批与容量等单档结果明确后再做。
 
@@ -16,7 +16,7 @@
 - 公共变量：`export VLLM_WORKER_MULTIPROC_METHOD=spawn`
 - vLLM 默认继续用 [`08bdd90`](https://github.com/wei0py/vllm/commit/08bdd9040dae60bc38b6ff925f0237a8b7ba62f3)（`mixkv/v0.35.0-int4`）。只有要跑 640→128 回归测试时，才切到 [`339370f`](https://github.com/wei0py/vllm/commit/339370fb26f1ec1232f7893285eb35308a897244)
 
-本轮只复测 C `1fd00dd`。A `230193b` 和 B `5582e3f` 的第二轮结果已经回传。B 单层远慢于 BF16，不要进入整模。640→128 回归不必重跑。
+本轮复测 A `4b9a24c`、B `d1aa41e` 和 C `7d5e626`。第二轮结果已经回传。B 若单层仍远慢于 BF16，不要进入整模。640→128 回归不必重跑。不要测 `1fd00dd`、`230193b` 或 `5582e3f`。
 
 ## 候选一览
 
@@ -25,9 +25,9 @@
 | 父节点 | vLLM | `mixkv/v0.35.0-int4` | [`08bdd90`](https://github.com/wei0py/vllm/commit/08bdd9040dae60bc38b6ff925f0237a8b7ba62f3) | — | 所有候选的默认 vLLM |
 | 父节点 | vLLM-Ascend | `mixkv/v0.35.0rc1-probe-paged-int8-nd` | [`339544b`](https://github.com/wei0py/vllm-ascend/commit/339544b0f1641b114903d344a8d1fe8fe95c9cd5) | vLLM `08bdd90` | 已有 ND 数值探针和 `fuse_decode_kv_write` |
 | 页映射回归 | vLLM | `cursor/mixkv-640-128-mapping-3601` | [`339370f`](https://github.com/wei0py/vllm/commit/339370fb26f1ec1232f7893285eb35308a897244) | — | 只加 640→128 回归测试，不改 vLLM core。[PR](https://github.com/wei0py/vllm/pull/1) |
-| A. INT8 ND | vLLM-Ascend | `cursor/int8-nd-native-paged-attn-1e01` | [`230193b`](https://github.com/wei0py/vllm-ascend/commit/230193b073ab2aec1d013b1cc8b30253a1c1ff0e) | vLLM `08bdd90` | 第二轮已回传。完整 step 仅 c16/4096 快于 BF16。[PR](https://github.com/wei0py/vllm-ascend/pull/1) |
-| B. INT4 融合 attention | vLLM-Ascend | `cursor/int4-fused-decode-9166` | [`5582e3f`](https://github.com/wei0py/vllm-ascend/commit/5582e3fb6dab62869494a5b6ce14e87c740e872a) | vLLM `08bdd90` | 第二轮数值通过，融合路径约慢 400–862×。[PR](https://github.com/wei0py/vllm-ascend/pull/2) |
-| C. 融合写入 | vLLM-Ascend | `cursor/fused-kv-write-probe-a05a` | [`1fd00dd`](https://github.com/wei0py/vllm-ascend/commit/1fd00ddf100541df58638d82380ead1aebab8634) | vLLM `08bdd90` | 复测 write-on smoke 和 `mixed_kv_append.py`。`28c1016` 仍失败。[PR](https://github.com/wei0py/vllm-ascend/pull/3) |
+| A. INT8 ND | vLLM-Ascend | `cursor/int8-nd-native-paged-attn-1e01` | [`4b9a24c`](https://github.com/wei0py/vllm-ascend/commit/4b9a24ceda44ae3a10d4dc8f91af7841aad592d7) | vLLM `08bdd90` | 重测只读、写入和完整 step。`230193b` 完整 step 仅 c16/4096 快于 BF16。[PR](https://github.com/wei0py/vllm-ascend/pull/1) |
+| B. INT4 融合 attention | vLLM-Ascend | `cursor/int4-fused-decode-9166` | [`d1aa41e`](https://github.com/wei0py/vllm-ascend/commit/d1aa41efa1d68ac37f97b7503a9b3a45142beb00) | vLLM `08bdd90` | 重测数值和三条路径计时。`5582e3f` 融合路径约慢 400–862×。[PR](https://github.com/wei0py/vllm-ascend/pull/2) |
+| C. 融合写入 | vLLM-Ascend | `cursor/fused-kv-write-probe-a05a` | [`7d5e626`](https://github.com/wei0py/vllm-ascend/commit/7d5e6269719ec4e18e1d72f833c57f0428ff211b) | vLLM `08bdd90` | 复测 write-on smoke 和 `mixed_kv_append.py`。`28c1016` 仍失败。[PR](https://github.com/wei0py/vllm-ascend/pull/3) |
 
 vLLM 结论：640 逻辑页映射到 5 个 128 kernel 页，现有合同已经够用。Ascend dense attention 后端只声明 kernel page 为 128。若 Qwen3.5-4B 运行时 cache 页仍是 640，问题在 Ascend 接线，不在 vLLM 页表。
 
@@ -45,15 +45,15 @@ git switch --detach 08bdd9040dae60bc38b6ff925f0237a8b7ba62f3
 ```sh
 # A
 git fetch https://github.com/wei0py/vllm-ascend.git cursor/int8-nd-native-paged-attn-1e01
-git switch --detach 230193b073ab2aec1d013b1cc8b30253a1c1ff0e
+git switch --detach 4b9a24ceda44ae3a10d4dc8f91af7841aad592d7
 
 # B
 git fetch https://github.com/wei0py/vllm-ascend.git cursor/int4-fused-decode-9166
-git switch --detach 5582e3fb6dab62869494a5b6ce14e87c740e872a
+git switch --detach d1aa41efa1d68ac37f97b7503a9b3a45142beb00
 
 # C
 git fetch https://github.com/wei0py/vllm-ascend.git cursor/fused-kv-write-probe-a05a
-git switch --detach 1fd00ddf100541df58638d82380ead1aebab8634
+git switch --detach 7d5e6269719ec4e18e1d72f833c57f0428ff211b
 ```
 
 可选：跑 vLLM 640→128 回归测试。
@@ -97,7 +97,7 @@ PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}" python benchmarks/paged_c8_decode.p
 - 计时：同卡换序，分别报 `attention_only`、`quant_write`、`decode_step` 的 event / wall 时间，以及相对 BF16 的比值
 - 640 映射：FIA 仍使用 128-token 页。JSON 里 `fia_accepts_640_physical_pages` 应为 false。不要把 640 物理页直接交给 FIA
 
-已知限制：ND 写入走融合 Triton 量化与 scatter，不是 `npu_scatter_pa_kv_cache`。引擎路径未接线。首轮 `index_copy_` 写入约需 BF16 的 3.7 倍时间，本轮要重测 `quant_write` 和 `decode_step`。
+已知限制：ND 写入走融合 Triton 量化与 scatter，不是 `npu_scatter_pa_kv_cache`。引擎路径未接线。第二轮写入 speedup 为 0.765–0.801。本轮每个 token 一次量化并 scatter 全部 KV head，要重测 `quant_write` 和 `decode_step`。
 
 ## B. INT4 融合 attention
 
@@ -115,7 +115,7 @@ pytest -sv tests/e2e/nightly/single_node/ops/singlecard_ops/triton/test_int4_pag
 - 两条 CPU 参考按 BF16 容差 `rtol=0.02, atol=0.02` 互相对照；融合输出相对 CPU 参考、gather 输出相对同量化值稠密参考，落在探针容差内
 - 计时报三条路径的 event / wall 时间，以及相对 BF16 的比值
 
-已知限制：未接引擎，`fuse_int4_decode` 未接线。物理分配仍按 BF16 页大小预留，这次测不出容量收益。内核是 Triton vector tile，不是 Cube。
+已知限制：未接引擎，`fuse_int4_decode` 未接线。物理分配仍按 BF16 页大小预留，这次测不出容量收益。本轮用 `tl.dot` 做 QK/PV，并把 GQA 组补到 16 行。若仍远慢于 BF16，不要进入整模。
 
 ## C. 融合写入
 
@@ -143,7 +143,17 @@ PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}" python benchmarks/mixed_kv_append.p
 - 探针 `--check-only` 确认 reference / standalone / fused 的 cache bytes、gather 结果和 FIA 输出一致
 - 计时分别报 scale 计算、pack/scatter、只写、只读 gather、融合 gather+write、以及各准备路径之后的 FIA
 
-回退：`fuse_decode_kv_write=false`。服务默认仍是 false。
+回退：`fuse_decode_kv_write=false`。服务默认仍是 false。若 write-on 仍失败，报错会带 `code_mismatch` 和 `scale_mismatch`。
+
+## 进度与可行性
+
+第二轮 910B 已给出方向判断。第三轮候选待复测，下面不是验收结论。
+
+| 方向 | 已有证据 | 可行性 |
+| --- | --- | --- |
+| A. INT8 ND | 数值通过。只读在 c16/2048 为 1.875×、c16/4096 为 1.183×。写入约 0.77–0.80×。完整 step 仅 c16/4096 为 1.195× | 高并发长上下文有机会超过 BF16。c1/c4 和 c16/512 的只读仍慢于 BF16，单靠再缩写入不够 |
+| B. INT4 融合 attention | 数值通过。`5582e3f` 融合路径约慢 400–862×，gather+FIA 约慢 95–188× | 当前 Triton 路径不能进入整模。`d1aa41e` 改用 `tl.dot` 后仍要看 910B。若仍慢一个数量级以上，需要 Cube / AscendC 解包加 FIA，或放弃这条融合路径 |
+| C. 融合写入 | 算子和 write-off 通过。`28c1016` 的 write-on 和探针失败。`7d5e626` 含 `1fd00dd` 的舍入和设备修复 | 工程上可行，但还没有 910B 写入成本。先过数值，再谈是否缩短 decode |
 
 ## 回传格式
 
