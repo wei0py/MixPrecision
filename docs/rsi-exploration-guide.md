@@ -101,3 +101,29 @@ python dataset/mixkv-perf/run_batch_sweep.py \
 ## 每轮交付
 
 在 MixPrecision PR 或仓库实验记录里保留候选树、父节点、各仓 SHA、配置与数据版本、运行命令、卡时、原始指标、精度 trace、启停开关、失败原因和下一处瓶颈。结论分别写清 INT8、INT4 和混批是否超过 BF16，以及胜出所对应的并发、上下文和缓存条件。
+
+## PR #35 第二轮后的路线建议
+
+### 先把 INT8 原生分页的单层收益接到代表性负载
+
+- **主线仍是 A。** `230193b` 在 c16/2048 的只读阶段约快 1.88 倍，完整 step 只有 BF16 的 0.828 倍。c16/4096 的完整 step 为 1.195 倍，经 640→128 映射后为 1.166 倍。第三轮 `4b9a24c` 等 910B 回传。优先在 c16/4096 走一次最小整模接线，记录每层命中的 kernel page size、实际 K/V dtype、写入和 FIA。将合成静态逐通道 scale 换成独立模型样本校准的参数，再用留出长文和任务样本验证质量。 [第二轮实测](https://github.com/wei0py/MixPrecision/pull/35#issuecomment-8174930254) · [第三轮代码与测试](https://github.com/wei0py/MixPrecision/pull/35)
+- **把布局差异和低位宽收益拆开。** A 探针的 BF16 分页用 TND，INT8 用 BNSD。保留现有原生 BF16 作为服务主对照，另尝试用 BF16 BNSD 跑一组相同页表、序列长度、Q heads 和 GQA 形状的只读对照，记录实际 FIA kernel 和 workspace。用完整 step 的独立测量判断是否晋级。前面的 `mixed-3way.jsonl` 63 条都约 1087 字符、固定生成 128 tokens，其实测单列。长负载用模型 tokenizer 和 chat template 固定实际 token 数，例如上下文上限 4096 时使用 3968 prompt tokens 和 128 输出 tokens，回传 decode 时活跃请求数与 KV 长度分布。 [BF16 TND 探针](https://github.com/wei0py/vllm-ascend/blob/4b9a24ceda44ae3a10d4dc8f91af7841aad592d7/benchmarks/paged_c8_decode.py#L199-L228) · [INT8 BNSD 算子调用](https://github.com/wei0py/vllm-ascend/blob/4b9a24ceda44ae3a10d4dc8f91af7841aad592d7/vllm_ascend/attention/paged_c8.py#L116-L153)
+- **写入 C 继续独立测。** `7d5e626` 已使用与 PR #34 实测相同的 FP32 倒数乘法。先核对 code/scale 的逐位结果，然后在同构建上仅切写入开关。补一次 16 请求、不同尾块长度的 smoke，避免四请求算子用例漏掉整批 gather 的写回问题。 [C 的舍入实现](https://github.com/wei0py/vllm-ascend/blob/7d5e6269719ec4e18e1d72f833c57f0428ff211b/vllm_ascend/ops/triton/mixed_kv_decode.py#L16-L27) · [PR #34 c16 实机复测](https://github.com/wei0py/MixPrecision/pull/34#issuecomment-8174491959)
+
+### 新候选 1：用原生分页读取动态 INT8 scale
+
+独立于 A 的静态校准方案。沿用当前逐 token/head INT8 码值和 FP32 scale，将两份 scale 页组织为 `[物理页数, KV heads, 页内 tokens]`。公开 IFA tiling 有按物理页读取该布局的 mode 5。先在目标 CANN 9.3 和 910B 上给 ND 探针分别设置 K/V antiquant mode 5，用 c1/129、128-token 页和非单调 block table 做最小兼容性验算，再测 c16/4096。每个 token/head 设置不同 scale，与由同一份码值及 scale 还原的 BF16 页对照。若 ABI 或目标形状拒绝该模式，记录 tiling 错误，静态 A 仍可推进。 [公开 IFA scale 页形状与 mode 5](https://github.com/Ascend/MindIE-SD/blob/a34c4ef4924b4d2c50f7b3316161ed4d4cc314a0/csrc/ops/incre_flash_attention/op_host/incre_flash_attention_tiling.cpp#L1338-L1421)
+
+### 新候选 2：用 W4A16 Cube 算子直接消费 INT4 打包页
+
+`5582e3f` 的单层融合路径比 BF16 慢约 400–862 倍，`d1aa41e` 的 `tl.dot` 正在复测。另开一个原生算子原型，利用 Atlas A2 公开的 `npu_weight_quant_batchmatmul` INT4 packed 输入。先用 ND 页测一个 GQA 组和一个 128-token tile，QK 的矩阵维度为 `[4,256] × [256,128]`，PV 为 `[4,128] × [128,256]`。QK 的右矩阵取 `K_codesᵀ`，token 的 K scale 是右矩阵输出列的 scale。PV 将 V 的逐 token/head scale 乘到 softmax 权重上，再乘打包 `V_codes`。Softmax 的分母沿用原始权重，跨页合并保留 FP32 统计量。K/V 按算子要求在写入时形成各自的布局，并计入重排、补齐和工作区成本。Eager 探针优先用 ND，FRACTAL_NZ 的调用限制单独验证。 [Atlas A2 W4A16 接口与约束](https://github.com/Ascend/op-plugin/blob/59d046fd7c7da3fa8fe1c1805df1c0eeebdeb589/docs/en/custom_APIs/torch_npu/torch_npu-npu_weight_quant_batchmatmul.md#constraints) · [PR #35 第二轮实测](https://github.com/wei0py/MixPrecision/pull/35#issuecomment-8174930254)
+
+本地用合成的 16Q/4KV/256、129/2048/4096 长度验证分解公式。FP32 结果与先还原 K/V 的参考最大绝对差约 4.2e-7。模拟 BF16 中间写回后相对 L2 为 0.47%–1.02%。在 910B 上先比较同量化值的完整单层 attention，再评估 c4/2048 与 c16/4096，计入 K/V 打包和所有调用。这个本地模拟只验证公式和中间舍入的敏感性。
+
+### 低优先级探索：封页量化与 BF16 尾页
+
+当 A 的逐 token 写入仍占关键路径时，可试把已封口的历史页量化为 INT8，每请求只保留一个未满 BF16 尾页。用同一个 Q 分别读历史和尾页，先验证两条分页算子提供可合并的 LSE，再复用现有 `npu_attention_update` 归并。测 127/128/129 的边界、最长上下文、封页切换、水位和 P95 尖峰，并计入两次 attention、合并和 BF16 尾页占用。按请求内混合 KV 单列容量和吞吐，纯 INT8 验收继续独立计算。 [现有 LSE 合并入口](https://github.com/wei0py/vllm-ascend/blob/624d2b755bcf52bc270dc440a314c7728f6081db/vllm_ascend/attention/utils.py#L808-L827)
+
+### PR #34 的交接
+
+冻结已通过 910B 逐位和 c16 A/B 的 `624d2b7`，作为固定页 gather 可复跑基线。该路径的 gather 仍占设备算子时间的 85.97%。宽分组实测提升 8.8%，达到同轮 BF16 的 42.6%–44.5%。保留 `37717aa` 的 ND 批量读取作为后备叶子；若其他 Agent 接手，只切 `fuse_decode_int8_nd`，先过 c16 逐位门槛，再对照 gather/FIA 和整模。原生分页主线暂时优先。 [实测及 profile](https://github.com/wei0py/MixPrecision/pull/34) · [后备候选和复测入口](https://github.com/wei0py/MixPrecision/blob/16633f70bda308f305a855b3c1649ff1341441fc/mixed-kv-v035/int8-c16-nd/README.md)
