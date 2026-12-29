@@ -1,6 +1,6 @@
 # 融合读取的 CPU 计划构造优化
 
-[增量补丁](vllm-ascend-decode-plan.patch) · [CPU 对照脚本](verify.py) · [优化计划第八节](../../docs/资料/2026-12-29_next-plan-after-round3.md#八去重后的优化计划)
+[增量补丁](vllm-ascend-decode-plan.patch) · [CPU 对照脚本](verify.py) · [优化计划第九节](../../docs/资料/2026-12-29_next-plan-after-round3.md#九第六轮后的开发顺序)
 
 适用于 [vLLM-Ascend `624d2b7`](https://github.com/wei0py/vllm-ascend/commit/624d2b755bcf52bc270dc440a314c7728f6081db) 和 [`37717aa`](https://github.com/wei0py/vllm-ascend/commit/37717aaa403cd76e79ffd29e0cb71a84ea3d6cec)。沿用 [#34](https://github.com/wei0py/MixPrecision/pull/34) 的 `fuse_decode_kv` 入口。此补丁独立应用，未改 vLLM 或 vLLM-Ascend 远端分支。
 
@@ -24,7 +24,11 @@
 | 16 / 4096 | 494.2 → 24.4 | 503.3 → 25.1 |
 | 16 / 16384 | 2024.2 → 58.5 | 2036.4 → 59.4 |
 
-短输入未见收益。表中不含设备传输、算子或模型执行。910B 主机上的 CPU 成本、TPOT、吞吐和 Agent 总耗时仍待验证。
+短输入未见收益。表中不含设备传输、算子或模型执行。910B 的整步复测见下节。
+
+## 910B 复测
+
+[#35 第六轮](https://github.com/wei0py/MixPrecision/pull/35#issuecomment-8182544587) 在 vLLM `08bdd90` 上比较 `624d2b7` 与 [`e25aae6`](https://github.com/wei0py/vllm-ascend/commit/e25aae6d7fa645c6614ed11112d71ee1089bf20a)。两版 smoke 通过且输出 token 一致。短请求满批 step 260.18→260.05 ms，c16 长混批满批 step 2091.04→2033.88 ms，整轮 94.702→93.255 s。仅同卡顺序计时，长请求各两轮，无法确认差异由补丁带来。保留可选补丁，后续随新代码交叉计时，不重跑旧矩阵。
 
 ## 应用、验证与回退
 

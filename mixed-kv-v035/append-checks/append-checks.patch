@@ -1,0 +1,38 @@
+diff --git a/benchmarks/mixed_kv_append.py b/benchmarks/mixed_kv_append.py
+index 60d53a3..c30cd8d 100644
+--- a/benchmarks/mixed_kv_append.py
++++ b/benchmarks/mixed_kv_append.py
+@@ -288,7 +288,9 @@ def assert_cache_bytes(actual, expected, pages, offsets, formats, label) -> dict
+                         f"scale_mismatch={stats['scale_mismatch']})."
+                     )
+             restored[page, offset] = reference[page, offset]
+-        if not torch.equal(restored, reference):
++        # Packed codes and FP32 scales can encode BF16 NaNs or signed zeros.
++        # Compare storage bits even when two identical NaNs compare unequal.
++        if not torch.equal(restored.view(torch.int16), reference.view(torch.int16)):
+             raise RuntimeError(f"{label} history or unused cache bytes differ from the reference MixKV store.")
+     return {"writes": reports, "within_tolerance": True}
+
+diff --git a/vllm_ascend/attention/mixed_kv.py b/vllm_ascend/attention/mixed_kv.py
+index f23e6d9..493f600 100644
+--- a/vllm_ascend/attention/mixed_kv.py
++++ b/vllm_ascend/attention/mixed_kv.py
+@@ -581,13 +581,16 @@ def _verify_fused_write(key, value, caches, plan):
+                 mismatch = actual != expected
+                 first = int(mismatch.reshape(-1).nonzero()[0].item()) if bool(mismatch.any()) else -1
+                 scaled = data.float() / scales.float().clamp_min(torch.finfo(torch.float32).tiny)
+-                tie = (scaled - scaled.round()).abs()
++                # Measure distance to the nearest half-integer only at code mismatches.
++                # A matching code elsewhere in the batch may also be a perfect tie.
++                distance = (0.5 - (scaled - scaled.round()).abs()).abs()
++                max_distance = torch.where(mismatch, distance, 0.0).max().item() if first >= 0 else None
+                 failures.append(
+                     f"{name} {batch.precision}, max_code_delta={stats['max_code_delta']}, "
+                     f"code_mismatch={stats['code_mismatch']}, "
+                     f"code_mismatch_ratio={stats['code_mismatch_ratio']:.6f}, "
+                     f"scale_mismatch={stats['scale_mismatch']}, first_mismatch={first}, "
+-                    f"max_tie_distance={float(tie.max().item()) if tie.numel() else 0.0:.6f}"
++                    f"max_mismatch_distance_to_half={max_distance}, max_scale_delta={stats['max_scale_delta']}"
+                 )
+     if failures:
+         raise RuntimeError("Fused MixKV write differs from the reference before FIA (" + "; ".join(failures) + ").")

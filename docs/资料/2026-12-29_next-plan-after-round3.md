@@ -1,6 +1,6 @@
 # 第三轮之后的下一步计划
 
-> **当前执行[第八节](#八去重后的优化计划)。** 先减少融合读取的 CPU 计划开销，再推进图回放和原生 INT8 ND 分页。第七节和 7.5 的两种判断保留供对照。
+> **当前执行[第九节](#九第六轮后的开发顺序)。** 第八节的描述符补丁、细扫与拆批已有 910B 回传。下一步先做 P1 图回放和 P2 单组原生分页直读。
 
 日期：2026-12-29。依据 [PR #35 第三轮回传](https://github.com/wei0py/MixPrecision/pull/35#issuecomment-8177307384)，以及它对 [PR #36 路线评审](2026-12-29_kv-precision-route-review.md) 四条推算的验证结果。本页是计划，不是验收结论。
 
@@ -437,3 +437,30 @@ append 探针现在只差入口处调用一次 `init_device_properties_triton()`
 - **B 不重跑原 28 题来证明提速。** 旧服务关闭了 trace。下一次修改 INT4 路径时先取一个纯 decode 样本，确认 `executed_formats={"int4":8}`，正式计时关 trace。在新增长上下文与多轮工具题中单列 BF16 成功转低精度失败的任务。
 - **C 优先修复融合写入。** 复用 #33 已定位的舍入检查，对本轮 scale 相同但码值不同的两个 V 元素记录舍入前值，区分平局与非平局，增加 FIA 后输出对照。先维持 0.1% 门槛与默认关闭。独立 append 入口初始化设备后只验证原失败首例，正确性通过再跑相关回归和成本拆分。其他旧探针错误用历史输出做离线回归。
 - **最终验收。** P1、P2 分别设开关，保留原路径。只在新实现可运行后，同卡、同模型、同请求流交替比较。优先复用现有日志，缺失的耗时在配对运行中补齐。P3 在等显存预算和等延迟目标下报告实际驻留字节、并发、抢占与重算。按 7.4 的任务口径比较全 BF16、固定低精度和按难度选档，在事先约定的成功率降幅内判断平均任务端到端耗时是否降低。
+
+## 九、第六轮后的开发顺序
+
+依据 [#35 第六轮回传](https://github.com/wei0py/MixPrecision/pull/35#issuecomment-8182544587) 和 [910B 报告](https://github.com/wei0py/MixPrecision/blob/a8f78c472cf742149a06dfec6023db19ca89caf7/docs/资料/2026-12-29_mixkv-rsi-pr32-910B.md)。Qwen3.5-4B、单卡 910B4、CANN 9.3.0.P253、vLLM `08bdd90`。**先交付 P1 的图回放和 P2 的原生 INT8 常驻页。** 两项并行开发，独立开关，分别对照。C 的修复不阻塞这两项。停止单独重跑 `e25aae6`、`cdeffbd`、`69206c1` 的旧矩阵。
+
+### 9.1 本轮可以结束的工作
+
+| 候选 | 910B 实测 | 决定 |
+| --- | --- | --- |
+| [CPU 计划构造 `e25aae6`](https://github.com/wei0py/vllm-ascend/commit/e25aae6d7fa645c6614ed11112d71ee1089bf20a) 对 `624d2b7` | smoke 通过，输出 token 一致。短请求满批 step 260.18→260.05 ms。c16 长混批满批 step 2091.04→2033.88 ms，整轮 94.702→93.255 s | 保留为可选补丁，停止继续优化描述符。长请求约低 2.73% 和 1.53%，只有先基线后候选的两轮顺序计时，不能归因。下一次修改 gather 路径时再做同卡交叉对照 |
+| [A `cdeffbd`](https://github.com/wei0py/vllm-ascend/commit/cdeffbd2bd9b0b74020773471ebcee436eff490a) | 细扫与汇总退出 0。五段中仅后两段有效，INT8 边际带宽 552.11→251.32 GB/s。c16/16384 拆成 1 / 2 / 4 / 8 组分别为 1654.769 / 1168.746 / 1510.837 / 1330.407 µs，输出均在容差内 | 结束细扫和组数搜索。两组比同一拆批探针的一组少 486.023 µs（29.4%），仅保留为后续候选。八组未达到 7.5 预测的 920 µs，废止按固定 100 MB 推组数的建议 |
+| [C `69206c1`](https://github.com/wei0py/vllm-ascend/commit/69206c185a8b2ab6014afe36cc81bdaaf89f8474) | 算子 7 项、write-off、append 首例 BF16 通过。write-on 先过 6 个纯 decode forward，随后 INT8 V 差 2/1024，超过 0.1%。完整 append 在第二例 INT8 历史或未用槽位比较中止 | 设备初始化已修。分开处理历史校验误报与当前 V 码值差。保留默认关闭，BF16 首例计时不能外推 INT8/INT4 |
+
+本轮未测 P1、P2 和 B。CPU 补丁测的是三档混批的整步，A 测的是单层纯 INT8 读取，两组数字不能相加或直接套算 Agent 收益。
+
+### 9.2 下一批提交和验收条件
+
+1. **P1 先让纯 BF16 c16 真正回放图。** 按 8.2 在 `configure_mixed_kv` 中仅给受支持的固定页纯 decode 放开 eager 限制。V2 runner 在选图前判断批次资格，复用固定地址缓冲并刷新页表、slot、长度和 GDN 索引。用请求替换、跨页及混批切换验证回放和回退，禁止沿用上一批地址。交付回放计数、回退原因、输出对齐和独立 profile。保留目标 TPOT ≤40 ms、吞吐 ≥380 tok/s、Computing ≥55%。回放未命中先修分派，已命中但收益不足再按空闲区间定位同步操作。
+2. **P2 首版只做不拆批的原生 INT8 直读。** 将独立校准的分层 K/V scale 绑定到模型快照，prefill 和 decode 共用同一 ND 布局，复用 640→5×128 页表与增量量化写入。纯 INT8 绕过历史 gather，FIA 直接读常驻页，按兼容形状复用 workspace。无匹配 scale 时在首写前回退。核对跨页、实际字节与逐题质量，再验收历史 gather 为 0、8 层共 8 次 FIA、同配置 c16 吞吐 ≥同轮 BF16 的 95%。同时报告相对 P1 优化后 BF16 的差距。
+3. **P2 达标后才考虑两组直写。** 若整模长上下文画像仍显示 FIA 限速，仅为已测的纯 INT8 c16/16k 形状增加可关闭的 2×8 请求路径。[当前探针](https://github.com/wei0py/vllm-ascend/blob/cdeffbd2bd9b0b74020773471ebcee436eff490a/benchmarks/paged_c8_decode.py#L548-L569) 用 `torch.cat` 拼接。改为切分连续请求行、共享只读 KV 页、按组传真实长度和页表，使用算子输出接口直接写入互不重叠的目标区域。布局或接口不兼容时用单组。拆批路径应记录 8 层共 16 次 FIA，单组仍为 8 次。仅比较新实现和 P2 单组的整步与整轮耗时，计入额外提交和写回。输出无回归且有稳定净收益才启用。暂停序列切分与 LSE。
+4. **任务验收。** 在上述实现有可运行版本后，沿用同卡、同输入 A→B→B→A 交叉计时，关闭 trace，另取执行证据。先测优化后的全 BF16，再比较固定低精度和 Harness 按难度选档。按任务 ID 分开报完成、成功、成功转失败和含全部模型请求、工具、重试的平均端到端耗时。质量降幅满足预先约定的上限且平均耗时下降后再推广。INT4 暂保留容量候选，旧 28 题不单独重跑。
+
+### 9.3 C 的两个独立问题
+
+- **历史比较存在可复现的误报。** [原探针](https://github.com/wei0py/vllm-ascend/blob/69206c185a8b2ab6014afe36cc81bdaaf89f8474/benchmarks/mixed_kv_append.py#L260-L293) 恢复当前槽后，对承载码值和 scale 的 BF16 容器做浮点相等比较。部分位模式会被解释为 NaN。CPU 用原始 seed 47、c1/129、block 128、INT8 重建历史，K/V 分别出现 344/351 个这样的值。即使与逐位相同的副本比较也会失败。随本 PR 提供[位比较补丁和 CPU 回归](../../mixed-kv-v035/append-checks/README.md)，910B 是否还存在真实越界写仍待核对。
+- **码值差异的原因未定。** #35 报告认为两个差异均为舍入中点。[原诊断](https://github.com/wei0py/vllm-ascend/blob/69206c185a8b2ab6014afe36cc81bdaaf89f8474/vllm_ascend/attention/mixed_kv.py#L574-L591) 对全批取最大值，`0.5` 只能说明某处接近中点。补丁只在不一致处计算距最近半整数的最大距离，并保留最大 scale 差。`scale_mismatch=0` 表示未超容差。先核对 [参考除法](https://github.com/wei0py/vllm-ascend/blob/69206c185a8b2ab6014afe36cc81bdaaf89f8474/vllm_ascend/attention/mixed_kv.py#L116-L125) 与 [Triton 倒数乘法及舍入](https://github.com/wei0py/vllm-ascend/blob/69206c185a8b2ab6014afe36cc81bdaaf89f8474/vllm_ascend/ops/triton/mixed_kv_decode.py#L19-L27)，不放宽现有门槛。
+- **复测只针对新补丁。** 先跑原失败的 INT8 单例与 write-on。若位比较仍失败，记录首个差异所在的 K/V、页、offset 及原始字节。若通过，分别核对当前码值、恢复后的 K/V 和 FIA 输出。两条路径都通过后再补完整写入成本。
