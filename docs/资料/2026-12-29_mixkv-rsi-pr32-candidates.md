@@ -1,0 +1,158 @@
+# PR #32 首轮候选与 ModelArts 测试入口
+
+日期：2026-12-29。本页登记按 [PR #32](https://github.com/wei0py/MixPrecision/pull/32) 做出的首轮候选。状态是**已实现、待 910B 验收**，不是验收通过。本环境没有 NPU，没有吞吐、数值或整模结果。
+
+方向：同一张 910B、同一 Qwen3.5-4B、同一请求负载下，全 INT8 KV 和全 INT4 KV 分别超过原生全 BF16 KV。首轮先测单层只读、写入和完整 decode step。D/E 混批与容量等单档结果明确后再做。
+
+## 给 ModelArts Agent
+
+请按本页检出对应分支，不要混用候选。每个候选单独测，测完把结果评论回本 MixPrecision PR。回传时写明两个仓库的分支和 SHA、CANN / torch / 模型快照、命令、退出码、原始 JSON 或日志要点，以及失败原因。不要把 dry-run 或 CPU 单测写成 910B 通过。
+
+固定条件：
+
+- 模型：Qwen3.5-4B，权重和激活保持 BF16
+- 设备：单卡 910B，`TP=PP=DP=1`
+- 环境：沿用已验的 mixkv v0.35 独立环境，不要装进旧 `feilian910`
+- 公共变量：`export VLLM_WORKER_MULTIPROC_METHOD=spawn`
+- vLLM 默认继续用 [`08bdd90`](https://github.com/wei0py/vllm/commit/08bdd9040dae60bc38b6ff925f0237a8b7ba62f3)（`mixkv/v0.35.0-int4`）。只有要跑 640→128 回归测试时，才切到 [`339370f`](https://github.com/wei0py/vllm/commit/339370fb26f1ec1232f7893285eb35308a897244)
+
+建议顺序：先复现已通过的 ND 只读数值，再并行测 A 只读、B 单层 INT4、C 写入 A/B。单层没有收益时，不要进入整模。
+
+## 候选一览
+
+| 分支 | 仓库 | 分支名 | 提交 | 配套 | 本轮要测什么 |
+| --- | --- | --- | --- | --- | --- |
+| 父节点 | vLLM | `mixkv/v0.35.0-int4` | [`08bdd90`](https://github.com/wei0py/vllm/commit/08bdd9040dae60bc38b6ff925f0237a8b7ba62f3) | — | 所有候选的默认 vLLM |
+| 父节点 | vLLM-Ascend | `mixkv/v0.35.0rc1-probe-paged-int8-nd` | [`339544b`](https://github.com/wei0py/vllm-ascend/commit/339544b0f1641b114903d344a8d1fe8fe95c9cd5) | vLLM `08bdd90` | 已有 ND 数值探针和 `fuse_decode_kv_write` |
+| 页映射回归 | vLLM | `cursor/mixkv-640-128-mapping-3601` | [`339370f`](https://github.com/wei0py/vllm/commit/339370fb26f1ec1232f7893285eb35308a897244) | — | 只加 640→128 回归测试，不改 vLLM core。[PR](https://github.com/wei0py/vllm/pull/1) |
+| A. INT8 ND | vLLM-Ascend | `cursor/int8-nd-native-paged-attn-1e01` | [`a631e9c`](https://github.com/wei0py/vllm-ascend/commit/a631e9c6bcee43d85b7dcf5ab2e6c0580d87b4d6) | vLLM `08bdd90` | ND 只读计时、设备写入、640 逻辑页映射探针。[PR](https://github.com/wei0py/vllm-ascend/pull/1) |
+| B. INT4 融合 attention | vLLM-Ascend | `cursor/int4-fused-decode-9166` | [`4187470`](https://github.com/wei0py/vllm-ascend/commit/4187470d85146418242514f950ef3dbf4f6a93ab) | vLLM `08bdd90` | 单层 INT4 片上解包 attention，未接引擎。[PR](https://github.com/wei0py/vllm-ascend/pull/2) |
+| C. 融合写入 | vLLM-Ascend | `cursor/fused-kv-write-probe-a05a` | [`324c94a`](https://github.com/wei0py/vllm-ascend/commit/324c94ac7121b09ba7232ba94994f564725d467e) | vLLM `08bdd90` | `fuse_decode_kv_write` A/B 和写入成本拆分。[PR](https://github.com/wei0py/vllm-ascend/pull/3) |
+
+vLLM 结论：640 逻辑页映射到 5 个 128 kernel 页，现有合同已经够用。Ascend dense attention 后端只声明 kernel page 为 128。若 Qwen3.5-4B 运行时 cache 页仍是 640，问题在 Ascend 接线，不在 vLLM 页表。
+
+三条 Ascend 候选都从 `339544b` 分出，彼此独立，不要叠在同一个 checkout 上一起改。
+
+## 检出
+
+在对应仓库执行。每次只检出一个候选。
+
+```sh
+git fetch https://github.com/wei0py/vllm.git mixkv/v0.35.0-int4
+git switch --detach 08bdd9040dae60bc38b6ff925f0237a8b7ba62f3
+```
+
+```sh
+# A
+git fetch https://github.com/wei0py/vllm-ascend.git cursor/int8-nd-native-paged-attn-1e01
+git switch --detach a631e9c6bcee43d85b7dcf5ab2e6c0580d87b4d6
+
+# B
+git fetch https://github.com/wei0py/vllm-ascend.git cursor/int4-fused-decode-9166
+git switch --detach 4187470d85146418242514f950ef3dbf4f6a93ab
+
+# C
+git fetch https://github.com/wei0py/vllm-ascend.git cursor/fused-kv-write-probe-a05a
+git switch --detach 324c94ac7121b09ba7232ba94994f564725d467e
+```
+
+可选：跑 vLLM 640→128 回归测试。
+
+```sh
+git fetch https://github.com/wei0py/vllm.git cursor/mixkv-640-128-mapping-3601
+git switch --detach 339370fb26f1ec1232f7893285eb35308a897244
+```
+
+## A. INT8 ND
+
+先复现原来的只读数值门槛。这一版的 `--check-only` 如果没加 `--read-only`，会连当前 token 写入一起跑。
+
+```sh
+PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}" python benchmarks/paged_c8_decode.py \
+  --device 0 --int8-kv-layout ND --check-only --read-only \
+  --heads 16 --kv-heads 4 --head-size 256 \
+  --block-size 128 --batch-sizes 1 --contexts 512
+
+PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}" python benchmarks/paged_c8_decode.py \
+  --device 0 --int8-kv-layout ND --read-only \
+  --heads 16 --kv-heads 4 --head-size 256 --block-size 128 \
+  --batch-sizes 1 4 16 --contexts 512 2048 4096
+
+PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}" python benchmarks/paged_c8_decode.py \
+  --device 0 --int8-kv-layout ND \
+  --heads 16 --kv-heads 4 --head-size 256 --block-size 128 \
+  --batch-sizes 1 4 16 --contexts 512 2048 4096
+
+PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}" python benchmarks/paged_c8_decode.py \
+  --device 0 --int8-kv-layout ND \
+  --heads 16 --kv-heads 4 --head-size 256 --block-size 128 \
+  --batch-sizes 1 4 16 --contexts 512 2048 4096 \
+  --map-logical-block-size 640
+```
+
+通过条件：
+
+- 只读数值：与同量化值 BF16 对照的最坏请求相对 L2 ≤ 3%，并通过对元素 BF16 / 稠密 FP32 校验
+- 页字节：INT8 K/V 页约为 BF16 的一半，另报 scale 字节
+- 计时：同卡换序，分别报 `attention_only`、`quant_write`、`decode_step` 的 event / wall 时间，以及相对 BF16 的比值
+- 640 映射：FIA 仍使用 128-token 页。JSON 里 `fia_accepts_640_physical_pages` 应为 false。不要把 640 物理页直接交给 FIA
+
+已知限制：ND 写入走设备 `index_copy_` 探针，不是最终 CANN scatter。`npu_scatter_pa_kv_cache` 的 INT8 ND 支持尚未在 910B 验证。引擎路径未接线。
+
+## B. INT4 融合 attention
+
+```sh
+PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}" python benchmarks/paged_int4_decode.py --check-only
+PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}" python benchmarks/paged_int4_decode.py
+pytest -sv tests/e2e/nightly/single_node/ops/singlecard_ops/triton/test_int4_paged_decode.py
+```
+
+默认形状：16/4/256，页大小 128，c4/c16 × 2048/4096。对照三条路径：原生 BF16 FIA、现有 INT4 gather+FIA、新融合路径。
+
+通过条件：
+
+- `--check-only` 退出码 0
+- 融合输出相对 CPU 参考、gather 输出相对同量化值稠密参考，落在探针容差内
+- 计时报三条路径的 event / wall 时间，以及相对 BF16 的比值
+
+已知限制：未接引擎，`fuse_int4_decode` 未接线。物理分配仍按 BF16 页大小预留，这次测不出容量收益。内核是 Triton vector tile，不是 Cube。
+
+## C. 融合写入
+
+同一构建上只切换写入开关。历史读取和 attention 保持不变。
+
+```sh
+pytest -sv tests/e2e/nightly/single_node/ops/singlecard_ops/triton/test_mixed_kv_decode.py
+
+python tests/e2e/nightly/single_node/model_runner_v2/mixed_kv_smoke.py \
+  --model "$MODEL_DIR" --mode int4 --optimize-decode --fuse-decode-kv \
+  --log mixkv-write-off.log
+
+python tests/e2e/nightly/single_node/model_runner_v2/mixed_kv_smoke.py \
+  --model "$MODEL_DIR" --mode int4 --optimize-decode --fuse-decode-kv \
+  --fuse-decode-kv-write --log mixkv-write-on.log
+
+PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}" python benchmarks/mixed_kv_append.py --check-only
+PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}" python benchmarks/mixed_kv_append.py
+```
+
+通过条件：
+
+- 算子测试比较完整 cache bytes
+- smoke 在同一纯 decode forward 看到三档，且 write-on 时 `fused_kv_write_layers` 等于 attention 层数
+- 探针 `--check-only` 确认 reference / standalone / fused 的 cache bytes、gather 结果和 FIA 输出一致
+- 计时分别报 scale 计算、pack/scatter、只写、只读 gather、融合 gather+write、以及各准备路径之后的 FIA
+
+回退：`fuse_decode_kv_write=false`。服务默认仍是 false。
+
+## 回传格式
+
+请在本 PR 评论中按候选分别给出：
+
+1. 实际检出的 vLLM / vLLM-Ascend SHA
+2. 每条命令的退出码
+3. 数值门槛是否通过
+4. 相对原生 BF16 的只读、写入、完整 step 时间
+5. 失败时的完整报错、CANN 错误码，以及是否已回退
+
+没有 910B 日志时，不要把候选标成通过。
