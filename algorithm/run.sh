@@ -113,12 +113,12 @@ prepare_agent() {
 }
 
 serve_supports() {
-  [[ "${MIXKV_PROFILE:-}" == modelarts ]] || return 0
+  [[ "${MIXKV_PROFILE:-}" == dev ]] || return 0
   grep -Eq -- "(^|[^[:alnum:]_-])$1([^[:alnum:]_-]|$)" "$serve_help"
 }
 
 read_serve_help() {
-  [[ "${MIXKV_PROFILE:-}" == modelarts && -z "$serve_help" ]] || return 0
+  [[ "${MIXKV_PROFILE:-}" == dev && -z "$serve_help" ]] || return 0
   serve_help="$LOG_DIR/vllm-serve-help.log"
   if ! "$worker_python" -c '
 import subprocess
