@@ -1,6 +1,6 @@
 # PR #32 候选与 ModelArts 测试入口
 
-日期：2026-12-29。本页登记按 [PR #32](https://github.com/wei0py/MixPrecision/pull/32) 做出的候选。910B 结果见 [报告](2026-12-29_mixkv-rsi-pr32-910B.md)。本轮按 [PR #39](https://github.com/wei0py/MixPrecision/pull/39) 复测 P0、P4、P5 候选。不是验收通过。P1 压 Host gap 和 P2 整模接线不在本轮。
+日期：2026-12-29。本页登记按 [PR #32](https://github.com/wei0py/MixPrecision/pull/32) 做出的候选。910B 结果见 [报告](2026-12-29_mixkv-rsi-pr32-910B.md)。按 [PR #39](https://github.com/wei0py/MixPrecision/pull/39) 的 P0、P4、P5 候选已回传。不是验收通过。当前不要按本页命令重跑，除非先改候选。
 
 方向：同一张 910B、同一 Qwen3.5-4B、同一请求负载下，全 INT8 KV 和全 INT4 KV 分别超过原生全 BF16 KV。首轮先测单层只读、写入和完整 decode step。D/E 混批与容量等单档结果明确后再做。
 
@@ -16,7 +16,7 @@
 - 公共变量：`export VLLM_WORKER_MULTIPROC_METHOD=spawn`
 - vLLM 默认继续用 [`08bdd90`](https://github.com/wei0py/vllm/commit/08bdd9040dae60bc38b6ff925f0237a8b7ba62f3)（`mixkv/v0.35.0-int4`）。只有要跑 640→128 回归测试时，才切到 [`339370f`](https://github.com/wei0py/vllm/commit/339370fb26f1ec1232f7893285eb35308a897244)
 
-本轮复测 A `bb0a511`、B `a5e5790` 和 C `779c18c`。不要测 `fcb1a9c`、`d9f26a3`、`9a0d4b8` 或更早的 SHA。640→128 回归不必重跑。B 的融合速度路径继续冻结。带宽结论只用直接路径，并且只看 `floor_limited=false` 的点。
+A `bb0a511`、B `a5e5790` 和 C `779c18c` 的 910B 结果已回传。C 的 write-on 和 append 探针仍失败。先不要重跑，等候选修订。
 
 ## 候选一览
 
