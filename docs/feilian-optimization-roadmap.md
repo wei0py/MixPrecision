@@ -22,7 +22,7 @@
 | Ascend 后端 | 复用插件的 attention 选择、KV spec、V1 runner 和量化 backend。每种 profile 记录权重格式、实际激活/累加路径、KV dtype、scale 粒度和布局版本、模型与算子能力。W/A 的跳过层也要可见。逐项开关，从已通过的卡型、模型和配置逐格放行。 |
 | MixPrecision | 关联任务、轮次、请求和引擎 step。记录请求及实际 profile、回退原因、实际读写算子、阶段耗时、资源及任务评分。将 profile/算子暴露在结构化日志或测试 trace，指标聚合使用有界标签。 |
 
-当前飞廉 HTTP/引擎层可透传字典形式的 `agent_hint`，Ascend 的强类型解析还没有 `requested_kv_precision`。现有会话缓存管理插件要求开启 prefix caching，INT8 候选又要求它与该插件关闭。首版请求级精度选择可复用字段透传，在缓存分配前独立解析。会话缓存管理在 prefix 与精度隔离通过后接入。跨端点升级发生在新请求或可重放的轮次边界，用原始 token/消息在 BF16 路径重建 attention KV 和需要的 GDN 状态。反量化旧 INT8 KV 无法恢复量化前的值。已执行工具的结果随上下文带入，避免再次执行有副作用的调用。 [JiuwenSwarm 接线](../README.md#在-feilian-镜像中预装精度占位版本) · [飞廉 Hint 解析](https://github.com/wei0py/feilian/blob/f78badcd50e35dc31cea4133cc00724c8771a8f9/vllm-ascend/vllm_ascend/core/agent_hint/params.py#L32-L60) · [会话缓存插件](https://github.com/wei0py/feilian/blob/f78badcd50e35dc31cea4133cc00724c8771a8f9/vllm-ascend/vllm_ascend/core/agent_hint/backend.py#L20-L42)
+当前飞廉 HTTP/引擎层可透传字典形式的 `agent_hint`，Ascend 的强类型解析还没有 `requested_kv_precision`。现有会话缓存管理插件要求开启 prefix caching，INT8 候选又要求它与该插件关闭。首版请求级精度选择可复用字段透传，在缓存分配前独立解析。会话缓存管理在 prefix 与精度隔离通过后接入。跨端点升级发生在新请求或可重放的轮次边界，用原始 token/消息在 BF16 路径重建 attention KV 和需要的 GDN 状态。反量化旧 INT8 KV 无法恢复量化前的值。已执行工具的结果随上下文带入，避免再次执行有副作用的调用。 [JiuwenSwarm 接线](https://github.com/wei0py/MixPrecision/blob/b37e45d661e991994cc2a03bbff1e4fedb82cf45/README.md#在-feilian-镜像中预装精度占位版本) · [飞廉 Hint 解析](https://github.com/wei0py/feilian/blob/f78badcd50e35dc31cea4133cc00724c8771a8f9/vllm-ascend/vllm_ascend/core/agent_hint/params.py#L32-L60) · [会话缓存插件](https://github.com/wei0py/feilian/blob/f78badcd50e35dc31cea4133cc00724c8771a8f9/vllm-ascend/vllm_ascend/core/agent_hint/backend.py#L20-L42)
 
 ## 第一阶段的固定精度正确性与性能
 

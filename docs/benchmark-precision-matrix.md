@@ -34,7 +34,7 @@
 
 ```bash
 VLLM_USE_V2_MODEL_RUNNER=0 VLLM_ASCEND_ENABLE_AGENT_HINT=0 \
-  bash algorithm/run-modelarts.sh --mode agent_baseline \
+  bash algorithm/run-dev.sh --mode agent_baseline \
     --vllm-path "$FEILIAN_ENV" --model-dir "$MODEL_DIR" \
     --model-dtype bfloat16 --tensor-parallel-size 1 --max-model-len 32768 \
     --baseline-precisions bf16,int8 --baseline-parallelism 1
@@ -58,30 +58,30 @@ VLLM_USE_V2_MODEL_RUNNER=0 VLLM_ASCEND_ENABLE_AGENT_HINT=0 \
 
 `inventory_only` 使用开关形式 `--inventory_only` 或 `--inventory-only`。`fp8` 是 vLLM 解析的通用参数，`fp8_e4m3` 和 `fp8_e5m2` 可作为明确标注的独立实验。当前 910B/Qwen3.5 记录过 FP16 EZ1001，可用 `model_dtype=float16 kv_cache_dtypes=auto,float16` 开单独兼容性作业复现，正式对照保持 BF16。针对 MLA 的 FP8、TurBoQuant 和 NVFP4 需要与其后端匹配的模型和设备，另建作业；当前 Qwen3.5 普通 attention 主矩阵使用上表的档位。
 
-### 探索环境和 MTP 运行方式
+### 探索环境和作业运行方式
 
-探索机先做环境预检，再选用实际安装了飞廉候选的 conda 环境。保留平台分配的设备，P1 固定一张卡。
+探索环境先做环境预检，再选用实际安装了飞廉候选的 conda 环境。保留平台分配的设备，P1 固定一张卡。
 
 ```bash
-bash algorithm/run-modelarts.sh --mode capability --inventory-only \
+bash algorithm/run-dev.sh --mode capability --inventory-only \
   --vllm-path "$FEILIAN_ENV"
 
-bash algorithm/run-modelarts.sh --mode capability \
+bash algorithm/run-dev.sh --mode capability \
   --vllm-path "$FEILIAN_ENV" --model-dir "$MODEL_DIR" --model-dtype bfloat16 \
   --tensor-parallel-size 1 --gpu-memory-utilization 0.5 --max-model-len 32768 \
   --kv-cache-dtypes auto,bfloat16,int8_per_token_head,fp8_e4m3,int4_per_token_head \
   --probe-contexts 1024,24576
 ```
 
-MTP 上传 [algorithm.zip](../algorithm.zip)，启动命令用 `bash run-mtp.sh`。该脚本加载 CANN 和 ATB，采用平台的 `LOG_DIR`。这里的 MTP 是作业平台，模型 speculative MTP 由 `speculative_config` 独立选择。Argument 示例中的环境路径和模型子路径使用该作业的实际值。可用 `model_dir` 直接选择含 `config.json` 的目录。
+作业入口上传 [algorithm.zip](../algorithm.zip)，启动命令用 `bash run-job.sh`。该脚本加载 CANN 和 ATB，采用平台的 `LOG_DIR`。模型 speculative MTP 由 `speculative_config` 独立选择。Argument 示例中的环境路径和模型子路径使用该作业的实际值。可用 `model_dir` 直接选择含 `config.json` 的目录。
 
 ```text
 mode=capability backend=ascend runtime_source=image vllm_path=容器内飞廉环境目录 model_subpath=/downloaded_models/Qwen3.5-4B tensor_parallel_size=1 gpu_memory_utilization=0.5 model_dtype=bfloat16 max_model_len=32768 kv_cache_dtypes=auto,bfloat16,int8_per_token_head,fp8_e4m3,int4_per_token_head probe_contexts=1024,24576
 ```
 
-MTP 环境预检可用 `mode=capability --inventory_only runtime_source=image vllm_path=容器内飞廉环境目录`。入口可覆盖 `MIXKV_MTP_PYTHON`、`MIXKV_CANN_ENV`、`MIXKV_ATB_ENV` 和 `MIXKV_ATB_LIB`。如果 `vllm_path` 指向以 Shell 封装的启动器，增加 `vllm_python=实际启动飞廉的Python` 以采集正确的 runtime 元数据。每格保存 checkpoint 的量化配置、传给 vLLM 的启动命令、服务日志及逐次请求结果。
+作业环境预检可用 `mode=capability --inventory_only runtime_source=image vllm_path=容器内飞廉环境目录`。入口可覆盖 `MIXKV_JOB_PYTHON`、`MIXKV_CANN_ENV`、`MIXKV_ATB_ENV` 和 `MIXKV_ATB_LIB`。如果 `vllm_path` 指向以 Shell 封装的启动器，增加 `vllm_python=实际启动飞廉的Python` 以采集正确的 runtime 元数据。每格保存 checkpoint 的量化配置、传给 vLLM 的启动命令、服务日志及逐次请求结果。
 
-MTP 上通过 P1 后，在相同模型、TP 和镜像下提交 Agent 对照。用实际通过且确认 dtype 的档位设置 `baseline_precisions`，并指向已安装的 JiuwenSwarm。
+作业入口通过 P1 后，在相同模型、TP 和镜像下提交 Agent 对照。用实际通过且确认 dtype 的档位设置 `baseline_precisions`，并指向已安装的 JiuwenSwarm。
 
 ```text
 mode=agent_baseline backend=ascend runtime_source=image vllm_path=容器内飞廉环境目录 model_subpath=/downloaded_models/Qwen3.5-4B tensor_parallel_size=1 gpu_memory_utilization=0.5 model_dtype=bfloat16 max_model_len=32768 baseline_precisions=bf16,int8 baseline_parallelism=1 jiuwenswarm_bin_dir=容器内JiuwenSwarm的bin目录
