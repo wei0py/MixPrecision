@@ -2,26 +2,31 @@
 
 [PR #33](https://github.com/wei0py/MixPrecision/pull/33) 在同卡 `mixed-3way` 测试中记录了纯 INT8 c16 **85.35 tok/s**、BF16 c16 **199.27 tok/s**，比值 **42.8%**。INT8 和 BF16 的 TPOT p50 分别为 184.2 和 77.6 ms。请优先复测这两档。
 
-`fuse_decode_int8_wide` 针对至少 8 个纯 INT8 请求的单 token decode。在 Qwen3.5-4B 的 256 维 KV head 上，每个 tile 从 16 行扩大到 32 行，完整历史 tile 直接读 INT8 和 scale，省去格式选择和逐元素掩码。仍用同一 INT8 payload、FP32 scale 和 FIA 接口。当前 token 写入保留融合。阶段 A 和 B 共用 PR #33 的 scale 舍入修复。
+[PR #34 首轮回传](https://github.com/wei0py/MixPrecision/pull/34#issuecomment-8173308713) 中，候选 `305c614` 通过 8 项算子检查和关闭 wide 的两请求 smoke。开启 wide 的 16 请求 smoke 在 FIA 前失败，诊断发现不一致元素保留了初始化哨兵值。首轮未开始吞吐 A/B。
+
+本轮保留 `fuse_decode_int8_wide` 的 INT8 专用分派。Qwen3.5-4B 的 256 维 KV head 按 32 行共用一个描述符和页表查询，分两次以 16 行带掩码写回。部分块按实际长度读取，当前 token 仍融合写入。A 和 B 共用 PR #33 的 scale 舍入修复。开启逐位校验时，K/V 以哨兵值初始化，错误信息报告不匹配元素中保留该值的数量。
 
 ## 数值和执行路径
 
-配套 vLLM 继续使用 [`08bdd90`](https://github.com/wei0py/vllm/commit/08bdd9040dae60bc38b6ff925f0237a8b7ba62f3)。vLLM-Ascend 使用候选 [`305c614`](https://github.com/wei0py/vllm-ascend/commit/305c61482c3cca8b8aeb46566275aec20a6d9e78)。`MODEL_DIR` 为本次测试的 Qwen3.5-4B 快照。
+配套 vLLM 继续使用 [`08bdd90`](https://github.com/wei0py/vllm/commit/08bdd9040dae60bc38b6ff925f0237a8b7ba62f3)。vLLM-Ascend 切换到修订版 [`624d2b7`](https://github.com/wei0py/vllm-ascend/commit/624d2b755bcf52bc270dc440a314c7728f6081db)。`MODEL_DIR` 为本次测试的 Qwen3.5-4B 快照。
 
 ```sh
 git fetch https://github.com/wei0py/vllm-ascend.git mixkv/v0.35.0rc1-int8-c16
-git switch --detach 305c61482c3cca8b8aeb46566275aec20a6d9e78
+git switch --detach 624d2b755bcf52bc270dc440a314c7728f6081db
 export VLLM_WORKER_MULTIPROC_METHOD=spawn
 
 pytest -q tests/e2e/nightly/single_node/ops/singlecard_ops/triton/test_mixed_kv_decode.py -k cache_bytes
 python tests/e2e/nightly/single_node/model_runner_v2/mixed_kv_smoke.py \
-  --model "$MODEL_DIR" --mode int8 --optimize-decode --fuse-decode-kv \
-  --fuse-decode-kv-write --fuse-decode-int8-wide --log int8-c16-smoke.log
+  --model "$MODEL_DIR" --mode int8 --pure-int8-c16 --optimize-decode --fuse-decode-kv \
+  --fuse-decode-kv-write --log int8-c16-a-smoke.log
+python tests/e2e/nightly/single_node/model_runner_v2/mixed_kv_smoke.py \
+  --model "$MODEL_DIR" --mode int8 --pure-int8-c16 --optimize-decode --fuse-decode-kv \
+  --fuse-decode-kv-write --fuse-decode-int8-wide --log int8-c16-b-smoke.log
 ```
 
 已有 [`339544b`](https://github.com/wei0py/vllm-ascend/commit/339544b0f1641b114903d344a8d1fe8fe95c9cd5) checkout 时，也可用 `git apply` 应用本目录的[补丁](vllm-ascend-int8-c16.patch)。补丁生成的源码树与候选一致。
 
-要求 16 个 INT8 请求各生成 16 tokens。至少一个纯 decode forward 同时包含这 16 个请求，并记录 `fused_kv_int8_wide_layers=8`、`fused_kv_write_layers=8`、`verified_fused_kv_layers=8`、`fia_calls=8`。逐位校验失败时保留该轮日志和首个错误。
+两组均要求 16 个 INT8 请求各生成 16 tokens，且至少一个纯 decode forward 同时包含这 16 个请求。该步要有 `fused_kv_write_layers=8`、`verified_fused_kv_layers=8`、`fia_calls=8`。A 的 `fused_kv_int8_wide_layers=0`，B 为 `8`。两组通过后进入吞吐 A/B。任一失败时回传首个错误及完整 smoke 日志。
 
 ## 同卡 A/B
 
@@ -51,4 +56,4 @@ python dataset/mixkv-perf/run_batch_sweep.py \
 
 请在本 PR 回传两个引擎 SHA、CANN 和 TorchNPU 版本、smoke 的对应 trace、四轮 JSON。逐轮给出 INT8 tok/s、同轮 INT8/BF16 比值、TPOT p50/p95、TTFT p95 和失败数。先检查两轮 B 的收益是否一致，并确认 BF16 对照无明显漂移。若 B 收益有限，请从同卡 c16 的独立 profile 回传 `_gather_mixed_kv` 和 FIA 分项耗时，便于继续定位。
 
-本地验证通过 47 项 CPU 单测、8 组 Triton 内核模拟的 ND/HND 缓存逐字节比较，以及 c16 smoke 的 trace 判定。910B 上的编译、实际数值和吞吐待测。
+本地验证通过 47 项 CPU 单测、12 组 Triton 内核模拟的 ND/HND 缓存逐字节比较，以及 c16 smoke 的 A/B 路径和请求数判定。修订版的 910B 编译、逐位校验和吞吐待复测。
