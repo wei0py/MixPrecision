@@ -1,6 +1,6 @@
 # 第三轮之后的下一步计划
 
-> **当前执行[第七节](#七第六节回传后的执行计划)。** 优先排查主机等待，并行接入原生 INT8 ND 分页。第六节的固定长度阈值、两趟读取和分块收益均未证实。第一至六节保留各轮的原始判断与依据。
+> **当前执行[第八节](#八去重后的优化计划)。** 先减少融合读取的 CPU 计划开销，再推进图回放和原生 INT8 ND 分页。第七节和 7.5 的两种判断保留供对照。
 
 日期：2026-12-29。依据 [PR #35 第三轮回传](https://github.com/wei0py/MixPrecision/pull/35#issuecomment-8177307384)，以及它对 [PR #36 路线评审](2026-12-29_kv-precision-route-review.md) 四条推算的验证结果。本页是计划，不是验收结论。
 
@@ -356,7 +356,7 @@ c16/16384（537 MB，BF16 1536.9 us）的批拆分预估，按 7.5.1 的拟合�
 | --- | ---: | ---: | ---: | ---: | ---: |
 | 8 组 × 2 请求 | 67.1 MB | 115 us（地板） | 920 us | **1.67×** | 1.79× |
 | 6 组（需序列分块配合） | 89.5 MB | 145 us | 873 us | **1.76×** | 1.89× |
-| 4 组 × 4 请求 | 134.2 MB | — | — | 仍在差区间，无效 |
+| 4 组 × 4 请求 | 134.2 MB | — | — | — | 仍在差区间，无效 |
 
 所以 7.2 撤回的 1.7× 预测，在「阈值在总载荷 + 每次调用开销≈0 + 批拆分不需要 LSE」这三点成立时是站得住的。建议把撤回改成**条件保留**：预测本身未被证伪，缺的只是一次直接测量。
 
@@ -398,3 +398,42 @@ append 探针现在只差入口处调用一次 `init_device_properties_triton()`
 | 总字节阈值 | 未证实 | 已被四点支持，阈值在 100.7–134.2 MB；机理仍未定 |
 | 1.7× 预测 | 撤回 | 改为条件保留，待 7.5.4 的单次实验定论 |
 | P1 优先 | 不变 | 不变。批拆分会增加每层的调用次数，在 host-bound 状态下更要先做 P1 |
+
+## 八、去重后的优化计划
+
+[PR #35 测试入口](https://github.com/wei0py/MixPrecision/blob/69e29f22fa38943b3bbb4e535c52c8342c8557fa/docs/资料/2026-12-29_mixkv-rsi-pr32-candidates.md) · [910B 报告](https://github.com/wei0py/MixPrecision/blob/69e29f22fa38943b3bbb4e535c52c8342c8557fa/docs/资料/2026-12-29_mixkv-rsi-pr32-910B.md)。以下按五次公开回传核对，范围限于有记录的运行。Qwen3.5-4B，单卡 910B4，CANN 9.3.0.P253，公共 vLLM 为 [`mixkv/v0.35.0-int4` 的 `08bdd90`](https://github.com/wei0py/vllm/commit/08bdd9040dae60bc38b6ff925f0237a8b7ba62f3)。**不再下发旧 SHA 的整套命令。新代码只做相关回归与同卡配对计时。**
+
+### 8.1 #35 已经做过什么
+
+| 910B 回传 | 已跑范围 | 本轮处理 |
+| --- | --- | --- |
+| [第一轮](https://github.com/wei0py/MixPrecision/pull/35#issuecomment-8174024605) | A 单层只读、写入、完整单层 step、640→128 映射九点与页表回归。B 数值失败。C 算子、write-off 通过，write-on 和 append 失败 | 保留数值、映射与写入成本基线 |
+| [第二轮](https://github.com/wei0py/MixPrecision/pull/35#issuecomment-8174930254) | A 已做融合量化写入，单层 c16/4096 step 1.195×。B 已做 INT4 gather 和融合计时。C 再次失败 | 复用 A 的写入实现，INT4 速度路线暂停 |
+| [第三轮](https://github.com/wei0py/MixPrecision/pull/35#issuecomment-8177307384) | A 对照布局、workspace、c16/16384 和完整单层 step。B 分组误差。C 停在 INT4。纯 BF16 c16 已做 profile | 沿用 74.85% 设备空闲与 FIA 占整步 0.54% 的画像，取消重复采样旧基线的独立任务 |
+| [第四轮](https://github.com/wei0py/MixPrecision/pull/35#issuecomment-8179557069) | A 哨兵页、六点细扫、16k。B 的 K/V 与逐通道归因。C 仍未得到 append 计时 | 不再扫描原点位和量化轴 |
+| [第五轮](https://github.com/wei0py/MixPrecision/pull/35#issuecomment-8180329463) | A 已跑 c8/4096、c32/2048、c16/2560、同页连续两次 FIA。LSE 合并及细扫汇总报错。B 已跑全 BF16 与全 INT4 的离线和 Pi 28 题。C 已跑容差校验和 dry-run | LSE、write-on、append 属于失败后的修复回归。28 题仅作变更后的质量回归 |
+
+相邻工作也不重复。[#33](https://github.com/wei0py/MixPrecision/pull/33) 已测三档融合写入，数值未过。[#34](https://github.com/wei0py/MixPrecision/pull/34) 宽分组已测，`37717aa` 另有 ND 批量解量化候选，仍生成 BF16 历史。下列三项改动在 #35 五次回传中均未见执行记录。
+
+### 8.2 先交付三项独立改动
+
+**1. 减少融合读取的 Python 开销，已提供[可回退补丁](../../mixed-kv-v035/decode-plan/README.md)。** [当前实现](https://github.com/wei0py/vllm-ascend/blob/624d2b755bcf52bc270dc440a314c7728f6081db/vllm_ascend/attention/mixed_kv.py#L425-L481) 在每步构造计划时逐块生成六元组，各层已共享这份计划。新实现只按请求保存长度、目标偏移和格式，长批量用 NumPy 一次生成连续 int32 表，再交给 PyTorch。c16/16384、tile 32 的 Python 记录从 8,192 条降到 16 条。发给设备的描述符数量不变。两版各 468 组 CPU 计划对齐，`624d2b7` 的 c16/16384 计划构造为 2024.2→58.5 µs，c1/512 为 6.1→6.2 µs。910B 整机收益待测。该改动只覆盖仍使用 gather 的 INT8 和混批，纯 BF16 不走这段代码。
+
+**2. P1 给固定页纯 BF16 decode 接通图回放。** [`configure_mixed_kv`](https://github.com/wei0py/vllm-ascend/blob/624d2b755bcf52bc270dc440a314c7728f6081db/vllm_ascend/core/mixed_kv_scheduler.py#L140-L183) 强制 eager、同步调度并禁用前缀缓存，直接改启动参数会被拒绝。[普通 BF16 分支](https://github.com/wei0py/vllm-ascend/blob/624d2b755bcf52bc270dc440a314c7728f6081db/vllm_ascend/attention/attention_v1.py#L1493-L1507) 已绕过混合 attention。先减少逐算子主机提交，再判断还剩多少同步等待。
+
+- 在现有 MixKV 配置内新增默认关闭的图回放选项。保留同步调度等约束。只在该选项开启且能力校验通过时放宽 eager 限制。先支持固定页、无转换、每请求单 token 的纯 BF16 c16。
+- 在 runner 选择图之前从调度输出判定资格，沿用 [V2 runner](https://github.com/wei0py/vllm-ascend/blob/624d2b755bcf52bc270dc440a314c7728f6081db/vllm_ascend/worker/v2/model_runner.py#L1458-L1491) 的格式信息。复用已有 ACL Graph 管理器和固定地址输入缓冲，每步更新长度、页表、slot、有效行与 GDN 状态索引。图按形状和缓存布局隔离，不能捕获 Python 请求列表。出现 prefill、混合格式、packed、转换或形状不符时强制走原 eager 路径。
+- 交付证据包括图回放计数、请求更替后无串页、跨页输出与 eager 对齐、混批回退 trace。先验正确性，再测同卡 c16。目标 TPOT ≤40 ms、输出 ≥380 tok/s，独立 profile 的 Computing ≥55%。设备空闲占比不能直接换算成可兑现收益。
+
+**3. P2 让 FIA 直接读取常驻 INT8 ND 页，与 P1 并行。** [#34 画像](https://github.com/wei0py/MixPrecision/pull/34#issuecomment-8174593555) 的 gather 占纯 INT8 设备算子时间 85.97%。第一版以消除每层全历史解量化和 BF16 中间写回为目标。
+
+- **先统一写入与读取格式。** [固定页](https://github.com/wei0py/vllm-ascend/blob/624d2b755bcf52bc270dc440a314c7728f6081db/vllm_ascend/attention/mixed_kv.py#L111-L131) 在 BF16 行内放码值与逐 token/head 的 FP32 scale。[A 探针](https://github.com/wei0py/vllm-ascend/blob/2c53b949744d59a434d1ab9acfae349e03aa5b7f/benchmarks/paged_c8_decode.py#L344-L361) 使用独立 INT8 ND 页和层内共享的逐通道静态 scale，校准数据为随机输入。两者不能直接互读。独立开关下仅为纯 INT8 分配原生页。先用真实模型、独立校准集生成逐层 K/V scale，绑定模型版本。缺少匹配参数时在请求开始前选择原路径。
+- **只写增量。** prefill 与后续 decode 共用同一格式和 scale，复用 A 的 [融合量化写入](https://github.com/wei0py/vllm-ascend/blob/2c53b949744d59a434d1ab9acfae349e03aa5b7f/benchmarks/paged_c8_decode.py#L478-L495)，每步仅写新增 token。复用 640→5×128 页表，优先消费 runner 已展开的页表，避免再次展开或每层回传 CPU。页格式随请求固定，已写入原生页后不可交给旧解码器解释，回退需用兼容读路径或重建缓存。
+- **绕开历史展开。** 在 [`forward_mixed_kv` 的 gather 分支前](https://github.com/wei0py/vllm-ascend/blob/624d2b755bcf52bc270dc440a314c7728f6081db/vllm_ascend/attention/mixed_kv.py#L650-L686) 调用 [分页 FIA](https://github.com/wei0py/vllm-ascend/blob/2c53b949744d59a434d1ab9acfae349e03aa5b7f/vllm_ascend/attention/paged_c8.py#L116-L152)，按兼容形状复用 workspace，每步更新真实长度。先用同一 scale 的稠密参考验证，再对照全 BF16 任务质量。要求纯 decode 每步 `fia_calls=8`，两种历史 gather 调用均为 0，包含写入的整模 c16 吞吐 ≥同轮 BF16 的 95%。记录实际页字节与额外缓冲，排除隐式 BF16 副本。
+
+### 8.3 其余工作随代码改动验收
+
+- **A 按总载荷拆批。** 采纳 7.5 的批维度切法，延后序列分块与 LSE。P2 先交付不拆批的直读路径。若长上下文仍受 FIA 限制，在该路径内按每请求的有效 KV 字节累计切连续行区间，复用页表视图和输出切片，直接写回原顺序，避免复制整段 KV 或额外拼接。将 7.5 的 c16/16384 同输入 1、2、4、8 组作为这项实现的验收，取消单独的 4096 扫描。#35 只有独立点与同页重复调用，未见实际拆批计时。100.7–134.2 MB 是候选区间，1.67× 是条件估算，均不写死在默认配置。若总耗时无改善，关闭拆批。
+- **B 不重跑原 28 题来证明提速。** 旧服务关闭了 trace。下一次修改 INT4 路径时先取一个纯 decode 样本，确认 `executed_formats={"int4":8}`，正式计时关 trace。在新增长上下文与多轮工具题中单列 BF16 成功转低精度失败的任务。
+- **C 优先修复融合写入。** 复用 #33 已定位的舍入检查，对本轮 scale 相同但码值不同的两个 V 元素记录舍入前值，区分平局与非平局，增加 FIA 后输出对照。先维持 0.1% 门槛与默认关闭。独立 append 入口初始化设备后只验证原失败首例，正确性通过再跑相关回归和成本拆分。其他旧探针错误用历史输出做离线回归。
+- **最终验收。** P1、P2 分别设开关，保留原路径。只在新实现可运行后，同卡、同模型、同请求流交替比较。优先复用现有日志，缺失的耗时在配对运行中补齐。P3 在等显存预算和等延迟目标下报告实际驻留字节、并发、抢占与重算。按 7.4 的任务口径比较全 BF16、固定低精度和按难度选档，在事先约定的成功率降幅内判断平均任务端到端耗时是否降低。
