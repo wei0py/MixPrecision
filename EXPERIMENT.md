@@ -15,7 +15,7 @@
 | `reasoning` 多步计算 | 两项求和、再扣退回、再加转入 | 返回计算出的整数 |
 | `file_lookup` 文件工具 | 工作目录内有 4、12、32 条打乱的记录 | `read_file` 结果含目标校验码，且最终答案正确 |
 
-`mode=agent_baseline` 在每档启动独立实例。同一作业的模型计算 dtype 固定，BF16 和 FP16 的 KV 基线均通过 `auto` 跟随该 dtype。作业入口默认依次请求 BF16 KV 和 INT8 KV（`int8_per_token_head`），本地开发环境默认只请求 BF16 KV。生产作业可配置 `baseline_parallelism`，让每批实例使用互不重叠的卡组。每档都先做直接模型解码探测和一次 Agent 热身，随后按相同顺序评测。各档独立初始化 JiuwenSwarm 工作区，各任务分别使用临时目录，按相同 `id` 和重复轮次做配对。请求温度固定为 0，各档关闭前缀缓存，模型目录、TP、上下文上限、解析器和超时在一个作业内共用。[生产作业参数](README.md#生产环境-8-卡自动评测) · [本地开发参数](README.md#本地-910b-环境)
+`mode=agent_baseline` 在每档启动独立实例。同一作业的模型计算 dtype 固定，BF16 和 FP16 的 KV 基线均通过 `auto` 跟随该 dtype。作业入口默认依次请求 BF16 KV 和 INT8 KV（`int8_per_token_head`），本地开发环境默认只请求 BF16 KV。生产作业可配置 `baseline_parallelism`，让每批实例使用互不重叠的卡组。每档都先做直接模型解码探测和一次 Agent 热身，随后按相同顺序评测。各档独立初始化 JiuwenSwarm 工作区，各任务分别使用临时目录，按相同 `id` 和重复轮次做配对。请求温度固定为 0，各档关闭前缀缓存，模型目录、TP、上下文上限、解析器和超时在一个作业内共用。
 
 每档保留探测、热身、逐题结果和服务日志。启动失败或无法解码时记录相应阶段状态，并继续尝试其他精度。任务超时或出错时写入该题结果后继续。报告中的 dtype 为请求值，实际 KV 存储类型需结合引擎日志或运行时 trace 确认。首次单轮 24 题用于兼容性和质量差异探测，报告 P95 时同时查看样本数和指标覆盖数。
 
@@ -52,7 +52,7 @@ AgentBench 按环境衡量 Agent 能力，LongBench v2 按任务和输入长度�
 
 任务先非交互初始化 JiuwenSwarm。每个阶段从本机 vLLM 的 `/v1/models` 获取实际模型 ID，发送一条直接解码请求，再让 Agent 逐条完成样本。作业先测 BF16 并释放实例。平台提供足够且可切分的 `ASCEND_RT_VISIBLE_DEVICES` 列表时，接着启动两个实例，分别评测全 KV4、全 KV8。两档都完成后，复用这两个实例测混合路由。无法切分设备时，任务顺序探测两档并记录双池跳过的原因。有一档启动或评测失败时，另一档和已完成的阶段仍可保留。
 
-Linux aarch64、CPython 3.12 和 glibc 2.35 或更新版本的离线任务，可上传 `dataset-jiuwenswarm-aarch64-py312.zip` 为数据资产。若挂载的是原始 ZIP，将 `--dataset` 与 `--jiuwenswarm-wheelhouse` 都指向该文件。若平台已解压，将它们分别指向数据目录和其中的 `wheels/` 子目录。已有预装环境时可以通过 `--jiuwenswarm-bin-dir /mount/agent/bin` 指定。各阶段的输出见 [JiuwenSwarm 评测](README.md#jiuwenswarm-评测)。
+Linux aarch64、CPython 3.12 和 glibc 2.35 或更新版本的离线任务，可上传 `dataset-jiuwenswarm-aarch64-py312.zip` 为数据资产。若挂载的是原始 ZIP，将 `--dataset` 与 `--jiuwenswarm-wheelhouse` 都指向该文件。若平台已解压，将它们分别指向数据目录和其中的 `wheels/` 子目录。已有预装环境时可以通过 `--jiuwenswarm-bin-dir /mount/agent/bin` 指定。
 
 汇总报告写入 `OUTPUT_DIR/experiment.*/report.md` 和同目录的 `report.json`，服务日志写入 `LOG_DIR` 下同名子目录。任务日志会打印完整路径。报告状态为 `completed`、`partial` 或 `failed`。有任一阶段产出指标时任务成功退出，所有阶段均无指标时以非零状态退出。量化类型仍需在对应日志中核对。
 
