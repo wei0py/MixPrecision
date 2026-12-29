@@ -9,6 +9,7 @@
 | 内容 | 位置 |
 | --- | --- |
 | 现行任务、基线、状态、下一步和阻塞项 | [docs/进度.md](docs/进度.md) |
+| 原始 vLLM 与当前方向的性能对照 | [docs/性能对照.md](docs/性能对照.md) |
 | 代码、文档、数据放在哪个仓库和提交 | [docs/项目总索引.md](docs/项目总索引.md) |
 | Agent 工作规则 | [AGENTS.md](AGENTS.md) |
 | 评测数据 | [dataset/README.md](dataset/README.md) |
