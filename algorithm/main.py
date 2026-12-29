@@ -16,7 +16,7 @@ from pathlib import Path
 from evaluate import load_items
 from agent_baseline import PRECISIONS, load_baseline_items
 import capability
-import modelarts
+import dev_profile
 
 TARGET_DTYPES = {"int4_per_token_head", "int8_per_token_head"}
 QWEN_MODEL = "Qwen3.5-35B-A3B"
@@ -76,7 +76,7 @@ def is_argument_boundary(token, following, asset_names):
 
 
 def parse_task_args(parser, argv=None):
-    # WiseMLOps 的资产路径既可能以命令行字段注入，也可能来自环境变量。
+    # 作业平台的资产路径既可能以命令行字段注入，也可能来自环境变量。
     args, extra = parser.parse_known_args(normalize_task_args(parser, sys.argv[1:] if argv is None else argv))
     asset_names = {args.model_asset_arg, args.dataset_asset_arg, args.vllm_asset_arg} - {None}
     assets = {}
@@ -131,18 +131,22 @@ def model_path(args, assets):
         if not (model / "config.json").is_file():
             raise ValueError(f"模型目录中找不到 config.json：{model}")
         return model
-    use_modelarts = args.profile == modelarts.PROFILE
-    model_name = modelarts.MODEL_NAME if use_modelarts else QWEN_MODEL
+    use_dev_profile = args.profile == dev_profile.PROFILE
+    model_name = dev_profile.MODEL_NAME if use_dev_profile else QWEN_MODEL
     if mount:
         root = Path(mount)
         candidates = (root, root / "model" / model_name, root / model_name)
-        if use_modelarts:
+        if use_dev_profile:
             candidates += (root / "downloaded_models" / model_name,)
         for candidate in candidates:
             if (candidate / "config.json").is_file():
                 return candidate
         raise ValueError(f"在模型资产 {root} 下找不到 {model_name} 的 config.json")
-    return Path(os.environ.get("MODEL") or (modelarts.MODEL_DIR if use_modelarts else "/models/qwen"))
+    if os.environ.get("MODEL"):
+        return Path(os.environ["MODEL"])
+    if use_dev_profile:
+        return dev_profile.model_dir()
+    return Path("/models/qwen")
 
 
 def dataset_path(args, assets):
@@ -165,7 +169,7 @@ def dataset_path(args, assets):
     script_dir = Path(__file__).resolve().parent
     local_data = (script_dir / default_name, script_dir.parent / "dataset" / default_name)
     mounted_data = (Path("/data") / default_name,)
-    candidates = local_data + mounted_data if args.profile == modelarts.PROFILE else mounted_data + local_data
+    candidates = local_data + mounted_data if args.profile == dev_profile.PROFILE else mounted_data + local_data
     for path in candidates:
         if path.is_file():
             return path
@@ -364,9 +368,9 @@ def baseline_device_list(args, backend, logical_devices):
     if not args.npu_devices and parallelism == 1:
         return ""
     if backend == "ascend":
-        known = logical_devices or modelarts.configure_devices(os.environ)
-        available = modelarts.device_ids(known) if known else []
-        selected = modelarts.device_ids(args.npu_devices) if args.npu_devices else available
+        known = logical_devices or dev_profile.configure_devices(os.environ)
+        available = dev_profile.device_ids(known) if known else []
+        selected = dev_profile.device_ids(args.npu_devices) if args.npu_devices else available
         if available and not set(selected).issubset(available):
             raise ValueError("npu_devices 必须是平台已分配的逻辑 NPU 子集")
     else:
@@ -389,8 +393,8 @@ def build_parser():
     parser = argparse.ArgumentParser(
         description="Run fixed-precision Agent baselines and KV routing experiments", allow_abbrev=False
     )
-    parser.add_argument("--profile", choices=(modelarts.PROFILE,),
-                        help="使用 ModelArts 910B4 / Qwen3.5-4B 的运行参数")
+    parser.add_argument("--profile", choices=(dev_profile.PROFILE,),
+                        help="使用本地 910B4 / Qwen3.5-4B 的运行参数")
     parser.add_argument("--mode", type=lambda value: value.replace("_", "-"),
                         choices=("check", "capability", "baseline", "4", "8", "dual", "experiment", "agent-baseline"),
                         default=os.environ.get("MODE"))
@@ -407,14 +411,14 @@ def build_parser():
     parser.add_argument("--model-dir", type=Path)
     parser.add_argument("--dataset", type=Path)
     parser.add_argument("--model-asset-arg", default="omni_rl_data_zck",
-                        help="WiseMLOps 注入的模型资产参数名")
+                        help="作业平台注入的模型资产参数名")
     parser.add_argument("--model-subpath", help="相对于模型资产根目录的模型路径，允许前导 /")
-    parser.add_argument("--dataset-asset-arg", help="WiseMLOps 注入的评测资产参数名")
+    parser.add_argument("--dataset-asset-arg", help="作业平台注入的评测资产参数名")
     parser.add_argument("--runtime-source", choices=("image",),
                         help="使用镜像预装的 vLLM，可用 --vllm-path 指定镜像内入口")
     parser.add_argument("--vllm-path", type=Path,
                         help="vLLM 可执行文件或已安装 vLLM 的 Python 环境目录")
-    parser.add_argument("--vllm-asset-arg", help="WiseMLOps 注入的 vLLM 运行环境资产参数名")
+    parser.add_argument("--vllm-asset-arg", help="作业平台注入的 vLLM 运行环境资产参数名")
     install = parser.add_mutually_exclusive_group()
     install.add_argument("--vllm-requirements", type=Path,
                          help="用于下载并安装匹配的 vLLM wheels 的 pip 依赖清单")
@@ -423,7 +427,7 @@ def build_parser():
     parser.add_argument("--backend", choices=("auto", "cuda", "ascend"), default="auto")
     parser.add_argument("--tensor-parallel-size", type=positive_int, default=1)
     parser.add_argument("--max-model-len", type=positive_int,
-                        help="上下文上限。直接推理默认 4096，JiuwenSwarm 默认 16384，ModelArts Agent 默认 32768")
+                        help="上下文上限。直接推理默认 4096，JiuwenSwarm 默认 16384，本地开发环境 Agent 默认 32768")
     parser.add_argument("--gpu-memory-utilization", type=float)
     parser.add_argument("--evaluator", choices=("direct", "jiuwenswarm"),
                         help="agent-baseline 和 experiment 默认使用 JiuwenSwarm")
@@ -465,15 +469,18 @@ def build_parser():
 def main():
     parser = build_parser()
     args, assets = parse_task_args(parser)
-    use_modelarts = args.profile == modelarts.PROFILE
+    use_dev_profile = args.profile == dev_profile.PROFILE
     logical_devices = ""
-    if use_modelarts:
-        modelarts.apply_defaults(args)
+    if use_dev_profile:
+        try:
+            dev_profile.apply_defaults(args)
+        except ValueError as error:
+            parser.error(str(error))
         if args.backend == "ascend":
             try:
-                logical_devices = modelarts.configure_devices(os.environ)
+                logical_devices = dev_profile.configure_devices(os.environ)
                 if logical_devices and args.mode != "check" and not args.inventory_only:
-                    count = len(modelarts.device_ids(logical_devices))
+                    count = len(dev_profile.device_ids(logical_devices))
                     if args.tensor_parallel_size > count:
                         parser.error(f"TP={args.tensor_parallel_size} 超过当前可见的 {count} 张逻辑 NPU")
             except ValueError as error:
@@ -501,8 +508,11 @@ def main():
     if args.output_to_logs:
         log_dir = log_dir or Path("logs")
         output_dir = log_dir
-    elif output_dir is None and use_modelarts:
-        output_dir = modelarts.output_dir(args.mode, evaluator)
+    elif output_dir is None and use_dev_profile:
+        try:
+            output_dir = dev_profile.output_dir(args.mode, evaluator)
+        except ValueError as error:
+            parser.error(str(error))
     install_source = args.vllm_requirements or args.vllm_wheelhouse
     if args.runtime_source == "image" and (install_source or args.vllm_asset_arg):
         parser.error("runtime_source=image 时请省略 vLLM 安装和运行环境资产参数")
@@ -548,12 +558,12 @@ def main():
         output_dir = Path(output_dir) if output_dir else None
         if source is not None:
             runtime = None
-            if use_modelarts:
+            if use_dev_profile:
                 runtime = {
                     "profile": args.profile,
                     "benchmark_python": sys.executable,
                     "ascend_visible_devices": os.environ.get("ASCEND_VISIBLE_DEVICES"),
-                    "logical_npu_ids": modelarts.device_ids(logical_devices) if logical_devices else None,
+                    "logical_npu_ids": dev_profile.device_ids(logical_devices) if logical_devices else None,
                 }
             return check_vllm_command(command, output_dir, runtime=runtime)
         return check_environment(output_dir)
@@ -561,10 +571,10 @@ def main():
     if args.mode == "capability":
         backend = "ascend" if backend == "auto" else backend
         try:
-            if backend == "ascend" and not use_modelarts:
-                logical_devices = modelarts.configure_devices(os.environ)
+            if backend == "ascend" and not use_dev_profile:
+                logical_devices = dev_profile.configure_devices(os.environ)
             if (model is not None and logical_devices
-                    and len(modelarts.device_ids(logical_devices)) < args.tensor_parallel_size):
+                    and len(dev_profile.device_ids(logical_devices)) < args.tensor_parallel_size):
                 raise ValueError(f"TP={args.tensor_parallel_size} 超过当前可见的 NPU 数")
             args.max_model_len = args.max_model_len or 4096
             if model is not None and args.probe_output_tokens < 2:
@@ -593,8 +603,11 @@ def main():
     agent_bin_dir = args.jiuwenswarm_bin_dir
     if not agent_bin_dir and not args.jiuwenswarm_wheelhouse:
         agent_bin_dir = os.environ.get("MIXKV_AGENT_BIN_DIR")
-        if not agent_bin_dir and use_modelarts:
-            agent_bin_dir = modelarts.agent_bin_dir()
+        if not agent_bin_dir and use_dev_profile:
+            try:
+                agent_bin_dir = dev_profile.agent_bin_dir()
+            except ValueError as error:
+                parser.error(str(error))
     print(
         f"mode={args.mode} evaluator={evaluator} backend={backend} TP={args.tensor_parallel_size}\n"
         f"vllm_cli={command[-1]}\n"

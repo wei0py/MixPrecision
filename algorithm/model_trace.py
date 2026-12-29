@@ -194,7 +194,7 @@ class TraceProxy:
         self.server.target = target
         self.server.upstream_timeout = timeout
         self.server.disable_thinking = (
-            os.environ.get("MIXKV_PROFILE") == "modelarts" and os.environ.get("MIXKV_DISABLE_THINKING") == "1"
+            os.environ.get("MIXKV_PROFILE") == "dev" and os.environ.get("MIXKV_DISABLE_THINKING") == "1"
         )
         self.server.traces = {}
         self.thread = Thread(target=self.server.serve_forever, daemon=True)
