@@ -1,6 +1,6 @@
 # PR #32 首轮候选与 ModelArts 测试入口
 
-日期：2026-12-29。本页登记按 [PR #32](https://github.com/wei0py/MixPrecision/pull/32) 做出的首轮候选。状态是**已实现、待 910B 验收**，不是验收通过。本环境没有 NPU，没有吞吐、数值或整模结果。
+日期：2026-12-29。本页登记按 [PR #32](https://github.com/wei0py/MixPrecision/pull/32) 做出的首轮候选。首轮 910B 结果见 [报告](2026-12-29_mixkv-rsi-pr32-910B.md)。B 和 C 已换成修订提交，待复测。不是验收通过。
 
 方向：同一张 910B、同一 Qwen3.5-4B、同一请求负载下，全 INT8 KV 和全 INT4 KV 分别超过原生全 BF16 KV。首轮先测单层只读、写入和完整 decode step。D/E 混批与容量等单档结果明确后再做。
 
@@ -16,7 +16,7 @@
 - 公共变量：`export VLLM_WORKER_MULTIPROC_METHOD=spawn`
 - vLLM 默认继续用 [`08bdd90`](https://github.com/wei0py/vllm/commit/08bdd9040dae60bc38b6ff925f0237a8b7ba62f3)（`mixkv/v0.35.0-int4`）。只有要跑 640→128 回归测试时，才切到 [`339370f`](https://github.com/wei0py/vllm/commit/339370fb26f1ec1232f7893285eb35308a897244)
 
-建议顺序：先复现已通过的 ND 只读数值，再并行测 A 只读、B 单层 INT4、C 写入 A/B。单层没有收益时，不要进入整模。
+本轮复测只跑 B 和 C 的修订提交。A 与 640→128 回归的首轮结果已经回传，见 [报告](2026-12-29_mixkv-rsi-pr32-910B.md)。单层没有收益时，不要进入整模。
 
 ## 候选一览
 
@@ -26,8 +26,8 @@
 | 父节点 | vLLM-Ascend | `mixkv/v0.35.0rc1-probe-paged-int8-nd` | [`339544b`](https://github.com/wei0py/vllm-ascend/commit/339544b0f1641b114903d344a8d1fe8fe95c9cd5) | vLLM `08bdd90` | 已有 ND 数值探针和 `fuse_decode_kv_write` |
 | 页映射回归 | vLLM | `cursor/mixkv-640-128-mapping-3601` | [`339370f`](https://github.com/wei0py/vllm/commit/339370fb26f1ec1232f7893285eb35308a897244) | — | 只加 640→128 回归测试，不改 vLLM core。[PR](https://github.com/wei0py/vllm/pull/1) |
 | A. INT8 ND | vLLM-Ascend | `cursor/int8-nd-native-paged-attn-1e01` | [`a631e9c`](https://github.com/wei0py/vllm-ascend/commit/a631e9c6bcee43d85b7dcf5ab2e6c0580d87b4d6) | vLLM `08bdd90` | ND 只读计时、设备写入、640 逻辑页映射探针。[PR](https://github.com/wei0py/vllm-ascend/pull/1) |
-| B. INT4 融合 attention | vLLM-Ascend | `cursor/int4-fused-decode-9166` | [`4187470`](https://github.com/wei0py/vllm-ascend/commit/4187470d85146418242514f950ef3dbf4f6a93ab) | vLLM `08bdd90` | 单层 INT4 片上解包 attention，未接引擎。[PR](https://github.com/wei0py/vllm-ascend/pull/2) |
-| C. 融合写入 | vLLM-Ascend | `cursor/fused-kv-write-probe-a05a` | [`324c94a`](https://github.com/wei0py/vllm-ascend/commit/324c94ac7121b09ba7232ba94994f564725d467e) | vLLM `08bdd90` | `fuse_decode_kv_write` A/B 和写入成本拆分。[PR](https://github.com/wei0py/vllm-ascend/pull/3) |
+| B. INT4 融合 attention | vLLM-Ascend | `cursor/int4-fused-decode-9166` | [`194ee22`](https://github.com/wei0py/vllm-ascend/commit/194ee22c75ecb6fe2c04e80152eae5753e6ff9f1) | vLLM `08bdd90` | 单层 INT4 片上解包 attention，未接引擎。首轮 `4187470` 未进入计时。[PR](https://github.com/wei0py/vllm-ascend/pull/2) |
+| C. 融合写入 | vLLM-Ascend | `cursor/fused-kv-write-probe-a05a` | [`06f5ff1`](https://github.com/wei0py/vllm-ascend/commit/06f5ff12a09b343bf594f5e09758a681f05f4c32) | vLLM `08bdd90` | `fuse_decode_kv_write` A/B 和写入成本拆分。首轮 `324c94a` 的 write-on 和探针失败。[PR](https://github.com/wei0py/vllm-ascend/pull/3) |
 
 vLLM 结论：640 逻辑页映射到 5 个 128 kernel 页，现有合同已经够用。Ascend dense attention 后端只声明 kernel page 为 128。若 Qwen3.5-4B 运行时 cache 页仍是 640，问题在 Ascend 接线，不在 vLLM 页表。
 
@@ -49,11 +49,11 @@ git switch --detach a631e9c6bcee43d85b7dcf5ab2e6c0580d87b4d6
 
 # B
 git fetch https://github.com/wei0py/vllm-ascend.git cursor/int4-fused-decode-9166
-git switch --detach 4187470d85146418242514f950ef3dbf4f6a93ab
+git switch --detach 194ee22c75ecb6fe2c04e80152eae5753e6ff9f1
 
 # C
 git fetch https://github.com/wei0py/vllm-ascend.git cursor/fused-kv-write-probe-a05a
-git switch --detach 324c94ac7121b09ba7232ba94994f564725d467e
+git switch --detach 06f5ff12a09b343bf594f5e09758a681f05f4c32
 ```
 
 可选：跑 vLLM 640→128 回归测试。
@@ -112,7 +112,7 @@ pytest -sv tests/e2e/nightly/single_node/ops/singlecard_ops/triton/test_int4_pag
 通过条件：
 
 - `--check-only` 退出码 0
-- 融合输出相对 CPU 参考、gather 输出相对同量化值稠密参考，落在探针容差内
+- 两条 CPU 参考按 BF16 容差 `rtol=0.02, atol=0.02` 互相对照；融合输出相对 CPU 参考、gather 输出相对同量化值稠密参考，落在探针容差内
 - 计时报三条路径的 event / wall 时间，以及相对 BF16 的比值
 
 已知限制：未接引擎，`fuse_int4_decode` 未接线。物理分配仍按 BF16 页大小预留，这次测不出容量收益。内核是 Triton vector tile，不是 Cube。
