@@ -1,6 +1,6 @@
 # PR #32 候选与 ModelArts 测试入口
 
-日期：2026-12-29。本页登记按 [PR #32](https://github.com/wei0py/MixPrecision/pull/32) 做出的候选。910B 结果见 [报告](2026-12-29_mixkv-rsi-pr32-910B.md)。按 [PR #39](https://github.com/wei0py/MixPrecision/pull/39) 第六节的候选已回传。不是验收通过。当前不要按本页命令重跑，除非先改候选。
+日期：2026-12-29。本页登记按 [PR #32](https://github.com/wei0py/MixPrecision/pull/32) 做出的候选。910B 结果见 [报告](2026-12-29_mixkv-rsi-pr32-910B.md)。本轮按 [PR #39](https://github.com/wei0py/MixPrecision/pull/39) 第八节复测新候选。不是验收通过。不要重跑旧 SHA 的整套命令。P1 图回放和 P2 原生 INT8 常驻页尚未实现，不在本轮。
 
 方向：同一张 910B、同一 Qwen3.5-4B、同一请求负载下，全 INT8 KV 和全 INT4 KV 分别超过原生全 BF16 KV。首轮先测单层只读、写入和完整 decode step。D/E 混批与容量等单档结果明确后再做。
 
@@ -16,7 +16,7 @@
 - 公共变量：`export VLLM_WORKER_MULTIPROC_METHOD=spawn`
 - vLLM 默认继续用 [`08bdd90`](https://github.com/wei0py/vllm/commit/08bdd9040dae60bc38b6ff925f0237a8b7ba62f3)（`mixkv/v0.35.0-int4`）。只有要跑 640→128 回归测试时，才切到 [`339370f`](https://github.com/wei0py/vllm/commit/339370fb26f1ec1232f7893285eb35308a897244)
 
-A `2c53b94`、B `47d1bbb` 和 C `270ede0` 的 910B 结果已回传。C 的 write-on 和 append 计时仍失败。先不要重跑，等候选修订。
+本轮复测计划补丁 `e25aae6`、A `cdeffbd` 和 C `69206c1`。不要测 `2c53b94`、`270ede0` 或更早的 SHA。B 的 28 题不必重跑。
 
 ## 候选一览
 
@@ -25,9 +25,10 @@ A `2c53b94`、B `47d1bbb` 和 C `270ede0` 的 910B 结果已回传。C 的 write
 | 父节点 | vLLM | `mixkv/v0.35.0-int4` | [`08bdd90`](https://github.com/wei0py/vllm/commit/08bdd9040dae60bc38b6ff925f0237a8b7ba62f3) | — | 所有候选的默认 vLLM |
 | 父节点 | vLLM-Ascend | `mixkv/v0.35.0rc1-probe-paged-int8-nd` | [`339544b`](https://github.com/wei0py/vllm-ascend/commit/339544b0f1641b114903d344a8d1fe8fe95c9cd5) | vLLM `08bdd90` | 已有 ND 数值探针和 `fuse_decode_kv_write` |
 | 页映射回归 | vLLM | `cursor/mixkv-640-128-mapping-3601` | [`339370f`](https://github.com/wei0py/vllm/commit/339370fb26f1ec1232f7893285eb35308a897244) | — | 只加 640→128 回归测试，不改 vLLM core。[PR](https://github.com/wei0py/vllm/pull/1) |
-| A. INT8 ND | vLLM-Ascend | `cursor/int8-nd-native-paged-attn-1e01` | [`2c53b94`](https://github.com/wei0py/vllm-ascend/commit/2c53b949744d59a434d1ab9acfae349e03aa5b7f) | vLLM `08bdd90` | P0：判别实验 c32/2048、c8/4096、c16/2560，边际带宽，以及 `kernel_details.csv` 里的 FIA kernel 名。[PR](https://github.com/wei0py/vllm-ascend/pull/1) |
-| B. INT4 任务质量 | vLLM-Ascend | `mixkv/v0.35.0rc1-int4-decode-perf` | [`47d1bbb`](https://github.com/wei0py/vllm-ascend/commit/47d1bbbe3403d04352e1dda0c3e04fc1823d285d) | vLLM `08bdd90` | P4：同一 28 题离线 Harness 与 Pi，全 INT4 对全 BF16。融合速度路径继续冻结 |
-| C. 融合写入 | vLLM-Ascend | `cursor/fused-kv-write-probe-a05a` | [`270ede0`](https://github.com/wei0py/vllm-ascend/commit/270ede0d1af4036c87b92e54282d2c9befcee6a2) | vLLM `08bdd90` | P5：容差门槛下复测 write-on smoke 和 `mixed_kv_append.py`。[PR](https://github.com/wei0py/vllm-ascend/pull/3) |
+| 计划构造 | vLLM-Ascend | `cursor/decode-plan-76c3` | [`e25aae6`](https://github.com/wei0py/vllm-ascend/commit/e25aae6d7fa645c6614ed11112d71ee1089bf20a) | vLLM `08bdd90`，基线 `624d2b7` | 长上下文融合读取的 CPU 计划构造。先对描述符，再同卡计时。[PR](https://github.com/wei0py/vllm-ascend/pull/4) |
+| A. INT8 ND | vLLM-Ascend | `cursor/int8-nd-native-paged-attn-1e01` | [`cdeffbd`](https://github.com/wei0py/vllm-ascend/commit/cdeffbd2bd9b0b74020773471ebcee436eff490a) | vLLM `08bdd90` | 细扫汇总退出码，以及 c16/16384 的 1/2/4/8 组批拆分。[PR](https://github.com/wei0py/vllm-ascend/pull/1) |
+| B. INT4 任务质量 | vLLM-Ascend | `mixkv/v0.35.0rc1-int4-decode-perf` | [`47d1bbb`](https://github.com/wei0py/vllm-ascend/commit/47d1bbbe3403d04352e1dda0c3e04fc1823d285d) | vLLM `08bdd90` | 本轮不重跑。上次离线 21/28、Pi 23/28，两档成功数相同 |
+| C. 融合写入 | vLLM-Ascend | `cursor/fused-kv-write-probe-a05a` | [`69206c1`](https://github.com/wei0py/vllm-ascend/commit/69206c185a8b2ab6014afe36cc81bdaaf89f8474) | vLLM `08bdd90` | append 首例、write-on smoke。0.1% 门槛保持不变。[PR](https://github.com/wei0py/vllm-ascend/pull/3) |
 
 vLLM 结论：640 逻辑页映射到 5 个 128 kernel 页，现有合同已经够用。Ascend dense attention 后端只声明 kernel page 为 128。若 Qwen3.5-4B 运行时 cache 页仍是 640，问题在 Ascend 接线，不在 vLLM 页表。
 
@@ -45,7 +46,7 @@ git switch --detach 08bdd9040dae60bc38b6ff925f0237a8b7ba62f3
 ```sh
 # A
 git fetch https://github.com/wei0py/vllm-ascend.git cursor/int8-nd-native-paged-attn-1e01
-git switch --detach 2c53b949744d59a434d1ab9acfae349e03aa5b7f
+git switch --detach cdeffbd2bd9b0b74020773471ebcee436eff490a
 
 # B 任务质量用已能服务 INT4 的合并候选，不要用融合探针分支
 git fetch https://github.com/wei0py/vllm-ascend.git mixkv/v0.35.0rc1-int4-decode-perf
@@ -53,7 +54,11 @@ git switch --detach 47d1bbbe3403d04352e1dda0c3e04fc1823d285d
 
 # C
 git fetch https://github.com/wei0py/vllm-ascend.git cursor/fused-kv-write-probe-a05a
-git switch --detach 270ede0d1af4036c87b92e54282d2c9befcee6a2
+git switch --detach 69206c185a8b2ab6014afe36cc81bdaaf89f8474
+
+# 计划构造
+git fetch https://github.com/wei0py/vllm-ascend.git cursor/decode-plan-76c3
+git switch --detach e25aae6d7fa645c6614ed11112d71ee1089bf20a
 ```
 
 可选：跑 vLLM 640→128 回归测试。
@@ -65,20 +70,15 @@ git switch --detach 339370fb26f1ec1232f7893285eb35308a897244
 
 ## A. INT8 ND
 
-本轮只跑数值门槛、细扫和判别实验。上一轮的 9 组写入计时和 640 映射不必重跑。
+本轮只跑细扫汇总和批拆分。判别实验、9 组写入计时和 640 映射不必重跑。
 
 ```sh
 PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}" python benchmarks/paged_c8_decode.py \
-  --device 0 --int8-kv-layout ND --check-only --read-only \
-  --heads 16 --kv-heads 4 --head-size 256 \
-  --block-size 128 --batch-sizes 1 --contexts 512
-
-PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}" python benchmarks/paged_c8_decode.py \
-  --device 0 --cliff-scan --profile-fia \
+  --device 0 --cliff-scan \
   --heads 16 --kv-heads 4 --head-size 256 --block-size 128
 
 PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}" python benchmarks/paged_c8_decode.py \
-  --device 0 --discriminant --profile-fia \
+  --device 0 --batch-split \
   --heads 16 --kv-heads 4 --head-size 256 --block-size 128
 ```
 
@@ -92,7 +92,8 @@ PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}" python benchmarks/paged_c8_decode.p
 - 带宽结论只用 `bandwidth`，它来自直接路径 `attention_only`。`bandwidth_bnsd` 单独回传，不和直接路径混用
 - `floor_limited` 在 BF16 有效带宽低于 80 GB/s，或任一算出的带宽超过 800 GB/s 时为 true。地板点不作为晋级依据
 - 细扫回传每个上下文的 `attention_only`、`bandwidth`、`marginal_bandwidth`、`fia_workspace_bytes`、`history_sentinel`，以及 `--profile-fia` 得到的 `fia_profile.kernels`。主口径是相邻点边际带宽。若 profiler 拿不到 tiling key，写明 `tiling_key` 为空和 `profiler_error`
-- 判别实验回传 c32/2048、c8/4096、c16/2560 的直接路径时间、带宽和 `fia_profile`。c16/2560 还要回传 `repeated_fia` 和 `lse_merge`
+- 细扫命令退出码应为 0，并打印 `cliff_scan_marginal`，六点对应五段
+- 批拆分回传 c16/16384 在 1、2、4、8 组下的 `batch_split` 时间和逐请求输出是否对齐。8 组若明显快于 1 组，再谈接入。序列分块和 LSE 本轮不做
 - 640 映射：FIA 仍使用 128-token 页。`fia_accepts_640_physical_pages` 应为 false
 
 判定：
@@ -103,35 +104,25 @@ PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}" python benchmarks/paged_c8_decode.p
 
 已知限制：ND 写入走融合 Triton 量化与 scatter。引擎路径未接线。上一轮 c16/16384 直接路径 INT8 慢于 BF16。本轮先判断悬崖跟上下文还是总字节有关。
 
-## B. INT4 任务质量
+## 计划构造
 
-L2 ≤ 5% 的目标已收回。本轮不重跑融合探针，也不再追量化轴。用已能服务 INT4 的合并候选，对同一 28 题分别跑全 BF16 和全 INT4。
-
-服务参数沿用已验配置：`--dtype bfloat16 --kv-cache-dtype auto --enforce-eager --no-async-scheduling --no-enable-prefix-caching --max-model-len 4096 --gpu-memory-utilization 0.5 --max-num-seqs 16`，并设置 `{"mixed_kv_cache_config":{"enabled":true,"packed_pages":false,"trace":false}}`。
-
-在 MixPrecision checkout 中：
+基线是 [`624d2b7`](https://github.com/wei0py/vllm-ascend/commit/624d2b755bcf52bc270dc440a314c7728f6081db)，候选是 `e25aae6`。两者分开检出，不要和 A/C 叠在一起。同一条 smoke 各跑一遍。
 
 ```sh
-for precision in bf16 int4; do
-  for suite in ruler-niah longbench-offline bfcl-offline tau2-retail-offline; do
-    python dataset/harness/run_offline_eval.py \
-      --dataset "dataset/harness/${suite}.jsonl" --base-url http://127.0.0.1:8000 \
-      --model qwen35-4b --concurrency 1 --send-precision \
-      --precision-override "$precision" \
-      --output "offline-${suite}-${precision}.json"
-  done
-done
+python tests/e2e/nightly/single_node/model_runner_v2/mixed_kv_smoke.py \
+  --model "$MODEL_DIR" --mode int4 --optimize-decode --fuse-decode-kv \
+  --log mixkv-decode-plan.log
 ```
-
-Pi 用同一服务，经 `kv_precision_proxy.py` 后对上述四个数据集分别加 `--precision-override bf16` 和 `--precision-override int4`。完成数和成功数分开统计。
 
 通过条件：
 
-- 四个离线数据集和 Pi 都跑完
-- 回传全 BF16 与全 INT4 各自的完成数、成功数，以及逐题差异
-- 不要把三档混发的旧结果当成全 INT4 对照
+- smoke 退出码 0，纯 decode forward 的 `fused_kv_layers` 等于 attention 层数
+- 回传同卡、同请求流下基线和候选的 TPOT 或 step 时间。短请求和 c16 长上下文分开报
+- 不要把 CPU 计划构造时间写成 910B 整机收益
 
-已知限制：融合速度路径继续冻结。若全 INT4 成功数明显低于全 BF16，下一步才是近期窗口保 BF16、历史走 INT4。
+## B. INT4 任务质量
+
+本轮不重跑原 28 题。上次离线 21/28、Pi 23/28，全 INT4 与全 BF16 成功数相同。下次改 INT4 路径时再补 trace，确认 `executed_formats={"int4":8}`。
 
 ## C. 融合写入
 
@@ -148,33 +139,35 @@ python tests/e2e/nightly/single_node/model_runner_v2/mixed_kv_smoke.py \
   --model "$MODEL_DIR" --mode int4 --optimize-decode --fuse-decode-kv \
   --fuse-decode-kv-write --log mixkv-write-on.log
 
-PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}" python benchmarks/mixed_kv_append.py --dry-run
-PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}" python benchmarks/mixed_kv_append.py --check-only
-PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}" python benchmarks/mixed_kv_append.py
+PYTHONPATH="$PWD${PYTHONPATH:+:$PYTHONPATH}" python benchmarks/mixed_kv_append.py \
+  --check-only --batch-sizes 1 --contexts 129 --block-sizes 128 --layouts nd --precisions bf16
 ```
+
+首例通过后，再跑完整 `--check-only` 和计时。首例失败就停止，回传报错。
 
 默认并发已包含 16，长度按 `context - (i % 4) * 16` 错开尾块。
 
 通过条件：
 
-- 先跑 `--dry-run`。它必须建出 decode plan，并打印 `read_tile`
+- append 首例 `--check-only` 退出码 0。失败时报错不应再是设备属性未初始化
 - smoke 在同一纯 decode forward 看到三档，且 write-on 时 `fused_kv_write_layers` 等于 attention 层数
 - 写入门槛：最大码值差 ≤ 1，差异元素占比 ≤ 0.1%，scale 差不超过 8 个 FP32 ULP。历史和未写入槽位仍精确比对
 - 校验器要跑完 bf16、int8、int4 再汇总。不要在第一个批次失败后停止回传
 - 探针 `--check-only` 确认 gather 结果和 FIA 输出一致，并回传 `standalone_write` / `fused_write` 的码值与 scale 统计
 - 计时分别报 scale 计算、pack/scatter、只写、只读 gather、融合 gather+write、以及各准备路径之后的 FIA
 
-回退：`fuse_decode_kv_write=false`。服务默认仍是 false。若 write-on 仍失败，报错会带 `max_code_delta`、`code_mismatch_ratio` 和 `scale_mismatch`。
+回退：`fuse_decode_kv_write=false`。服务默认仍是 false。若 write-on 仍失败，报错会带 `first_mismatch` 和 `max_tie_distance`。0.1% 门槛保持不变。
 
 ## 进度与可行性
 
-PR #39 第六节的候选待本轮 910B 复测。下面不是验收结论。
+PR #39 第八节的候选待本轮 910B 复测。下面不是验收结论。
 
 | 方向 | 已有证据 | 本轮要测什么 |
 | --- | --- | --- |
-| A. INT8 ND | 哨兵页通过。c16/2560 为 2.002×，c16/16384 为 0.931×。kernel 名未取到 | 判别悬崖跟每请求上下文还是总字节有关，并修好边际带宽和 FIA profiler |
-| B. INT4 | K-only 与 V-only 各约 13%，K 逐通道约 21%–23% | 全 INT4 对全 BF16 的 28 题完成数和成功数 |
-| C. 融合写入 | write-on 停在 int8 V 的 1 个 code 和 1 个 scale。append 探针缺 `decode_read_tile` | 容差门槛下复测 write-on 和 append 探针，通过后才有写入成本 |
+| 计划构造 | CPU 上 468 组计划与原实现一致 | 同卡 smoke 和基线/候选计时 |
+| A. INT8 ND | kernel 名已取到。c16/4096 效率 0.693 | 细扫汇总退出码，以及 c16/16384 批拆分 |
+| B. INT4 | 全 INT4 与全 BF16 成功数相同 | 本轮不重跑 |
+| C. 融合写入 | write-on 比例 0.001953 超门槛。append 未初始化设备属性 | 首例、write-on，以及失败时的差异位置 |
 
 ## 回传格式
 
@@ -183,7 +176,7 @@ PR #39 第六节的候选待本轮 910B 复测。下面不是验收结论。
 1. 实际检出的 vLLM / vLLM-Ascend SHA
 2. 每条命令的退出码
 3. 数值门槛是否通过
-4. A 的判别实验时间、边际带宽、`repeated_fia`、`lse_merge` 和 kernel 名；B 的全 BF16 与全 INT4 完成数和成功数；C 的失败报错或写入成本拆分
+4. 计划补丁的基线/候选时间；A 的 `cliff_scan_marginal` 和 `batch_split`；C 的失败报错或写入成本拆分
 5. 失败时的完整报错、CANN 错误码，以及是否已回退
 
 没有 910B 日志时，不要把候选标成通过。
