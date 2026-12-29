@@ -2,7 +2,7 @@
 
 日期：2026-12-29。对象：[PR #31](https://github.com/wei0py/MixPrecision/pull/31) 的固定页三档合并写入与读取候选。引擎为 [vLLM `08bdd90`](https://github.com/wei0py/vllm/commit/08bdd9040dae60bc38b6ff925f0237a8b7ba62f3) + [vLLM-Ascend `339544b`](https://github.com/wei0py/vllm-ascend/commit/339544b0f1641b114903d344a8d1fe8fe95c9cd5)（分支 `mixkv/v0.35.0rc1-probe-paged-int8-nd`）。模型 Qwen3.5-4B，Ascend 910B 单卡，`TP=PP=DP=1`。
 
-**当前结论：数值门槛未通过。** CPU 用例与算子 `cache_bytes` 通过；三档 smoke 在 `fuse_decode_kv_write=true` 的逐位写入校验处报错，定位为 int8 scale 有 1 ULP 差异。关闭合并写入的基线 smoke 通过。同轮质量对照与基线一致；`burst-schedule` c4 输出吞吐从 25.56 升到 48.26 tok/s（约 1.89×）。`mixed-3way` 扫描进行中，结果后续补入。
+**当前结论：数值门槛未通过。** CPU 用例与算子 `cache_bytes` 通过；三档 smoke 在 `fuse_decode_kv_write=true` 的逐位写入校验处报错，定位为 int8 scale 有 1 ULP 差异。关闭合并写入的基线 smoke 通过。同轮质量对照与基线一致；`burst-schedule` c4 输出吞吐从 25.56 升到 48.26 tok/s（约 1.89×）。B 臂 `mixed-3way` c4/c16 八组全部 63/63，mixed 为同轮 BF16 的 77.2% / 27.2%；A 臂该扫描未跑。
 
 ## 环境与版本
 
@@ -63,16 +63,26 @@
 
 B 的输出吞吐约为 A 的 **1.89×**，TPOT p50 从 153.8 ms 降到 78.2 ms；TTFT p95 略升至 407.9 ms。
 
-### `mixed-3way` c4/c16
+### `mixed-3way` c4/c16（B 臂）
 
-B 臂扫描进行中，结果后续更新到本报告。
+服务配置 `fuse_decode_kv_write=true`、`optimize_decode=true`，`mixed-3way.jsonl` 全 63 条，`bf16/int8/int4/mixed` 与并发 c4 / c16 共 8 组，全部 63/63 成功，0 失败。
+
+| 模式 | c4 tok/s | 相对 BF16 | c4 TPOT p50 / p95 | c4 TTFT p95 | c16 tok/s | 相对 BF16 | c16 TPOT p50 / p95 | c16 TTFT p95 |
+| --- | ---: | ---: | --- | ---: | ---: | ---: | --- | ---: |
+| bf16 | 51.88 | 100.0% | 74.8 / 75.8 ms | 223.7 ms | 199.27 | 100.0% | 77.6 / 78.2 ms | 413.3 ms |
+| int8 | 47.96 | 92.4% | 80.0 / 81.4 ms | 409.9 ms | 85.35 | 42.8% | 184.2 / 184.9 ms | 792.2 ms |
+| int4 | 26.18 | 50.5% | 150.2 / 150.9 ms | 415.6 ms | 32.08 | 16.1% | 497.4 / 498.2 ms | 818.3 ms |
+| mixed | 40.04 | 77.2% | 90.9 / 109.5 ms | 584.7 ms | 54.26 | 27.2% | 283.3 / 304.6 ms | 1066.7 ms |
+
+B 臂 mixed c4 为 40.04 tok/s，较 [融合读取修复报告](2026-12-28_mixkv-verified-fused-gather-910B.md) 同模式的 15.22 tok/s 明显提高；mixed c16 为 54.26 tok/s，与旧候选的 54.86 tok/s 接近。A 臂 `mixed-3way` 未在本轮运行，因此这里只给出 B 相对同轮 BF16 的比值，不给出相对 A 的比值。
 
 ## 结论
 
 1. **数值门槛未通过。** `cache_bytes` 算子用例与 A 臂 smoke 通过；B 臂 smoke 因 int8 写入 scale 1 ULP 差异被逐位校验拦截。该差异需先统一或由上游确认口径。
 2. **同轮质量与 A 一致。** 离线均为 28/28 完成、21/28 成功，Pi 均为 28/28 完成、22/28 成功；离线逐题输出 0 差异，Pi 仅 1 题输出差异且两臂均失败。
 3. **`burst-schedule` c4 收益明显。** A→B 输出吞吐 25.56→48.26 tok/s（约 1.89×），TPOT p50 降低约 49%。
-4. **尚待完成。** `mixed-3way` 三档 c4/c16 扫描、严格数值门槛修复后的复跑、27B、packed 容量与干净 kernel 编译未完成；本报告不是验收通过。
+4. **B 臂三档扫描完成。** `mixed-3way` c4/c16 八组均 63/63，mixed 为同轮 BF16 的 77.2% / 27.2%；A 臂 `mixed-3way` 未跑。
+5. **尚待完成。** 严格数值门槛修复后的复跑、A 臂 `mixed-3way`、27B、packed 容量与干净 kernel 编译未完成；本报告不是验收通过。
 
 ## 复测命令
 
@@ -94,9 +104,13 @@ for suite in ruler-niah longbench-offline bfcl-offline tau2-retail-offline; do
 done
 # Pi harness 经 kv_precision_proxy.py 接到同一服务后运行 run_pi_harness.py
 
-# 吞吐 A/B
+# 吞吐 A/B 与 B 臂三档扫描
 python dataset/mixkv-perf/run_mixed_bench.py \
   --dataset dataset/mixkv-perf/burst-schedule.jsonl --schedule --concurrency 4 \
   --base-url http://127.0.0.1:8000 --model qwen35-4b --send-precision \
   --output "burst-fused-append-${TAG}.json"
+python dataset/mixkv-perf/run_batch_sweep.py \
+  --dataset dataset/mixkv-perf/mixed-3way.jsonl --batch-sizes 4,16 \
+  --base-url http://127.0.0.1:8000 --model qwen35-4b --send-precision \
+  --modes bf16,int8,int4,mixed --output "sweep-fused-append-${TAG}.json"
 ```
