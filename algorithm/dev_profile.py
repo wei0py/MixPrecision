@@ -1,17 +1,27 @@
-"""Defaults and device mapping for the ModelArts Feilian development environment."""
+"""Defaults and device mapping for the local 910B Feilian development environment."""
 
 import os
 import sys
 from pathlib import Path
 
 
-PROFILE = "modelarts"
+PROFILE = "dev"
 MODEL_NAME = "Qwen3.5-4B"
-MODEL_DIR = Path("/home/ma-user/work/dataset/zzl_dataset_sh/downloaded_models") / MODEL_NAME
 
 
-def modelarts_root():
-    return Path(os.environ.get("MIXKV_MODELARTS_ROOT", "/home/ma-user/work/compile_vllm"))
+def _required_path(name):
+    value = os.environ.get(name, "").strip()
+    if not value:
+        raise ValueError(f"请设置 {name}")
+    return Path(value)
+
+
+def model_dir():
+    return _required_path("MIXKV_DEV_MODEL_DIR") / MODEL_NAME
+
+
+def dev_root():
+    return _required_path("MIXKV_DEV_ROOT")
 
 
 def device_ids(value):
@@ -71,16 +81,15 @@ def apply_defaults(args):
     if args.backend == "auto":
         args.backend = "ascend"
     if not (args.vllm_path or args.vllm_asset_arg or args.vllm_requirements or args.vllm_wheelhouse):
-        envs = Path(os.environ.get("MIXKV_MODELARTS_CONDA_ENVS", "/home/ma-user/anaconda3/envs"))
-        args.vllm_path = envs / "feilian910"
+        args.vllm_path = _required_path("MIXKV_DEV_CONDA_ENVS") / "feilian910"
 
 
 def agent_bin_dir():
-    return modelarts_root() / "jiuwenswarm-venv" / "bin"
+    return dev_root() / "jiuwenswarm-venv" / "bin"
 
 
 def output_dir(mode, evaluator):
-    runs = modelarts_root() / "mixkv"
+    runs = dev_root() / "mixkv"
     if mode == "check":
         return runs / "out-feilian-check"
     if mode == "capability":
