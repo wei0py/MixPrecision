@@ -1,0 +1,82 @@
+diff --git a/vllm_ascend/attention/mixed_kv.py b/vllm_ascend/attention/mixed_kv.py
+index 011d16b..7cc4265 100644
+--- a/vllm_ascend/attention/mixed_kv.py
++++ b/vllm_ascend/attention/mixed_kv.py
+@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
+ from functools import cached_property
+ from itertools import accumulate
+
++import numpy as np
+ import torch
+
+ from vllm_ascend.core.mixed_kv_arena import STORAGE_PRECISIONS, units_for_precision
+@@ -422,6 +423,28 @@ def _fused_decode_layout(key, value, caches, metadata):
+     )
+
+
++def _decode_tile_descriptors(spans: list[tuple[int, int, int, int]], tile_size: int) -> torch.Tensor:
++    """Build CPU gather descriptors from (row, length, destination, format) spans."""
++    if spans[-1][2] + spans[-1][1] > np.iinfo(np.int32).max:
++        raise OverflowError("Mixed KV gather offsets exceed int32")
++    rows, lengths, starts, codes = np.asarray(spans, dtype=np.int64).T
++    counts = (lengths + tile_size - 1) // tile_size
++    ends = counts.cumsum()
++    # Restart the position at zero for each request, including partial tail tiles.
++    owners = np.repeat(np.arange(len(spans)), counts)
++    pos = (np.arange(len(owners)) - (ends - counts)[owners]) * tile_size
++    valid = np.minimum(lengths[owners] - pos, tile_size)
++    tiles = np.empty((len(owners), 6), dtype=np.int32)
++    tiles[:, 0] = rows[owners]
++    tiles[:, 1] = pos
++    tiles[:, 2] = valid
++    tiles[:, 3] = starts[owners] + pos
++    tiles[:, 4] = codes[owners]
++    tiles[:, 5] = -1
++    tiles[ends - 1, 5] = valid[ends - 1] - 1
++    return torch.from_numpy(tiles)
++
++
+ def _make_fused_decode_plan(step, metadata, block_size, tile_size) -> FusedDecodePlan | None:
+     count = len(step.request_ids)
+     query_ends = list(range(1, count + 1))
+@@ -445,6 +468,9 @@ def _make_fused_decode_plan(step, metadata, block_size, tile_size) -> FusedDecod
+
+     # Preserve the FIA batch order of the grouped reference. The gather
+     # writes each request directly at its destination without a history cat.
++    # Short inputs cost less to build directly than to vectorize.
++    vectorize = sum(lengths) >= 128 * tile_size
++    spans = []
+     tiles = []
+     kv_ends = []
+     request_order = []
+@@ -460,10 +486,13 @@ def _make_fused_decode_plan(step, metadata, block_size, tile_size) -> FusedDecod
+         request_order.extend(rows)
+         for row in rows:
+             length = lengths[row]
+-            for pos in range(0, length, tile_size):
+-                valid = min(length - pos, tile_size)
+-                current = valid - 1 if pos + valid == length else -1
+-                tiles.append((row, pos, valid, start + pos, code, current))
++            if vectorize:
++                spans.append((row, length, start, code))
++            else:
++                for pos in range(0, length, tile_size):
++                    valid = min(length - pos, tile_size)
++                    current = valid - 1 if pos + valid == length else -1
++                    tiles.append((row, pos, valid, start + pos, code, current))
+             start += length
+             kv_ends.append(start)
+         if build_writes:
+@@ -471,9 +500,10 @@ def _make_fused_decode_plan(step, metadata, block_size, tile_size) -> FusedDecod
+             write_slots = (slots if query_rows is None else slots.index_select(0, query_rows)).long()
+             writes.append(DecodeWriteBatch(precision, query_rows, write_slots // block_size, write_slots % block_size))
+     # Tile and write indices are shared by all attention layers in the step.
+-    descriptors = torch.tensor(tiles, dtype=torch.int32, device="cpu").to(
+-        metadata.block_tables.device, non_blocking=True
++    cpu_descriptors = (
++        _decode_tile_descriptors(spans, tile_size) if vectorize else torch.tensor(tiles, dtype=torch.int32, device="cpu")
+     )
++    descriptors = cpu_descriptors.to(metadata.block_tables.device, non_blocking=True)
+     row_order = None if request_order == list(range(count)) else _indices(request_order, slots)
+     return FusedDecodePlan(
+         descriptors, request_order, row_order, query_ends, kv_ends, tuple(precisions), writes, tile_size
