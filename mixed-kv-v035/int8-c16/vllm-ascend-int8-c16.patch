@@ -1,17 +1,17 @@
 diff --git a/docs/source/user_guide/configuration/additional_config.md b/docs/source/user_guide/configuration/additional_config.md
-index 3c559cd36f5137a2712daca9d260139fe12a53e9..97c75023fa37c17ac3833bc14c3cdf41d48dac92 100644
+index 3c559cd36f5137a2712daca9d260139fe12a53e9..707829e6a7d8d498cb5ab243d7ebcba1be6138b6 100644
 --- a/docs/source/user_guide/configuration/additional_config.md
 +++ b/docs/source/user_guide/configuration/additional_config.md
 @@ -98,6 +98,7 @@ transfer or offload. Recurrent GDN state uses the original cache layout.
  | `optimize_decode` | `false` | In a decode-only batch, read quantized data and scales together and merge formats into one FIA call per layer. Applies to fixed and packed pages. |
  | `fuse_decode_kv` | `false` (bool) | Gather BF16, INT8 and INT4 fixed pages into BF16 with Triton-Ascend in single-token decode. Requires `enabled` and `optimize_decode`. Supports head size 64, 128 or 256. Steps that convert resident KV use the existing decode path. |
  | `fuse_decode_kv_write` | `false` (bool) | Append the current K/V in the gather kernel, using the same fixed-page storage format. Requires `fuse_decode_kv`. |
-+| `fuse_decode_int8_wide` | `false` (bool) | Use wider INT8-only read tiles in fixed-page single-token decode batches with at least eight INT8 requests and a compatible page size. Requires `fuse_decode_kv`. |
++| `fuse_decode_int8_wide` | `false` (bool) | Group INT8-only reads into wider work units in fixed-page single-token decode batches with at least eight INT8 requests and a compatible page size. Requires `fuse_decode_kv`. |
  | `verify_fused_decode_kv` | `false` (bool) | Compare fused K/V bit for bit against reference reads before FIA. With `fuse_decode_kv_write`, also check the newly written cache values and scales against the input. Requires `fuse_decode_kv`. This synchronizes the device and is for correctness runs. |
  | `paged_qdq` | `false` (bool) | Apply the requested INT8/INT4 quantize-dequantize round trip at write time, then use native BF16 paging. Use this to measure the effect of repeated KV restoration. Requires `enabled` and fixed pages with the other decode options off. Stores BF16 pages. |
  | `downshift_watermark` | `0.85` | Scheduler KV pool utilization that can trigger downshift for an `auto` request. |
 diff --git a/tests/e2e/nightly/single_node/model_runner_v2/mixed_kv_smoke.py b/tests/e2e/nightly/single_node/model_runner_v2/mixed_kv_smoke.py
-index 7c2ab196695ef82ee10ad06eef133c1bdd546399..feeea5d86dd60c58e0158f3a8c9f7cf566f672fd 100755
+index 7c2ab196695ef82ee10ad06eef133c1bdd546399..afc85f86fc883eb56d4b9f8fef221cc7b12841fb 100755
 --- a/tests/e2e/nightly/single_node/model_runner_v2/mixed_kv_smoke.py
 +++ b/tests/e2e/nightly/single_node/model_runner_v2/mixed_kv_smoke.py
 @@ -13,6 +13,7 @@ from uuid import uuid4
@@ -28,8 +28,8 @@ index 7c2ab196695ef82ee10ad06eef133c1bdd546399..feeea5d86dd60c58e0158f3a8c9f7cf5
          num_gpu_blocks_override=capacity_units + 1 if args.check_capacity else None,
 -        max_num_seqs=4,
 -        max_num_batched_tokens=2048 if args.check_capacity else 512,
-+        max_num_seqs=WIDE_INT8_SMOKE_BATCH if args.fuse_decode_int8_wide else 4,
-+        max_num_batched_tokens=8192 if args.fuse_decode_int8_wide else (2048 if args.check_capacity else 512),
++        max_num_seqs=WIDE_INT8_SMOKE_BATCH if args.pure_int8_c16 else 4,
++        max_num_batched_tokens=8192 if args.pure_int8_c16 else (2048 if args.check_capacity else 512),
          enable_chunked_prefill=True,
          gpu_memory_utilization=args.memory_utilization,
          additional_config={
@@ -45,83 +45,91 @@ index 7c2ab196695ef82ee10ad06eef133c1bdd546399..feeea5d86dd60c58e0158f3a8c9f7cf5
      tokenizer = llm.get_tokenizer()
      seed_tokens = tokenizer.encode("Read the records and return the final status. ", add_special_tokens=False)
      requests = prompt_sizes(args.mode, args.packed, args.check_capacity, args.capacity_block_size)
-+    if args.fuse_decode_int8_wide:
++    if args.pure_int8_c16:
 +        requests = tuple(("int8", 256 + row * 8) for row in range(WIDE_INT8_SMOKE_BATCH))
      prompts = [{"prompt_token_ids": (seed_tokens * count)[:count]} for _, count in requests]
      params = [
          SamplingParams(
-@@ -147,6 +151,7 @@ def verify(
+@@ -147,6 +151,8 @@ def verify(
      optimize_decode=False,
      fuse_decode_kv=False,
      fuse_decode_kv_write=False,
 +    fuse_decode_int8_wide=False,
++    pure_int8_c16=False,
      paged_qdq=False,
  ):
      """Check observed formats, conversion and bounded storage for each decode step."""
-@@ -158,6 +163,8 @@ def verify(
+@@ -158,6 +164,8 @@ def verify(
      fused_steps = []
      paged_qdq_steps = []
      required_decode_formats = {"bf16", "int8", "int4"} if mode == "int4" else {"bf16", "int8"}
-+    if fuse_decode_int8_wide:
++    if pure_int8_c16:
 +        required_decode_formats = {"int8"}
      bf16_units = 4 if packed_int4 else 2
      with Path(log_path).open(errors="replace") as stream:
          for line in stream:
-@@ -213,6 +220,8 @@ def verify(
+@@ -213,6 +221,8 @@ def verify(
              if planned_conversion:
                  conversions.append(forward_id)
              decode_formats = {formats[request_id][0] for request_id in decode_ids}
-+            if fuse_decode_int8_wide and len(decode_ids) != WIDE_INT8_SMOKE_BATCH:
++            if pure_int8_c16 and len(decode_ids) != WIDE_INT8_SMOKE_BATCH:
 +                continue
              if decode_formats == required_decode_formats and (
                  mode != "auto"
                  or any(request_id in previous_bf16 and formats[request_id][0] == "int8" for request_id in decode_ids)
-@@ -231,6 +240,8 @@ def verify(
+@@ -231,6 +241,12 @@ def verify(
                              raise SystemExit(f"Expected fused KV preparation in every layer of forward {forward_id}")
                          if fuse_decode_kv_write and record.get("fused_kv_write_layers") != expected:
                              raise SystemExit(f"Expected fused cache writes in every layer of forward {forward_id}")
-+                        if fuse_decode_int8_wide and record.get("fused_kv_int8_wide_layers") != expected:
-+                            raise SystemExit(f"Expected wide INT8 tiles in every layer of forward {forward_id}")
++                        if pure_int8_c16:
++                            expected_wide_layers = expected if fuse_decode_int8_wide else 0
++                            if record.get("fused_kv_int8_wide_layers") != expected_wide_layers:
++                                raise SystemExit(
++                                    f"Expected {expected_wide_layers} wide INT8 layers in forward {forward_id}"
++                                )
                          if record.get("verified_fused_kv_layers") != expected:
                              raise SystemExit(
                                  f"Missing bitwise K/V validation in forward {forward_id}. "
-@@ -254,7 +265,8 @@ def verify(
+@@ -254,7 +270,8 @@ def verify(
          raise SystemExit(f"No resident BF16-to-INT8 conversion verified in {log_path}")
      if check_capacity and not capacity_steps:
          raise SystemExit(f"No mixed decode exceeded all-BF16 capacity within the packed budget in {log_path}")
 -    print(f"Verified mixed decode forwards: {', '.join(mixed_steps)}")
-+    batch = "pure INT8 c16" if fuse_decode_int8_wide else "mixed"
++    batch = "pure INT8 c16" if pure_int8_c16 else "mixed"
 +    print(f"Verified {batch} decode forwards: {', '.join(mixed_steps)}")
      if capacity_steps:
          print(f"Verified decode beyond all-BF16 capacity: {', '.join(capacity_steps)}")
      if conversions:
-@@ -283,6 +295,7 @@ def main():
+@@ -283,6 +300,8 @@ def main():
          "--fuse-decode-kv", action="store_true", help="Verify fused KV preparation for fixed-page mixed decode"
      )
      parser.add_argument("--fuse-decode-kv-write", action="store_true", help="Verify fused current KV cache writes")
++    parser.add_argument("--pure-int8-c16", action="store_true", help="Run the offline batch of 16 INT8 requests")
 +    parser.add_argument("--fuse-decode-int8-wide", action="store_true", help="Verify wide tiles with 16 INT8 requests")
      parser.add_argument("--paged-qdq", action="store_true", help="Verify mixed QDQ writes with native BF16 paging")
      parser.add_argument(
          "--check-capacity", action="store_true", help="Require mixed decode beyond a 16-page BF16 budget"
-@@ -299,6 +312,8 @@ def main():
+@@ -299,6 +318,9 @@ def main():
          parser.error("--fuse-decode-kv requires --optimize-decode and fixed pages")
      if args.fuse_decode_kv_write and not args.fuse_decode_kv:
          parser.error("--fuse-decode-kv-write requires --fuse-decode-kv")
-+    if args.fuse_decode_int8_wide and (not args.fuse_decode_kv or args.base_url or args.mode != "int8"):
-+        parser.error("--fuse-decode-int8-wide requires offline --mode int8 and --fuse-decode-kv")
++    args.pure_int8_c16 = args.pure_int8_c16 or args.fuse_decode_int8_wide
++    if args.pure_int8_c16 and (not args.fuse_decode_kv or args.base_url or args.mode != "int8"):
++        parser.error("the INT8 c16 probe requires offline --mode int8 and --fuse-decode-kv")
      if args.paged_qdq and (args.packed or args.optimize_decode or args.fuse_decode_kv):
          parser.error("--paged-qdq requires fixed pages and the other decode options off")
      if args.capacity_block_size < 128 or args.capacity_block_size % 128:
-@@ -349,6 +364,7 @@ def main():
+@@ -349,6 +371,8 @@ def main():
          optimize_decode=args.optimize_decode,
          fuse_decode_kv=args.fuse_decode_kv,
          fuse_decode_kv_write=args.fuse_decode_kv_write,
 +        fuse_decode_int8_wide=args.fuse_decode_int8_wide,
++        pure_int8_c16=args.pure_int8_c16,
          paged_qdq=args.paged_qdq,
      )
  
 diff --git a/tests/e2e/nightly/single_node/ops/singlecard_ops/triton/test_mixed_kv_decode.py b/tests/e2e/nightly/single_node/ops/singlecard_ops/triton/test_mixed_kv_decode.py
-index 55fb5ce405d79e00f94c737894e01808bd7ffaa5..b9c329fcf971e5f89cce2ca42b2914fe62e8ae2b 100644
+index 55fb5ce405d79e00f94c737894e01808bd7ffaa5..f434e524cddad97ac891191ea487b0dcd47b66ed 100644
 --- a/tests/e2e/nightly/single_node/ops/singlecard_ops/triton/test_mixed_kv_decode.py
 +++ b/tests/e2e/nightly/single_node/ops/singlecard_ops/triton/test_mixed_kv_decode.py
 @@ -8,6 +8,7 @@ import torch
@@ -141,30 +149,40 @@ index 55fb5ce405d79e00f94c737894e01808bd7ffaa5..b9c329fcf971e5f89cce2ca42b2914fe
  
  
  @pytest.mark.skipif(
-@@ -26,25 +27,29 @@ from vllm_ascend.ops.triton.mixed_kv_decode import READ_TILE, gather_decode_kv,
+@@ -26,35 +27,54 @@ from vllm_ascend.ops.triton.mixed_kv_decode import READ_TILE, gather_decode_kv,
  )
  @pytest.mark.parametrize("hnd", [False, True])
  @pytest.mark.parametrize("fuse_write", [False, True])
-+@pytest.mark.parametrize("wide_int8", [False, True])
++@pytest.mark.parametrize(("batch_size", "tile_size"), [(4, READ_TILE), (16, READ_TILE), (16, 32)])
  @torch.inference_mode()
 -def test_mixed_decode_cache_bytes_and_request_order(hnd, fuse_write):
-+def test_mixed_decode_cache_bytes_and_request_order(hnd, fuse_write, wide_int8):
++def test_mixed_decode_cache_bytes_and_request_order(hnd, fuse_write, batch_size, tile_size):
      # Qwen3.5-4B cache geometry. Exercise a partial tile, a page boundary,
      # non-monotonic page IDs, and different quantization in the same launch.
      block_size = 640
      heads, head_size = 4, 256
 -    lengths = [block_size + 2, 16, 33, 1]
 -    formats = ("int8", "bf16", "int4", "int4")
-+    tile_size = 32 if wide_int8 else READ_TILE
-+    lengths = [block_size + 2, tile_size, tile_size * 2 + 1, 1]
-+    formats = ("int8",) * len(lengths) if wide_int8 else ("int8", "bf16", "int4", "int4")
-     ids = ("eight", "high", "four", "zero")
+-    ids = ("eight", "high", "four", "zero")
++    if batch_size == 16:
++        # Match the 910B c16 failure geometry, with one request crossing a page.
++        lengths = [257 + 8 * row for row in range(batch_size)]
++        lengths[3] = 282
++        lengths[-1] = block_size + 1
++        formats = ("int8",) * batch_size
++        table = torch.zeros((batch_size, 2), dtype=torch.int32)
++        table[:, 0] = torch.arange(batch_size, 0, -1)
++    else:
++        lengths = [block_size + 2, tile_size, tile_size * 2 + 1, 1]
++        formats = ("int8", "bf16", "int4", "int4")
++        table = torch.tensor([[4, 1], [3, 0], [2, 0], [5, 0]], dtype=torch.int32)
++    ids = tuple(str(row) for row in range(batch_size))
      choices = dict(zip(ids, ((fmt, False) for fmt in formats), strict=True))
-     table = torch.tensor([[4, 1], [3, 0], [2, 0], [5, 0]], dtype=torch.int32)
+-    table = torch.tensor([[4, 1], [3, 0], [2, 0], [5, 0]], dtype=torch.int32)
 -    slots = torch.tensor([block_size + 1, 3 * block_size + 15, 2 * block_size + 32, 5 * block_size])
-+    slots = torch.tensor(
-+        [block_size + 1, 3 * block_size + tile_size - 1, 2 * block_size + tile_size * 2, 5 * block_size]
-+    )
++    last_positions = torch.tensor(lengths) - 1
++    slots = table[torch.arange(batch_size), last_positions // block_size].long() * block_size
++    slots += last_positions % block_size
      metadata = SimpleNamespace(
          block_tables=table.npu(),
          slot_mapping=slots.npu(),
@@ -176,7 +194,16 @@ index 55fb5ce405d79e00f94c737894e01808bd7ffaa5..b9c329fcf971e5f89cce2ca42b2914fe
      assert plan is not None
  
      generator = torch.Generator().manual_seed(47)
-@@ -55,6 +60,9 @@ def test_mixed_decode_cache_bytes_and_request_order(hnd, fuse_write):
+-    shape = (6, heads, block_size, head_size) if hnd else (6, block_size, heads, head_size)
+-    inputs = torch.randint(-12, 13, (2, len(ids), heads, head_size), generator=generator).to(torch.bfloat16) / 2
++    pages = table.max().item() + 1
++    shape = (pages, heads, block_size, head_size) if hnd else (pages, block_size, heads, head_size)
++    input_backing = torch.randint(-12, 13, (2, batch_size * 2, heads, head_size), generator=generator).to(
++        torch.bfloat16
++    )
++    inputs = input_backing[:, ::2].div_(2)
+     # An exactly representable scale gives deterministic half-way cases in
+     # both quantizers; the last request tests the zero-row scale floor.
      inputs[:, 0, :, 0] = 127
      inputs[:, 2, :, 0] = 7
      inputs[:, 3].zero_()
@@ -186,15 +213,25 @@ index 55fb5ce405d79e00f94c737894e01808bd7ffaa5..b9c329fcf971e5f89cce2ca42b2914fe
      expected_caches = []
      device_caches = []
      expected_outputs = []
-@@ -100,6 +108,7 @@ def test_mixed_decode_cache_bytes_and_request_order(hnd, fuse_write):
+@@ -89,7 +109,7 @@ def test_mixed_decode_cache_bytes_and_request_order(hnd, fuse_write):
+         expected_outputs.append(torch.cat([per_request[row] for row in plan.request_order]))
+         expected_caches.append(cache.view(torch.uint8))
+ 
+-    device_inputs = tuple(inputs.npu().unbind(0))
++    device_inputs = tuple(input_backing.npu()[:, ::2].unbind(0))
+     if not fuse_write:
+         _write_fused_decode(*device_inputs, device_caches, plan)
+     actual_outputs = gather_decode_kv(
+@@ -100,6 +120,8 @@ def test_mixed_decode_cache_bytes_and_request_order(hnd, fuse_write):
          sum(lengths),
          current_kv=device_inputs if fuse_write else None,
          slots=metadata.slot_mapping if fuse_write else None,
 +        tile_size=tile_size,
++        poison_output=True,
      )
      for actual, expected in zip(actual_outputs, expected_outputs, strict=True):
          assert torch.equal(actual.cpu().view(torch.int16), expected.view(torch.int16))
-@@ -119,6 +128,7 @@ def test_fused_qdq_keeps_strided_mixed_rows_in_request_order():
+@@ -119,6 +141,7 @@ def test_fused_qdq_keeps_strided_mixed_rows_in_request_order():
      rows[:, 0, :, 0] = 7
      rows[:, 2, :, 0] = 127
      rows[:, 3, :, :] = 0
@@ -203,7 +240,7 @@ index 55fb5ce405d79e00f94c737894e01808bd7ffaa5..b9c329fcf971e5f89cce2ca42b2914fe
      expected[:, 0] = _qdq(rows[:, 0], "int4")
      expected[:, 2] = _qdq(rows[:, 2], "int8")
 diff --git a/tests/ut/attention/test_mixed_kv.py b/tests/ut/attention/test_mixed_kv.py
-index ae7f5f654ca3666753c1aab2ddce7134c13054fe..8355aa0d2bb549aa83e1ba478dd4385454524ed2 100644
+index ae7f5f654ca3666753c1aab2ddce7134c13054fe..6f6c33486df007d6bebc33906246e4f46bcba253 100644
 --- a/tests/ut/attention/test_mixed_kv.py
 +++ b/tests/ut/attention/test_mixed_kv.py
 @@ -10,6 +10,7 @@ import torch
@@ -252,19 +289,24 @@ index ae7f5f654ca3666753c1aab2ddce7134c13054fe..8355aa0d2bb549aa83e1ba478dd43854
  def test_fused_decode_plan_matches_reference_order_and_skips_conversion():
      ids = ("low", "high", "lowest")
      formats = {"low": ("int8", False), "high": ("bf16", False), "lowest": ("int4", False)}
-@@ -184,8 +216,9 @@ def test_fused_decode_matches_reference_and_rejects_bad_kv_before_fia(fuse_write
+@@ -184,8 +216,10 @@ def test_fused_decode_matches_reference_and_rejects_bad_kv_before_fia(fuse_write
      baseline_caches = tuple(cache.clone() for cache in caches)
      impl = SimpleNamespace(use_bnsd_kv_cache=False, num_heads=1, num_kv_heads=1, scale=8**-0.5)
  
 -    def gather(caches, _views, table, descriptors, _total, *, current_kv, slots):
-+    def gather(caches, _views, table, descriptors, _total, *, current_kv, slots, tile_size):
++    def gather(caches, _views, table, descriptors, _total, *, current_kv, slots, tile_size, poison_output):
          assert (current_kv is not None) == fuse_write
 +        assert tile_size == 16
++        assert poison_output == verify
          tiles = descriptors.tolist()
          if fuse_write:
              for request, _, _, _, code, current in tiles:
-@@ -217,7 +250,7 @@ def test_fused_decode_matches_reference_and_rejects_bad_kv_before_fia(fuse_write
-             outputs[1][0].fill_(123)
+@@ -214,10 +248,10 @@ def test_fused_decode_matches_reference_and_rejects_bad_kv_before_fia(fuse_write
+                 parts.append(part)
+             outputs.append(torch.cat(parts))
+         if corrupt == "gather":
+-            outputs[1][0].fill_(123)
++            outputs[1][0].fill_(mixed_kv.GATHER_OUTPUT_SENTINEL)
          return outputs
  
 -    fake_triton = SimpleNamespace(READ_TILE=16, gather_decode_kv=gather)
@@ -272,6 +314,18 @@ index ae7f5f654ca3666753c1aab2ddce7134c13054fe..8355aa0d2bb549aa83e1ba478dd43854
      with patch.dict("sys.modules", {"torch_npu": SimpleNamespace(npu_fused_infer_attention_score=_reference_fia)}):
          baseline = MixedKVStep(ids, params, ids, optimize_decode=True)
          expected = forward_mixed_kv(
+@@ -238,7 +272,10 @@ def test_fused_decode_matches_reference_and_rejects_bad_kv_before_fia(fuse_write
+     ):
+         if corrupt:
+             error = "V write differs" if corrupt == "write" else "V differs"
+-            with pytest.raises(RuntimeError, match=f"Fused MixKV {error} from the reference before FIA"):
++            message = f"Fused MixKV {error} from the reference before FIA"
++            if corrupt == "gather":
++                message += r".*8 mismatched elements equal to the output sentinel"
++            with pytest.raises(RuntimeError, match=message):
+                 forward_mixed_kv(impl, step, query, key, value, caches, metadata, torch.empty_like(query))
+             attention.assert_not_called()
+             assert step.verified_fused_kv_layers == 0
 diff --git a/vllm_ascend/ascend_config.py b/vllm_ascend/ascend_config.py
 index 1ca32356a67c9acf9d30763e9c05e1eb83fb8c31..7be873069ee2b7bc0726979871e131bb10b3ae81 100644
 --- a/vllm_ascend/ascend_config.py
@@ -294,19 +348,20 @@ index 1ca32356a67c9acf9d30763e9c05e1eb83fb8c31..7be873069ee2b7bc0726979871e131bb
              raise ValueError("verify_fused_decode_kv requires fuse_decode_kv.")
          if self.paged_qdq and (not self.enabled or self.packed_pages or self.optimize_decode or self.fuse_decode_kv):
 diff --git a/vllm_ascend/attention/mixed_kv.py b/vllm_ascend/attention/mixed_kv.py
-index 6cd8080a120c03bb58d841d8bf834eab77cba799..61f7a0a218f75fa46f8f2b4f85198b9b2b5352c2 100644
+index 6cd8080a120c03bb58d841d8bf834eab77cba799..011d16b5ab46fe4d9aaff28ca8957a84a58bba8c 100644
 --- a/vllm_ascend/attention/mixed_kv.py
 +++ b/vllm_ascend/attention/mixed_kv.py
-@@ -12,6 +12,8 @@ import torch
+@@ -12,6 +12,9 @@ import torch
  
  from vllm_ascend.core.mixed_kv_arena import STORAGE_PRECISIONS, units_for_precision
  
 +READ_TILE = 16
++GATHER_OUTPUT_SENTINEL = 12352.0
 +
  
  @dataclass
  class FormatBatch:
-@@ -60,6 +62,7 @@ class FusedDecodePlan:
+@@ -60,6 +63,7 @@ class FusedDecodePlan:
      kv_ends: list[int]
      precisions: tuple[str, ...]
      writes: list[DecodeWriteBatch]
@@ -314,7 +369,7 @@ index 6cd8080a120c03bb58d841d8bf834eab77cba799..61f7a0a218f75fa46f8f2b4f85198b9b
  
  
  @dataclass
-@@ -84,9 +87,11 @@ class MixedKVStep:
+@@ -84,9 +88,11 @@ class MixedKVStep:
      fia_calls: int = 0
      fuse_decode_kv: bool = False
      fuse_decode_kv_write: bool = False
@@ -326,7 +381,7 @@ index 6cd8080a120c03bb58d841d8bf834eab77cba799..61f7a0a218f75fa46f8f2b4f85198b9b
      verify_fused_decode_kv: bool = False
      verified_fused_kv_layers: int = 0
      paged_qdq: bool = False
-@@ -116,7 +121,8 @@ def _page_views(cache: torch.Tensor, precision: str) -> tuple[torch.Tensor, torc
+@@ -116,7 +122,8 @@ def _page_views(cache: torch.Tensor, precision: str) -> tuple[torch.Tensor, torc
  def _quantize(data: torch.Tensor, precision: str) -> tuple[torch.Tensor, torch.Tensor]:
      limit = 7 if precision == "int4" else 127
      data = data.float()
@@ -336,7 +391,7 @@ index 6cd8080a120c03bb58d841d8bf834eab77cba799..61f7a0a218f75fa46f8f2b4f85198b9b
      quantized = (data / scale).round().clamp(-limit, limit)
      if precision == "int4":
          values = quantized.int()
-@@ -468,7 +474,22 @@ def _make_fused_decode_plan(step, metadata, block_size, tile_size) -> FusedDecod
+@@ -468,7 +475,22 @@ def _make_fused_decode_plan(step, metadata, block_size, tile_size) -> FusedDecod
          metadata.block_tables.device, non_blocking=True
      )
      row_order = None if request_order == list(range(count)) else _indices(request_order, slots)
@@ -352,7 +407,7 @@ index 6cd8080a120c03bb58d841d8bf834eab77cba799..61f7a0a218f75fa46f8f2b4f85198b9b
 +        and len(step.request_ids) >= 8
 +        and all(step.formats[request] == ("int8", False) for request in step.request_ids)
 +    ):
-+        # Bound vector working storage while doubling the tile for 256-wide heads.
++        # Bound the work per descriptor while grouping more rows for smaller heads.
 +        tile_size = min(64, 8192 // head_size)
 +        if block_size % tile_size == 0:
 +            return tile_size
@@ -360,7 +415,25 @@ index 6cd8080a120c03bb58d841d8bf834eab77cba799..61f7a0a218f75fa46f8f2b4f85198b9b
  
  
  def _write_fused_decode(key, value, caches, plan):
-@@ -637,10 +658,11 @@ def forward_mixed_kv(impl, step, query, key, value, kv_cache, metadata, output):
+@@ -504,10 +526,15 @@ def _verify_fused_gather(step, metadata, caches, outputs, block_size, plan):
+                 expected = cache[pages, offsets]
+             else:
+                 expected = read_quantized(cache, pages, offsets, precision)
+-            if not torch.equal(output[start:end].view(torch.int16), expected.view(torch.int16)):
++            actual = output[start:end].view(torch.int16)
++            expected_bits = expected.view(torch.int16)
++            if not torch.equal(actual, expected_bits):
++                mismatches = actual != expected_bits
++                retained = (mismatches & (output[start:end] == GATHER_OUTPUT_SENTINEL)).sum().item()
+                 raise RuntimeError(
+                     f"Fused MixKV {name} differs from the reference before FIA "
+-                    f"(request row {row}, {precision}, {length} KV tokens)."
++                    f"(request row {row}, {precision}, {length} KV tokens, "
++                    f"{retained} mismatched elements equal to the output sentinel)."
+                 )
+         start = end
+ 
+@@ -637,10 +664,11 @@ def forward_mixed_kv(impl, step, query, key, value, kv_cache, metadata, output):
          and len(step.decode_request_ids) == len(step.request_ids)
          and _fused_decode_layout(key, value, caches, metadata)
      ):
@@ -374,15 +447,16 @@ index 6cd8080a120c03bb58d841d8bf834eab77cba799..61f7a0a218f75fa46f8f2b4f85198b9b
          if (fused := step.fused_decode_plans[plan_key]) is not None:
              count = len(fused.query_ends)
              if not step.fuse_decode_kv_write:
-@@ -653,6 +675,7 @@ def forward_mixed_kv(impl, step, query, key, value, kv_cache, metadata, output):
+@@ -653,6 +681,8 @@ def forward_mixed_kv(impl, step, query, key, value, kv_cache, metadata, output):
                  fused.kv_ends[-1],
                  current_kv=(key, value) if step.fuse_decode_kv_write else None,
                  slots=metadata.slot_mapping if step.fuse_decode_kv_write else None,
 +                tile_size=fused.tile_size,
++                poison_output=step.verify_fused_decode_kv,
              )
              if step.verify_fused_decode_kv:
                  if step.fuse_decode_kv_write:
-@@ -668,6 +691,7 @@ def forward_mixed_kv(impl, step, query, key, value, kv_cache, metadata, output):
+@@ -668,6 +698,7 @@ def forward_mixed_kv(impl, step, query, key, value, kv_cache, metadata, output):
                  output.index_copy_(0, rows, result)
              if step.executed_formats is not None:
                  step.fused_kv_write_layers += int(step.fuse_decode_kv_write)
@@ -391,7 +465,7 @@ index 6cd8080a120c03bb58d841d8bf834eab77cba799..61f7a0a218f75fa46f8f2b4f85198b9b
              return output
      if plan_key not in step.plans:
 diff --git a/vllm_ascend/ops/triton/docs/mixed_kv_decode.md b/vllm_ascend/ops/triton/docs/mixed_kv_decode.md
-index 7f560696bbb7267f7a1f4ea9d1b9133c38e0bd48..219da9653e54dd7c4ba25ac923512f7290706a24 100644
+index 7f560696bbb7267f7a1f4ea9d1b9133c38e0bd48..977fe2cbbb51965f86e65c4379424e6ce8e1b177 100644
 --- a/vllm_ascend/ops/triton/docs/mixed_kv_decode.md
 +++ b/vllm_ascend/ops/triton/docs/mixed_kv_decode.md
 @@ -3,7 +3,7 @@
@@ -407,7 +481,7 @@ index 7f560696bbb7267f7a1f4ea9d1b9133c38e0bd48..219da9653e54dd7c4ba25ac923512f72
  
  Both modes preserve the existing fixed-page MixKV byte layout. They combine page addressing, payload and scale reads, unpacking and dequantization without concatenating histories. The fused append adds a single writer per current request/head and reuses its quantization result for the attention input. This replaces the per-format write launches for eligible decode batches. Packed pages, prefill and resident conversion use their existing implementations.
  
-+`fuse_decode_int8_wide` specializes the gather for batches with at least eight INT8 requests. For page sizes divisible by the chosen tile size, it uses 32 tokens per tile with 256-wide heads and 64 with 64-wide or 128-wide heads. Full history tiles use unmasked INT8 and scale reads. Partial tiles and fused current rows retain per-token bounds. The path uses the same cache bytes and BF16 attention inputs as the 16-token gather.
++`fuse_decode_int8_wide` specializes the gather for batches with at least eight INT8 requests. For page sizes divisible by the work unit, it groups 32 tokens with 256-wide heads and 64 with 64-wide or 128-wide heads. These groups share the format specialization, descriptor and block lookup across 16-row masked transfers. The fused append uses the same masked history reads and single-row current-token write as the 16-token gather.
 +
  ## Paged QDQ control
  
@@ -419,18 +493,18 @@ index 7f560696bbb7267f7a1f4ea9d1b9133c38e0bd48..219da9653e54dd7c4ba25ac923512f72
 -The operator test compares full cache bytes and gathered tensors in both modes against the reference across a 640-token page boundary, nonzero storage offsets, mixed formats, half-way rounding and a zero row in ND and HND layouts. The engine smoke checks both K and V bit for bit before FIA in every layer of the same three-format decode forward. With `--fuse-decode-kv-write`, it also checks the output of the cache write directly against the input values and reference quantizer, and requires that every layer used the fused append.
 +The operator test compares full cache bytes and gathered tensors in both modes against the reference across a 640-token page boundary, nonzero storage offsets, mixed formats, half-way rounding and a zero row in ND and HND layouts. It also uses rows with a maximum of `14.9375`, where scale division and FP32 reciprocal multiplication differ. The engine smoke checks both K and V bit for bit before FIA in every layer of the same three-format decode forward. With `--fuse-decode-kv-write`, it also checks the output of the cache write directly against the input values and reference quantizer, and requires that every layer used the fused append.
 +
-+For the c16 INT8 candidate, the same operator test covers full tiles, partial tiles, and current rows on page boundaries. Run the offline engine smoke with `--mode int8 --optimize-decode --fuse-decode-kv --fuse-decode-kv-write --fuse-decode-int8-wide`. It requires 16 concurrent INT8 decode requests and checks that every attention layer used the wider tile path before accepting the trace.
++The operator test also covers irregular c16 INT8 lengths and poisons the output buffers to catch parts of a tile that were not written. Run the offline engine smoke with `--mode int8 --optimize-decode --fuse-decode-kv --fuse-decode-kv-write --pure-int8-c16`. Repeat with `--fuse-decode-int8-wide` on the same requests. The smoke checks 16 concurrent INT8 decode requests and the expected gather path in every attention layer. Verification initializes the BF16 output buffers with a sentinel and reports matching sentinel values among mismatched elements.
  
  For the paged QDQ control, run the same file with `-k fused_qdq` to check strided inputs, format ordering, tie rounding and zero handling against the reference. The engine smoke's `--paged-qdq` option checks the fused write preparation and native paging path in the same three-format decode forward.
 diff --git a/vllm_ascend/ops/triton/mixed_kv_decode.py b/vllm_ascend/ops/triton/mixed_kv_decode.py
-index 1bb706ecb221eb52bbe139d9b1dbfd11295d3f34..3337a0c2a1e0ad5c74e66223094c98ca49933b54 100644
+index 1bb706ecb221eb52bbe139d9b1dbfd11295d3f34..54766e3b9b952ee99051f9b0753f1ed746be9438 100644
 --- a/vllm_ascend/ops/triton/mixed_kv_decode.py
 +++ b/vllm_ascend/ops/triton/mixed_kv_decode.py
 @@ -5,15 +5,18 @@
  
  from vllm.triton_utils import tl, triton
  
-+from vllm_ascend.attention.mixed_kv import READ_TILE
++from vllm_ascend.attention.mixed_kv import GATHER_OUTPUT_SENTINEL, READ_TILE
 +
  DESCRIPTOR_WIDTH = 6
 -READ_TILE = 16
@@ -447,21 +521,7 @@ index 1bb706ecb221eb52bbe139d9b1dbfd11295d3f34..3337a0c2a1e0ad5c74e66223094c98ca
      quantized = tl.extra.cann.libdevice.nearbyint(tl.div_rn(data, scale))
      return tl.minimum(tl.maximum(quantized, -limit), limit), scale
  
-@@ -84,6 +87,13 @@ def _restore_rows(cache_ptr, bytes_ptr, scale_ptr, rows, valid, precision, HEAD_
-     return result
- 
- 
-+@triton.jit
-+def _restore_int8_tile(bytes_ptr, scale_ptr, out_ptr, row_stride, out_stride, cols):
-+    scale = tl.load(scale_ptr + row_stride // 2)
-+    codes = tl.load(bytes_ptr + row_stride[:, None] * 2 + cols[None, :]).to(tl.float32)
-+    tl.store(out_ptr + out_stride, (codes * scale[:, None]).to(tl.bfloat16))
-+
-+
- @triton.jit
- def _append_current(cache_ptr, bytes_ptr, scale_ptr, row, values, precision, HEAD_SIZE: tl.constexpr):
-     cols = tl.arange(0, HEAD_SIZE)
-@@ -128,33 +138,64 @@ def _gather_mixed_kv(
+@@ -128,6 +131,7 @@ def _gather_mixed_kv(
      CACHE_HEAD_STRIDE: tl.constexpr,
      TILE: tl.constexpr,
      DESC_WIDTH: tl.constexpr,
@@ -469,14 +529,7 @@ index 1bb706ecb221eb52bbe139d9b1dbfd11295d3f34..3337a0c2a1e0ad5c74e66223094c98ca
      WRITE_CURRENT: tl.constexpr,
      INPUT_TOKEN_STRIDE: tl.constexpr,
      INPUT_HEAD_STRIDE: tl.constexpr,
- ):
-     token = tl.arange(0, TILE)
-     cols = tl.arange(0, HEAD_SIZE)
-+    row_stride = token * CACHE_TOKEN_STRIDE
-+    out_stride = (token * HEADS * HEAD_SIZE)[:, None] + cols[None, :]
-     for task in range(tl.program_id(0), num_tasks, tl.num_programs(0)):
-         tile = task // HEADS
-         head = task % HEADS
+@@ -140,21 +144,32 @@ def _gather_mixed_kv(
          descriptor = descriptors_ptr + tile * DESC_WIDTH
          request = tl.load(descriptor)
          start = tl.load(descriptor + 1)
@@ -494,7 +547,8 @@ index 1bb706ecb221eb52bbe139d9b1dbfd11295d3f34..3337a0c2a1e0ad5c74e66223094c98ca
 -        # READ_TILE divides the cache page, so the tile needs one block ID.
 +        else:
 +            current = -1
-+        # TILE divides the cache page, so the tile needs one block ID.
++        # Each descriptor stays within one cache page. Share its block lookup
++        # across 16-row masked transfers, including in the wide INT8 path.
          page = tl.load(table_ptr + request * TABLE_STRIDE + start // BLOCK_SIZE).to(tl.int64)
 -        row = page * CACHE_PAGE_STRIDE + (start % BLOCK_SIZE + token) * CACHE_TOKEN_STRIDE
 -        row += head * CACHE_HEAD_STRIDE
@@ -503,33 +557,15 @@ index 1bb706ecb221eb52bbe139d9b1dbfd11295d3f34..3337a0c2a1e0ad5c74e66223094c98ca
 -        tl.store(keys_out_ptr + dest, keys, valid[:, None])
 -        values = _restore_rows(value_cache_ptr, value_bytes_ptr, value_scale_ptr, row, valid, precision, HEAD_SIZE)
 -        tl.store(values_out_ptr + dest, values, valid[:, None])
-+        if WIDE_INT8 and (length == TILE) and (current < 0):
-+            # Keep 64-bit page offsets scalar and omit masks for full history tiles.
-+            row_start = page * CACHE_PAGE_STRIDE + start % BLOCK_SIZE * CACHE_TOKEN_STRIDE + head * CACHE_HEAD_STRIDE
-+            dest_start = (out_start * HEADS + head) * HEAD_SIZE
-+            _restore_int8_tile(
-+                key_bytes_ptr + row_start * 2,
-+                key_scale_ptr + row_start // 2,
-+                keys_out_ptr + dest_start,
-+                row_stride,
-+                out_stride,
-+                cols,
-+            )
-+            _restore_int8_tile(
-+                value_bytes_ptr + row_start * 2,
-+                value_scale_ptr + row_start // 2,
-+                values_out_ptr + dest_start,
-+                row_stride,
-+                out_stride,
-+                cols,
-+            )
-+        else:
-+            valid = token < length
++        transfer_end = length if WIDE_INT8 else TILE
++        for offset in range(0, transfer_end, TILE):
++            tile_token = token + offset
++            valid = tile_token < length
 +            if WRITE_CURRENT:
-+                valid = valid & (token != current)
-+            row = page * CACHE_PAGE_STRIDE + (start % BLOCK_SIZE + token) * CACHE_TOKEN_STRIDE
++                valid = valid & (tile_token != current)
++            row = page * CACHE_PAGE_STRIDE + (start % BLOCK_SIZE + tile_token) * CACHE_TOKEN_STRIDE
 +            row += head * CACHE_HEAD_STRIDE
-+            dest = ((out_start + token) * HEADS + head)[:, None] * HEAD_SIZE + cols[None, :]
++            dest = ((out_start + tile_token) * HEADS + head)[:, None] * HEAD_SIZE + cols[None, :]
 +            keys = _restore_rows(key_cache_ptr, key_bytes_ptr, key_scale_ptr, row, valid, precision, HEAD_SIZE)
 +            tl.store(keys_out_ptr + dest, keys, valid[:, None])
 +            values = _restore_rows(value_cache_ptr, value_bytes_ptr, value_scale_ptr, row, valid, precision, HEAD_SIZE)
@@ -537,23 +573,41 @@ index 1bb706ecb221eb52bbe139d9b1dbfd11295d3f34..3337a0c2a1e0ad5c74e66223094c98ca
          if WRITE_CURRENT:
              if current >= 0:
                  # Each request/head has exactly one writer. Exclude this row
-@@ -189,7 +230,9 @@ def _gather_mixed_kv(
+@@ -189,15 +204,28 @@ def _gather_mixed_kv(
                  tl.store(values_out_ptr + current_dest, new_value)
  
  
 -def gather_decode_kv(caches, quantized_views, table, descriptors, kv_tokens, *, current_kv=None, slots=None):
 +def gather_decode_kv(
-+    caches, quantized_views, table, descriptors, kv_tokens, *, current_kv=None, slots=None, tile_size=READ_TILE
++    caches,
++    quantized_views,
++    table,
++    descriptors,
++    kv_tokens,
++    *,
++    current_kv=None,
++    slots=None,
++    tile_size=READ_TILE,
++    poison_output=False,
 +):
      """Gather fixed pages into BF16 TND, optionally appending the current K/V rows."""
      from vllm_ascend.ops.triton.triton_utils import get_vectorcore_num
  
-@@ -220,8 +263,9 @@ def gather_decode_kv(caches, quantized_views, table, descriptors, kv_tokens, *,
-         key_cache.shape[1],
-         table.stride(0),
+     key_cache, value_cache = caches
+     heads, head_size = key_cache.shape[2:]
+     output_shape = (kv_tokens, heads, head_size)
+-    keys = key_cache.new_empty(output_shape)
+-    values = value_cache.new_empty(output_shape)
++    if poison_output:
++        keys, values = (cache.new_full(output_shape, GATHER_OUTPUT_SENTINEL) for cache in caches)
++    else:
++        keys, values = (cache.new_empty(output_shape) for cache in caches)
+     write_current = current_kv is not None
+     key, value = current_kv if write_current else (None, None)
+     input_strides = key.stride()[:2] if key is not None else (0, 0)
+@@ -222,6 +250,7 @@ def gather_decode_kv(caches, quantized_views, table, descriptors, kv_tokens, *,
          *key_cache.stride()[:3],
--        READ_TILE,
-+        tile_size,
+         READ_TILE,
          DESCRIPTOR_WIDTH,
 +        tile_size > READ_TILE,
          write_current,
