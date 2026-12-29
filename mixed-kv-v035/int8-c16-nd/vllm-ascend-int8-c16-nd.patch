@@ -1,0 +1,435 @@
+diff --git a/docs/source/user_guide/configuration/additional_config.md b/docs/source/user_guide/configuration/additional_config.md
+index 707829e6a7d8d498cb5ab243d7ebcba1be6138b6..70abc21551cf3c88f3c5ac48d743f6ed7ad142b5 100644
+--- a/docs/source/user_guide/configuration/additional_config.md
++++ b/docs/source/user_guide/configuration/additional_config.md
+@@ -99,6 +99,7 @@ transfer or offload. Recurrent GDN state uses the original cache layout.
+ | `fuse_decode_kv` | `false` (bool) | Gather BF16, INT8 and INT4 fixed pages into BF16 with Triton-Ascend in single-token decode. Requires `enabled` and `optimize_decode`. Supports head size 64, 128 or 256. Steps that convert resident KV use the existing decode path. |
+ | `fuse_decode_kv_write` | `false` (bool) | Append the current K/V in the gather kernel, using the same fixed-page storage format. Requires `fuse_decode_kv`. |
+ | `fuse_decode_int8_wide` | `false` (bool) | Group INT8-only reads into wider work units in fixed-page single-token decode batches with at least eight INT8 requests and a compatible page size. Requires `fuse_decode_kv`. |
++| `fuse_decode_int8_nd` | `false` (bool) | In the wide INT8 path, load all heads of each ND token group using block transfers and write a contiguous BF16 span. Requires `fuse_decode_int8_wide` and contiguous ND rows within each page. |
+ | `verify_fused_decode_kv` | `false` (bool) | Compare fused K/V bit for bit against reference reads before FIA. With `fuse_decode_kv_write`, also check the newly written cache values and scales against the input. Requires `fuse_decode_kv`. This synchronizes the device and is for correctness runs. |
+ | `paged_qdq` | `false` (bool) | Apply the requested INT8/INT4 quantize-dequantize round trip at write time, then use native BF16 paging. Use this to measure the effect of repeated KV restoration. Requires `enabled` and fixed pages with the other decode options off. Stores BF16 pages. |
+ | `downshift_watermark` | `0.85` | Scheduler KV pool utilization that can trigger downshift for an `auto` request. |
+diff --git a/tests/e2e/nightly/single_node/model_runner_v2/mixed_kv_smoke.py b/tests/e2e/nightly/single_node/model_runner_v2/mixed_kv_smoke.py
+index afc85f86fc883eb56d4b9f8fef221cc7b12841fb..73d2fc01a252979a98b23d3a0568229889b6994b 100755
+--- a/tests/e2e/nightly/single_node/model_runner_v2/mixed_kv_smoke.py
++++ b/tests/e2e/nightly/single_node/model_runner_v2/mixed_kv_smoke.py
+@@ -56,6 +56,7 @@ def probe(args):
+                 "fuse_decode_kv": args.fuse_decode_kv,
+                 "fuse_decode_kv_write": args.fuse_decode_kv_write,
+                 "fuse_decode_int8_wide": args.fuse_decode_int8_wide,
++                "fuse_decode_int8_nd": args.fuse_decode_int8_nd,
+                 "verify_fused_decode_kv": args.fuse_decode_kv,
+                 "paged_qdq": args.paged_qdq,
+                 "downshift_watermark": 0.0,
+@@ -152,6 +153,7 @@ def verify(
+     fuse_decode_kv=False,
+     fuse_decode_kv_write=False,
+     fuse_decode_int8_wide=False,
++    fuse_decode_int8_nd=False,
+     pure_int8_c16=False,
+     paged_qdq=False,
+ ):
+@@ -247,6 +249,11 @@ def verify(
+                                 raise SystemExit(
+                                     f"Expected {expected_wide_layers} wide INT8 layers in forward {forward_id}"
+                                 )
++                            expected_nd_layers = expected if fuse_decode_int8_nd else 0
++                            if record.get("fused_kv_int8_nd_layers", 0) != expected_nd_layers:
++                                raise SystemExit(
++                                    f"Expected {expected_nd_layers} ND INT8 layers in forward {forward_id}"
++                                )
+                         if record.get("verified_fused_kv_layers") != expected:
+                             raise SystemExit(
+                                 f"Missing bitwise K/V validation in forward {forward_id}. "
+@@ -302,6 +309,7 @@ def main():
+     parser.add_argument("--fuse-decode-kv-write", action="store_true", help="Verify fused current KV cache writes")
+     parser.add_argument("--pure-int8-c16", action="store_true", help="Run the offline batch of 16 INT8 requests")
+     parser.add_argument("--fuse-decode-int8-wide", action="store_true", help="Verify wide tiles with 16 INT8 requests")
++    parser.add_argument("--fuse-decode-int8-nd", action="store_true", help="Verify INT8 block IO on ND cache rows")
+     parser.add_argument("--paged-qdq", action="store_true", help="Verify mixed QDQ writes with native BF16 paging")
+     parser.add_argument(
+         "--check-capacity", action="store_true", help="Require mixed decode beyond a 16-page BF16 budget"
+@@ -318,6 +326,8 @@ def main():
+         parser.error("--fuse-decode-kv requires --optimize-decode and fixed pages")
+     if args.fuse_decode_kv_write and not args.fuse_decode_kv:
+         parser.error("--fuse-decode-kv-write requires --fuse-decode-kv")
++    if args.fuse_decode_int8_nd and not args.fuse_decode_int8_wide:
++        parser.error("--fuse-decode-int8-nd requires --fuse-decode-int8-wide")
+     args.pure_int8_c16 = args.pure_int8_c16 or args.fuse_decode_int8_wide
+     if args.pure_int8_c16 and (not args.fuse_decode_kv or args.base_url or args.mode != "int8"):
+         parser.error("the INT8 c16 probe requires offline --mode int8 and --fuse-decode-kv")
+@@ -372,6 +382,7 @@ def main():
+         fuse_decode_kv=args.fuse_decode_kv,
+         fuse_decode_kv_write=args.fuse_decode_kv_write,
+         fuse_decode_int8_wide=args.fuse_decode_int8_wide,
++        fuse_decode_int8_nd=args.fuse_decode_int8_nd,
+         pure_int8_c16=args.pure_int8_c16,
+         paged_qdq=args.paged_qdq,
+     )
+diff --git a/tests/e2e/nightly/single_node/ops/singlecard_ops/triton/test_mixed_kv_decode.py b/tests/e2e/nightly/single_node/ops/singlecard_ops/triton/test_mixed_kv_decode.py
+index f434e524cddad97ac891191ea487b0dcd47b66ed..89bd5ce50e63140597b58857a2cfc30f822326c5 100644
+--- a/tests/e2e/nightly/single_node/ops/singlecard_ops/triton/test_mixed_kv_decode.py
++++ b/tests/e2e/nightly/single_node/ops/singlecard_ops/triton/test_mixed_kv_decode.py
+@@ -25,11 +25,14 @@ from vllm_ascend.ops.triton.mixed_kv_decode import gather_decode_kv, quantize_de
+ @pytest.mark.skipif(
+     get_ascend_device_type() not in (AscendDeviceType.A2, AscendDeviceType.A3), reason="Requires Ascend A2/A3"
+ )
+-@pytest.mark.parametrize("hnd", [False, True])
+ @pytest.mark.parametrize("fuse_write", [False, True])
+-@pytest.mark.parametrize(("batch_size", "tile_size"), [(4, READ_TILE), (16, READ_TILE), (16, 32)])
++@pytest.mark.parametrize(
++    ("hnd", "batch_size", "tile_size", "int8_nd"),
++    [(hnd, count, tile, False) for hnd in (False, True) for count, tile in ((4, READ_TILE), (16, READ_TILE), (16, 32))]
++    + [(False, 16, 32, True)],
++)
+ @torch.inference_mode()
+-def test_mixed_decode_cache_bytes_and_request_order(hnd, fuse_write, batch_size, tile_size):
++def test_mixed_decode_cache_bytes_and_request_order(hnd, fuse_write, batch_size, tile_size, int8_nd):
+     # Qwen3.5-4B cache geometry. Exercise a partial tile, a page boundary,
+     # non-monotonic page IDs, and different quantization in the same launch.
+     block_size = 640
+@@ -97,7 +100,13 @@ def test_mixed_decode_cache_bytes_and_request_order(hnd, fuse_write, batch_size,
+             new_rows.append((pages, offsets, new, fmt))
+         # Start the cache at a nonzero allocation offset as in hybrid arenas.
+         backing = cache.transpose(1, 2) if hnd else cache
+-        device_cache = torch.cat((torch.zeros_like(backing[:1]), backing)).npu()[1:]
++        if int8_nd:
++            # Include a gap between physical pages to exercise page pitches.
++            padded = torch.empty((backing.shape[0] * 2, *backing.shape[1:]), dtype=backing.dtype)
++            padded[1::2].copy_(backing)
++            device_cache = padded.npu()[1::2]
++        else:
++            device_cache = torch.cat((torch.zeros_like(backing[:1]), backing)).npu()[1:]
+         device_caches.append(device_cache.transpose(1, 2) if hnd else device_cache)
+         for pages, offsets, new, fmt in new_rows:
+             if fmt == "bf16":
+@@ -122,6 +131,7 @@ def test_mixed_decode_cache_bytes_and_request_order(hnd, fuse_write, batch_size,
+         slots=metadata.slot_mapping if fuse_write else None,
+         tile_size=tile_size,
+         poison_output=True,
++        int8_nd=int8_nd,
+     )
+     for actual, expected in zip(actual_outputs, expected_outputs, strict=True):
+         assert torch.equal(actual.cpu().view(torch.int16), expected.view(torch.int16))
+diff --git a/tests/ut/attention/test_mixed_kv.py b/tests/ut/attention/test_mixed_kv.py
+index 6f6c33486df007d6bebc33906246e4f46bcba253..d4bd97052929739671c405410b8b06543c7438aa 100644
+--- a/tests/ut/attention/test_mixed_kv.py
++++ b/tests/ut/attention/test_mixed_kv.py
+@@ -11,6 +11,7 @@ from vllm_ascend.attention import mixed_kv
+ from vllm_ascend.attention.mixed_kv import (
+     MixedKVStep,
+     _fused_decode_tile_size,
++    _has_contiguous_nd_rows,
+     _make_fused_decode_plan,
+     forward_mixed_kv,
+     prepare_paged_qdq,
+@@ -50,6 +51,13 @@ def test_wide_decode_tile_requires_large_uniform_int8_batch(
+     assert _fused_decode_tile_size(step, block_size, head_size) == expected
+ 
+ 
++def test_int8_nd_gather_accepts_page_stride_padding_and_rejects_hnd_rows():
++    cache = torch.empty((4, 16, 4, 64), dtype=torch.bfloat16)[1::2]
++    assert _has_contiguous_nd_rows(cache)
++    hnd = torch.empty((4, 4, 16, 64), dtype=torch.bfloat16).transpose(1, 2)
++    assert not _has_contiguous_nd_rows(hnd)
++
++
+ def test_fused_decode_plan_matches_reference_order_and_skips_conversion():
+     ids = ("low", "high", "lowest")
+     formats = {"low": ("int8", False), "high": ("bf16", False), "lowest": ("int4", False)}
+@@ -216,10 +224,11 @@ def test_fused_decode_matches_reference_and_rejects_bad_kv_before_fia(fuse_write
+     baseline_caches = tuple(cache.clone() for cache in caches)
+     impl = SimpleNamespace(use_bnsd_kv_cache=False, num_heads=1, num_kv_heads=1, scale=8**-0.5)
+ 
+-    def gather(caches, _views, table, descriptors, _total, *, current_kv, slots, tile_size, poison_output):
++    def gather(caches, _views, table, descriptors, _total, *, current_kv, slots, tile_size, poison_output, int8_nd):
+         assert (current_kv is not None) == fuse_write
+         assert tile_size == 16
+         assert poison_output == verify
++        assert not int8_nd
+         tiles = descriptors.tolist()
+         if fuse_write:
+             for request, _, _, _, code, current in tiles:
+diff --git a/vllm_ascend/ascend_config.py b/vllm_ascend/ascend_config.py
+index 7be873069ee2b7bc0726979871e131bb10b3ae81..c07f8370940a4e49a8541f163fde9f030505a507 100644
+--- a/vllm_ascend/ascend_config.py
++++ b/vllm_ascend/ascend_config.py
+@@ -672,6 +672,7 @@ class MixedKVCacheConfig:
+     fuse_decode_kv: bool = False
+     fuse_decode_kv_write: bool = False
+     fuse_decode_int8_wide: bool = False
++    fuse_decode_int8_nd: bool = False
+     verify_fused_decode_kv: bool = False
+     paged_qdq: bool = False
+     downshift_watermark: float = Field(default=0.85, ge=0.0, le=1.0)
+@@ -686,6 +687,8 @@ class MixedKVCacheConfig:
+             raise ValueError("fuse_decode_kv_write requires fuse_decode_kv.")
+         if self.fuse_decode_int8_wide and not self.fuse_decode_kv:
+             raise ValueError("fuse_decode_int8_wide requires fuse_decode_kv.")
++        if self.fuse_decode_int8_nd and not self.fuse_decode_int8_wide:
++            raise ValueError("fuse_decode_int8_nd requires fuse_decode_int8_wide.")
+         if self.verify_fused_decode_kv and not self.fuse_decode_kv:
+             raise ValueError("verify_fused_decode_kv requires fuse_decode_kv.")
+         if self.paged_qdq and (not self.enabled or self.packed_pages or self.optimize_decode or self.fuse_decode_kv):
+diff --git a/vllm_ascend/attention/mixed_kv.py b/vllm_ascend/attention/mixed_kv.py
+index 011d16b5ab46fe4d9aaff28ca8957a84a58bba8c..4603abc92366d6ca42a8a0a80a28ed799423cdac 100644
+--- a/vllm_ascend/attention/mixed_kv.py
++++ b/vllm_ascend/attention/mixed_kv.py
+@@ -89,10 +89,12 @@ class MixedKVStep:
+     fuse_decode_kv: bool = False
+     fuse_decode_kv_write: bool = False
+     fuse_decode_int8_wide: bool = False
++    fuse_decode_int8_nd: bool = False
+     fused_decode_plans: dict[tuple[int, int], FusedDecodePlan | None] = field(default_factory=dict)
+     fused_kv_layers: int = 0
+     fused_kv_write_layers: int = 0
+     fused_kv_int8_wide_layers: int = 0
++    fused_kv_int8_nd_layers: int = 0
+     verify_fused_decode_kv: bool = False
+     verified_fused_kv_layers: int = 0
+     paged_qdq: bool = False
+@@ -493,6 +495,11 @@ def _fused_decode_tile_size(step: MixedKVStep, block_size: int, head_size: int)
+     return READ_TILE
+ 
+ 
++def _has_contiguous_nd_rows(cache: torch.Tensor) -> bool:
++    heads, dim = cache.shape[2:]
++    return cache.stride()[1:] == (heads * dim, dim, 1)
++
++
+ def _write_fused_decode(key, value, caches, plan):
+     count = len(plan.query_ends)
+     for batch in plan.writes:
+@@ -671,6 +678,8 @@ def forward_mixed_kv(impl, step, query, key, value, kv_cache, metadata, output):
+             step.fused_decode_plans[plan_key] = _make_fused_decode_plan(step, metadata, block_size, tile_size)
+         if (fused := step.fused_decode_plans[plan_key]) is not None:
+             count = len(fused.query_ends)
++            wide_int8 = fused.tile_size > READ_TILE
++            int8_nd = wide_int8 and step.fuse_decode_int8_nd and _has_contiguous_nd_rows(caches[0])
+             if not step.fuse_decode_kv_write:
+                 _write_fused_decode(key, value, caches, fused)
+             keys, values = gather_decode_kv(
+@@ -683,6 +692,7 @@ def forward_mixed_kv(impl, step, query, key, value, kv_cache, metadata, output):
+                 slots=metadata.slot_mapping if step.fuse_decode_kv_write else None,
+                 tile_size=fused.tile_size,
+                 poison_output=step.verify_fused_decode_kv,
++                int8_nd=int8_nd,
+             )
+             if step.verify_fused_decode_kv:
+                 if step.fuse_decode_kv_write:
+@@ -698,7 +708,8 @@ def forward_mixed_kv(impl, step, query, key, value, kv_cache, metadata, output):
+                 output.index_copy_(0, rows, result)
+             if step.executed_formats is not None:
+                 step.fused_kv_write_layers += int(step.fuse_decode_kv_write)
+-                step.fused_kv_int8_wide_layers += int(fused.tile_size > READ_TILE)
++                step.fused_kv_int8_wide_layers += int(wide_int8)
++                step.fused_kv_int8_nd_layers += int(int8_nd)
+             _record_attention(step, fused.precisions, 1, fused=True)
+             return output
+     if plan_key not in step.plans:
+diff --git a/vllm_ascend/ops/triton/docs/mixed_kv_decode.md b/vllm_ascend/ops/triton/docs/mixed_kv_decode.md
+index 977fe2cbbb51965f86e65c4379424e6ce8e1b177..d6c2f21623a39058e91852f0721af71fc07f0077 100644
+--- a/vllm_ascend/ops/triton/docs/mixed_kv_decode.md
++++ b/vllm_ascend/ops/triton/docs/mixed_kv_decode.md
+@@ -30,6 +30,8 @@ Both modes preserve the existing fixed-page MixKV byte layout. They combine page
+ 
+ `fuse_decode_int8_wide` specializes the gather for batches with at least eight INT8 requests. For page sizes divisible by the work unit, it groups 32 tokens with 256-wide heads and 64 with 64-wide or 128-wide heads. These groups share the format specialization, descriptor and block lookup across 16-row masked transfers. The fused append uses the same masked history reads and single-row current-token write as the 16-token gather.
+ 
++`fuse_decode_int8_nd` selects `_gather_nd_int8_kv` for wide INT8 batches with contiguous ND rows in each cache page. One program handles all heads in a descriptor. It reads strided INT8 payload and FP32 scale blocks and writes consecutive BF16 token/head rows with bounded block transfers. Each descriptor still belongs to a single physical page, and the page pitch may include padding. The last descriptor appends the current K/V when fused writes are enabled. HND layouts continue to use the established gather.
++
+ ## Paged QDQ control
+ 
+ `quantize_dequantize_kv(key, value, row_formats)` takes BF16 current K/V rows and a contiguous int32 precision code per token. It returns contiguous BF16 current K/V with the same symmetric INT8/INT4 quantization applied, leaving BF16 rows unchanged. It handles both prefill and decode rows with head sizes 64, 128 and 256. Native cache writes and attention then use regular BF16 pages. This path measures the cost of repeated KV restoration while keeping the quantized values. Its page footprint is the BF16 footprint.
+@@ -44,4 +46,6 @@ The operator test compares full cache bytes and gathered tensors in both modes a
+ 
+ The operator test also covers irregular c16 INT8 lengths and poisons the output buffers to catch parts of a tile that were not written. Run the offline engine smoke with `--mode int8 --optimize-decode --fuse-decode-kv --fuse-decode-kv-write --pure-int8-c16`. Repeat with `--fuse-decode-int8-wide` on the same requests. The smoke checks 16 concurrent INT8 decode requests and the expected gather path in every attention layer. Verification initializes the BF16 output buffers with a sentinel and reports matching sentinel values among mismatched elements.
+ 
++For the ND block transfer check, add `--fuse-decode-int8-nd` to the wide INT8 smoke. It verifies that every attention layer used the ND path. The operator test covers ND pages with a nonzero base offset and gaps between pages.
++
+ For the paged QDQ control, run the same file with `-k fused_qdq` to check strided inputs, format ordering, tie rounding and zero handling against the reference. The engine smoke's `--paged-qdq` option checks the fused write preparation and native paging path in the same three-format decode forward.
+diff --git a/vllm_ascend/ops/triton/mixed_kv_decode.py b/vllm_ascend/ops/triton/mixed_kv_decode.py
+index 54766e3b9b952ee99051f9b0753f1ed746be9438..86b9ee5e1cff8677a0f6537e54825f4677b3becb 100644
+--- a/vllm_ascend/ops/triton/mixed_kv_decode.py
++++ b/vllm_ascend/ops/triton/mixed_kv_decode.py
+@@ -204,6 +204,97 @@ def _gather_mixed_kv(
+                 tl.store(values_out_ptr + current_dest, new_value)
+ 
+ 
++@triton.jit
++def _restore_nd_int8_block(codes_ptr, scale_ptr, out_ptr, rows, offset, ROWS: tl.constexpr, DIM: tl.constexpr):
++    # Each adjacent token/head starts a new fixed-width cache row. Only its
++    # payload is read, and restored rows are written to a contiguous TND span.
++    codes_block = tl.make_block_ptr(codes_ptr, (rows, DIM), (2 * DIM, 1), (offset, 0), (ROWS, DIM), (1, 0))
++    scale_block = tl.make_block_ptr(scale_ptr, (rows,), (DIM // 2,), (offset,), (ROWS,), (0,))
++    out_block = tl.make_block_ptr(out_ptr, (rows, DIM), (DIM, 1), (offset, 0), (ROWS, DIM), (1, 0))
++    codes = tl.load(codes_block, boundary_check=(0,), padding_option="zero").to(tl.float32)
++    scale = tl.load(scale_block, boundary_check=(0,), padding_option="zero")
++    tl.store(out_block, (codes * scale[:, None]).to(tl.bfloat16), boundary_check=(0,))
++
++
++@triton.jit(do_not_specialize=["num_tiles"])
++def _gather_nd_int8_kv(
++    key_cache_ptr,
++    key_codes_ptr,
++    key_scale_ptr,
++    value_cache_ptr,
++    value_codes_ptr,
++    value_scale_ptr,
++    table_ptr,
++    descriptors_ptr,
++    keys_out_ptr,
++    values_out_ptr,
++    key_ptr,
++    value_ptr,
++    slots_ptr,
++    num_tiles,
++    HEADS: tl.constexpr,
++    DIM: tl.constexpr,
++    BLOCK_SIZE: tl.constexpr,
++    TABLE_STRIDE: tl.constexpr,
++    CACHE_PAGE_STRIDE: tl.constexpr,
++    DESC_WIDTH: tl.constexpr,
++    ROWS: tl.constexpr,
++    WRITE_CURRENT: tl.constexpr,
++    INPUT_TOKEN_STRIDE: tl.constexpr,
++    INPUT_HEAD_STRIDE: tl.constexpr,
++):
++    cols = tl.arange(0, DIM)
++    for tile in range(tl.program_id(0), num_tiles, tl.num_programs(0)):
++        descriptor = descriptors_ptr + tile * DESC_WIDTH
++        request = tl.load(descriptor)
++        start = tl.load(descriptor + 1)
++        length = tl.load(descriptor + 2)
++        out_start = tl.load(descriptor + 3).to(tl.int64) * HEADS * DIM
++        if WRITE_CURRENT:
++            current = tl.load(descriptor + 5)
++            # The planner marks the last visible token as the current row.
++            rows = tl.where(current >= 0, current, length) * HEADS
++        else:
++            rows = length * HEADS
++        page = tl.load(table_ptr + request * TABLE_STRIDE + start // BLOCK_SIZE).to(tl.int64)
++        src_start = page * CACHE_PAGE_STRIDE + start % BLOCK_SIZE * HEADS * DIM
++        for offset in range(0, rows, ROWS):
++            _restore_nd_int8_block(
++                key_codes_ptr + src_start * 2,
++                key_scale_ptr + src_start // 2,
++                keys_out_ptr + out_start,
++                rows,
++                offset,
++                ROWS,
++                DIM,
++            )
++            _restore_nd_int8_block(
++                value_codes_ptr + src_start * 2,
++                value_scale_ptr + src_start // 2,
++                values_out_ptr + out_start,
++                rows,
++                offset,
++                ROWS,
++                DIM,
++            )
++        if WRITE_CURRENT:
++            if current >= 0:
++                slot = tl.load(slots_ptr + request).to(tl.int64)
++                cache_start = slot // BLOCK_SIZE * CACHE_PAGE_STRIDE + slot % BLOCK_SIZE * HEADS * DIM
++                for head in range(HEADS):
++                    row = cache_start + head * DIM
++                    src = request * INPUT_TOKEN_STRIDE + head * INPUT_HEAD_STRIDE + cols
++                    dest = out_start + (current * HEADS + head) * DIM + cols
++                    new_key = _append_current(
++                        key_cache_ptr, key_codes_ptr, key_scale_ptr, row, tl.load(key_ptr + src), 1, DIM
++                    )
++                    tl.store(keys_out_ptr + dest, new_key)
++                    new_value = _append_current(
++                        value_cache_ptr, value_codes_ptr, value_scale_ptr, row, tl.load(value_ptr + src), 1, DIM
++                    )
++                    tl.store(values_out_ptr + dest, new_value)
++
++
+ def gather_decode_kv(
+     caches,
+     quantized_views,
+@@ -215,6 +306,7 @@ def gather_decode_kv(
+     slots=None,
+     tile_size=READ_TILE,
+     poison_output=False,
++    int8_nd=False,
+ ):
+     """Gather fixed pages into BF16 TND, optionally appending the current K/V rows."""
+     from vllm_ascend.ops.triton.triton_utils import get_vectorcore_num
+@@ -229,8 +321,7 @@ def gather_decode_kv(
+     write_current = current_kv is not None
+     key, value = current_kv if write_current else (None, None)
+     input_strides = key.stride()[:2] if key is not None else (0, 0)
+-    tasks = descriptors.shape[0] * heads
+-    _gather_mixed_kv[(min(get_vectorcore_num(), tasks),)](
++    pointers = (
+         key_cache,
+         *quantized_views[0],
+         value_cache,
+@@ -242,16 +333,33 @@ def gather_decode_kv(
+         key,
+         value,
+         slots,
+-        tasks,
+-        heads,
+-        head_size,
+-        key_cache.shape[1],
+-        table.stride(0),
+-        *key_cache.stride()[:3],
+-        READ_TILE,
+-        DESCRIPTOR_WIDTH,
+-        tile_size > READ_TILE,
+-        write_current,
+-        *input_strides,
+     )
++    geometry = (heads, head_size, key_cache.shape[1], table.stride(0))
++    tiles = descriptors.shape[0]
++    cores = get_vectorcore_num()
++    if int8_nd:
++        rows = min(64, 8192 // head_size)
++        _gather_nd_int8_kv[(min(cores, tiles),)](
++            *pointers,
++            tiles,
++            *geometry,
++            key_cache.stride(0),
++            DESCRIPTOR_WIDTH,
++            rows,
++            write_current,
++            *input_strides,
++        )
++    else:
++        tasks = tiles * heads
++        _gather_mixed_kv[(min(cores, tasks),)](
++            *pointers,
++            tasks,
++            *geometry,
++            *key_cache.stride()[:3],
++            READ_TILE,
++            DESCRIPTOR_WIDTH,
++            tile_size > READ_TILE,
++            write_current,
++            *input_strides,
++        )
+     return keys, values
+diff --git a/vllm_ascend/worker/v2/model_runner.py b/vllm_ascend/worker/v2/model_runner.py
+index f71921de352a6f445c7f9b721966b7a1eb872e03..8fd29be4e343963878dde1cca7462274e43a1def 100644
+--- a/vllm_ascend/worker/v2/model_runner.py
++++ b/vllm_ascend/worker/v2/model_runner.py
+@@ -937,6 +937,7 @@ class NPUModelRunner(GPUModelRunner):
+                                     "fused_kv_layers": step.fused_kv_layers,
+                                     "fused_kv_write_layers": step.fused_kv_write_layers,
+                                     "fused_kv_int8_wide_layers": step.fused_kv_int8_wide_layers,
++                                    "fused_kv_int8_nd_layers": step.fused_kv_int8_nd_layers,
+                                     "verified_fused_kv_layers": step.verified_fused_kv_layers,
+                                     "paged_qdq_layers": step.paged_qdq_layers,
+                                     "fused_qdq_layers": step.fused_qdq_layers,
+@@ -1475,6 +1476,7 @@ class NPUModelRunner(GPUModelRunner):
+                 fuse_decode_kv=self.ascend_config.mixed_kv_cache_config.fuse_decode_kv,
+                 fuse_decode_kv_write=self.ascend_config.mixed_kv_cache_config.fuse_decode_kv_write,
+                 fuse_decode_int8_wide=self.ascend_config.mixed_kv_cache_config.fuse_decode_int8_wide,
++                fuse_decode_int8_nd=self.ascend_config.mixed_kv_cache_config.fuse_decode_int8_nd,
+                 verify_fused_decode_kv=self.ascend_config.mixed_kv_cache_config.verify_fused_decode_kv,
+                 paged_qdq=self.ascend_config.mixed_kv_cache_config.paged_qdq,
+             )
