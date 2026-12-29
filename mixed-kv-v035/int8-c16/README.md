@@ -56,4 +56,8 @@ python dataset/mixkv-perf/run_batch_sweep.py \
 
 请在本 PR 回传两个引擎 SHA、CANN 和 TorchNPU 版本、smoke 的对应 trace、四轮 JSON。逐轮给出 INT8 tok/s、同轮 INT8/BF16 比值、TPOT p50/p95、TTFT p95 和失败数。先检查两轮 B 的收益是否一致，并确认 BF16 对照无明显漂移。若 B 收益有限，请从同卡 c16 的独立 profile 回传 `_gather_mixed_kv` 和 FIA 分项耗时，便于继续定位。
 
-本地验证通过 47 项 CPU 单测、12 组 Triton 内核模拟的 ND/HND 缓存逐字节比较，以及 c16 smoke 的 A/B 路径和请求数判定。修订版的 910B 编译、逐位校验和吞吐待复测。
+## 910B 复测结果
+
+`624d2b7` 的 12 项 cache bytes 和两侧纯 INT8 c16 smoke 均通过。A/B 四轮各 63/63 成功，纯 INT8 平均从 80.52 提高到 87.62 tok/s，增幅 8.8%。开启宽分组后达到同轮 BF16 的 42.6%–44.5%。 [四轮结果](https://github.com/wei0py/MixPrecision/pull/34#issuecomment-8174491959)
+
+B 臂的独立 profile 中，`_gather_mixed_kv` 每层平均 20.3 ms，占设备算子总时间 85.97%。这一结果用于确定下一版 [ND 批量读取](../int8-c16-nd/README.md) 的优化位置。 [分项 profile](https://github.com/wei0py/MixPrecision/pull/34#issuecomment-8174593555)
