@@ -338,8 +338,8 @@ def summarize(data, out, stages):
         "stages": stages, "precisions": metrics, **comparisons,
         "log_dir": os.environ.get("LOG_DIR"),
     }
-    if os.environ.get("MIXKV_PROFILE") == "modelarts":
-        report["profile"] = "modelarts"
+    if os.environ.get("MIXKV_PROFILE") == "dev":
+        report["profile"] = "dev"
         report["ascend_visible_devices"] = os.environ.get("ASCEND_VISIBLE_DEVICES")
         logical_devices = os.environ.get("MIXKV_LOGICAL_DEVICES")
         report["logical_npu_ids"] = list(map(int, logical_devices.split(","))) if logical_devices else None

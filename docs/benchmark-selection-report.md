@@ -62,9 +62,9 @@
 
 | 运行单元 | 部署与产物 | 计时边界 |
 | --- | --- | --- |
-| **推理节点** | WiseMLOps / ModelArts 的 Ascend 飞廉镜像。引擎输出 `request_id`、`step_id`、`forward_id`、实际 KV dtype、页池、KV 字节和算子 trace。压测输出逐请求时间、错误、截断及 SLO goodput。 | 从请求发出到完整流结束。以实际输出统计 TPOT，记录引擎排队与 GPU/NPU 容量。 |
+| **推理节点** | Ascend 飞廉镜像。引擎输出 `request_id`、`step_id`、`forward_id`、实际 KV dtype、页池、KV 字节和算子 trace。压测输出逐请求时间、错误、截断及 SLO goodput。 | 从请求发出到完整流结束。以实际输出统计 TPOT，记录引擎排队与 GPU/NPU 容量。 |
 | **无代码执行 Harness runner** | JiuwenSwarm、固定工具模拟环境和评分器。`task_id`、`session_id` 关联分级、工具状态与模型调用。用户模拟器/裁判版本固定，部署位置和时延单列。 | 从预定任务到达时刻至 Agent 完成，包括工具等待、模型调用、重试和上下文重算。并发流从任务到达时开始计队列。 |
-| **独立沙箱 runner** | 优先采用与基准镜像匹配的独立 Linux x86-64 runner。Agent 沙箱与 grader 之间按协议传 diff 或证据。ModelArts/WiseMLOps 的 aarch64 NPU 节点提供推理服务。任务容器只经过协议允许的模型连接，冷启动与验证环境可重置。 | 分别记录环境启动、Agent 执行及外部 grader。运行中 `pytest`、shell、浏览、工具 I/O 计入任务耗时。外部独立评分耗时随报告发布。 |
+| **独立沙箱 runner** | 优先采用与基准镜像匹配的独立 Linux x86-64 runner。Agent 沙箱与 grader 之间按协议传 diff 或证据。aarch64 NPU 节点提供推理服务。任务容器只经过协议允许的模型连接，冷启动与验证环境可重置。 | 分别记录环境启动、Agent 执行及外部 grader。运行中 `pytest`、shell、浏览、工具 I/O 计入任务耗时。外部独立评分耗时随报告发布。 |
 
 沙箱连通性先用一条参考 patch、一条空 patch 和一条实际模型请求验证。SWE-bench Pro V2 锁定协议允许白名单模型端点，按实际网络路径验证兼容性。若使用改动后的交互或网络协议，把结果标记为自建配对实验。CoRSI 可参考其 `swebench`、`tau_bench`、`terminal_bench` 和 `harbor` 示例，官方将这些外部示例列为 Experimental。候选代码、隐藏评分器和保留测试集用独立路径与身份执行。[SWE-bench Pro V2 运行协议](https://github.com/scaleapi/SWE-bench_Pro-os/tree/main/v2) · [CoRSI 支持矩阵](https://github.com/openJiuwen-ai/co-rsi/blob/develop/docs/en/reference/support-matrix.md) · [既有 aarch64 部署记录](../EXPERIMENT.md#当前环境)
 

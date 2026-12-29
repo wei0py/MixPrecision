@@ -84,7 +84,7 @@ class ProductionArgumentTest(unittest.TestCase):
             self.assertEqual(env["MIXKV_BASELINE_PRECISIONS"], "bf16")
             self.assertEqual(env["MIXKV_MODEL_DTYPE"], "bfloat16")
 
-    def test_mtp_uses_the_platform_log_directory_for_all_results(self):
+    def test_job_entry_uses_the_platform_log_directory_for_all_results(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
             model = root / "model"

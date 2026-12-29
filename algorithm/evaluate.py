@@ -136,9 +136,9 @@ def infer(item, *, api_base, model):
                    messages=[dict(role="user", content=item["prompt"])])
     disable_thinking = os.environ.get("MIXKV_DISABLE_THINKING") == "1"
     first = dict(payload, chat_template_kwargs={"enable_thinking": False}) if disable_thinking else payload
-    use_modelarts = os.environ.get("MIXKV_PROFILE") == "modelarts"
+    use_dev_profile = os.environ.get("MIXKV_PROFILE") == "dev"
     attempts = [("chat_template" if disable_thinking else "chat", "chat/completions", first)]
-    if use_modelarts:
+    if use_dev_profile:
         if disable_thinking:
             nothink = dict(payload, messages=[dict(role="user", content=item["prompt"] + "\n/nothink")])
             attempts.extend((("chat_nothink", "chat/completions", nothink),
@@ -149,7 +149,7 @@ def infer(item, *, api_base, model):
     for index, (variant, path, body) in enumerate(attempts):
         last = index == len(attempts) - 1
         try:
-            result, max_tokens = request_direct(api_base, path, body, retry_context=use_modelarts)
+            result, max_tokens = request_direct(api_base, path, body, retry_context=use_dev_profile)
         except ModelHTTPError as error:
             if last or error.status not in {400, 404, 405, 422}:
                 raise
@@ -163,7 +163,7 @@ def infer(item, *, api_base, model):
     usage = result.get("usage") or {}
     response = dict(answer=answer, finish_reason=choice.get("finish_reason"),
                     prompt_tokens=usage.get("prompt_tokens"), completion_tokens=usage.get("completion_tokens"))
-    if use_modelarts:
+    if use_dev_profile:
         response.update(request_variant=variant, requested_max_tokens=max_tokens)
     return response
 
