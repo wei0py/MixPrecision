@@ -14,7 +14,7 @@ from main import build_parser, main, parse_task_args
 
 
 class CapabilityTest(unittest.TestCase):
-    def test_mtp_arguments_resolve_model_and_logs_without_a_dataset(self):
+    def test_job_arguments_resolve_model_and_logs_without_a_dataset(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
             model = root / "downloaded_models" / "qwen"
@@ -40,15 +40,17 @@ class CapabilityTest(unittest.TestCase):
             self.assertEqual(output, logs)
             self.assertEqual(logs_arg, logs)
 
-    def test_modelarts_profile_selects_the_candidate_conda_environment(self):
+    def test_dev_profile_selects_the_candidate_conda_environment(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
             model = root / "qwen"
             model.mkdir()
             (model / "config.json").write_text('{"model_type": "qwen3_5"}')
-            argv = ["main.py", "--profile", "modelarts", "--mode", "capability", "--model-dir", str(model)]
+            conda_envs = root / "envs"
+            argv = ["main.py", "--profile", "dev", "--mode", "capability", "--model-dir", str(model)]
             with patch.object(sys, "argv", argv), patch.dict(os.environ, {
-                "MIXKV_MODELARTS_ROOT": str(root),
+                "MIXKV_DEV_ROOT": str(root),
+                "MIXKV_DEV_CONDA_ENVS": str(conda_envs),
                 "ASCEND_VISIBLE_DEVICES": "4,5",
                 "ASCEND_RT_VISIBLE_DEVICES": "4,5",
             }, clear=True), patch("main.vllm_command", return_value=["candidate"]) as command, \
