@@ -1,6 +1,6 @@
 # PR #32 候选与 ModelArts 测试入口
 
-日期：2026-12-29。本页登记按 [PR #32](https://github.com/wei0py/MixPrecision/pull/32) 做出的候选。910B 结果见 [报告](2026-12-29_mixkv-rsi-pr32-910B.md)。按 [PR #39](https://github.com/wei0py/MixPrecision/pull/39) 第九节，本轮只复测 C 的新补丁。不是验收通过。
+日期：2026-12-29。本页登记按 [PR #32](https://github.com/wei0py/MixPrecision/pull/32) 做出的候选。910B 结果见 [报告](2026-12-29_mixkv-rsi-pr32-910B.md)。按 [PR #39](https://github.com/wei0py/MixPrecision/pull/39) 第九节复测的 C `6950d3c` 已回传：INT8 c1/129 通过，write-on 仍失败。不是验收通过。
 
 方向：同一张 910B、同一 Qwen3.5-4B、同一请求负载下，全 INT8 KV 和全 INT4 KV 分别超过原生全 BF16 KV。首轮先测单层只读、写入和完整 decode step。D/E 混批与容量等单档结果明确后再做。
 
@@ -16,7 +16,7 @@
 - 公共变量：`export VLLM_WORKER_MULTIPROC_METHOD=spawn`
 - vLLM 默认继续用 [`08bdd90`](https://github.com/wei0py/vllm/commit/08bdd9040dae60bc38b6ff925f0237a8b7ba62f3)（`mixkv/v0.35.0-int4`）。只有要跑 640→128 回归测试时，才切到 [`339370f`](https://github.com/wei0py/vllm/commit/339370fb26f1ec1232f7893285eb35308a897244)
 
-不要重跑 `e25aae6`、`cdeffbd`、`69206c1` 的旧矩阵。P1 图回放和 P2 原生 INT8 直读尚未实现，本轮没有可测提交。C 只测 `6950d3c`。
+第九节回传已到。不要重跑 `e25aae6`、`cdeffbd`、`69206c1`、`6950d3c`。P1 图回放和 P2 原生 INT8 直读尚未实现。
 
 ## 候选一览
 
@@ -28,7 +28,7 @@
 | 计划构造 | vLLM-Ascend | `cursor/decode-plan-76c3` | [`e25aae6`](https://github.com/wei0py/vllm-ascend/commit/e25aae6d7fa645c6614ed11112d71ee1089bf20a) | vLLM `08bdd90`，基线 `624d2b7` | 本轮不重跑。smoke 已通过，整机收益未确认。[PR](https://github.com/wei0py/vllm-ascend/pull/4) |
 | A. INT8 ND | vLLM-Ascend | `cursor/int8-nd-native-paged-attn-1e01` | [`cdeffbd`](https://github.com/wei0py/vllm-ascend/commit/cdeffbd2bd9b0b74020773471ebcee436eff490a) | vLLM `08bdd90` | 本轮不重跑。细扫和批拆分已回传。[PR](https://github.com/wei0py/vllm-ascend/pull/1) |
 | B. INT4 任务质量 | vLLM-Ascend | `mixkv/v0.35.0rc1-int4-decode-perf` | [`47d1bbb`](https://github.com/wei0py/vllm-ascend/commit/47d1bbbe3403d04352e1dda0c3e04fc1823d285d) | vLLM `08bdd90` | 本轮不重跑。上次离线 21/28、Pi 23/28，两档成功数相同 |
-| C. 融合写入 | vLLM-Ascend | `cursor/fused-kv-write-probe-a05a` | [`6950d3c`](https://github.com/wei0py/vllm-ascend/commit/6950d3cbab552d6e42df5f93cadce4c60a710d31) | vLLM `08bdd90` | 先测 INT8 c1/129 和 write-on。0.1% 门槛保持不变。[PR](https://github.com/wei0py/vllm-ascend/pull/3) |
+| C. 融合写入 | vLLM-Ascend | `cursor/fused-kv-write-probe-a05a` | [`6950d3c`](https://github.com/wei0py/vllm-ascend/commit/6950d3cbab552d6e42df5f93cadce4c60a710d31) | vLLM `08bdd90` | INT8 c1/129 通过。write-on 仍超 0.1% 门槛。[PR](https://github.com/wei0py/vllm-ascend/pull/3) |
 | P1. 图回放 | — | — | — | — | 未实现，本轮不测 |
 | P2. INT8 直读 | — | — | — | — | 未实现，本轮不测 |
 
