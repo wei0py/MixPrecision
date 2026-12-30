@@ -159,12 +159,15 @@ class BudgetWorker:
         fused=False,
         bf16_chunk=False,
         chunk_graph_size=0,
+        fused_prefill=False,
     ):
         from vllm_ascend.attention.mixed_decode_graph import MixedDecodeGraph
 
         options = {"paged": True, "batch": batch} if paged else {}
         if split or fused:
             options.update(split_fia=split, fused_map=fused)
+        if fused_prefill:
+            options["fused_prefill"] = True
         if chunk_graph_size:
             options["chunk_graph_size"] = chunk_graph_size
         if bf16_chunk:
@@ -244,6 +247,11 @@ def main():
         help="Replay fixed-size dense segments in prefill and mixed steps",
     )
     p.add_argument(
+        "--fused-prefill",
+        action="store_true",
+        help="Fuse INT8 page preparation for BF16 TND prefill",
+    )
+    p.add_argument(
         "--bf16-chunk",
         action="store_true",
         help="Use BF16 for the current prefill chunk and retain quantized history",
@@ -287,6 +295,11 @@ def main():
         p.error(
             "--chunk-graph needs paged mixed graph and a full 8K/16K chunk smaller than the input"
         )
+    if a.fused_prefill and (
+        not a.paged_graph or a.packed_bf16 or a.bf16_chunk or a.chunk >= a.length
+        or os.getenv("MIXKV_FAST_IO") != "1"
+    ):
+        p.error("--fused-prefill requires chunked mixed paged execution with fast IO")
     if a.bf16_chunk and (not a.paged_graph or a.packed_bf16 or a.chunk >= a.length):
         p.error(
             "--bf16-chunk requires a mixed paged worker with chunk smaller than prompt length"
@@ -391,6 +404,7 @@ def main():
                 a.fused_map,
                 a.bf16_chunk,
                 a.chunk if a.chunk_graph else 0,
+                a.fused_prefill,
             ),
         )
     records = Path(__file__).with_name("mixed-3way.jsonl").read_text().splitlines()
@@ -491,6 +505,7 @@ def main():
                     "fused_map": a.fused_map,
                     "bf16_chunk": a.bf16_chunk,
                     "chunk_graph": a.chunk_graph,
+                    "fused_prefill": a.fused_prefill,
                     "distribution_probe": bool(a.first_distribution),
                     "timing": metrics(outputs) if a.metrics else None,
                 }

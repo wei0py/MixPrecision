@@ -26,6 +26,7 @@ def read(path):
                 "split_fia",
                 "fused_map",
                 "bf16_chunk",
+                "fused_prefill",
                 "chunk_graph",
                 "distribution_probe",
                 "packed_bf16",
@@ -40,13 +41,18 @@ def read(path):
         rows
     ):
         raise ValueError("Incomplete graph counters")
-    if rows[0].get("bf16_chunk"):
+    if rows[0].get("bf16_chunk") or rows[0].get("fused_prefill"):
+        if len(rows) != len(stats):
+            raise ValueError("Missing prefill counters")
+        current_key, history_key = (
+            ("prepared_tokens", "restored_tokens")
+            if rows[0].get("fused_prefill")
+            else ("chunk_tokens", "history_tokens")
+        )
         previous = {}
         for r, counters in zip(rows, stats, strict=True):
-            current = counters.get("chunk_tokens", 0) - previous.get("chunk_tokens", 0)
-            history = counters.get("history_tokens", 0) - previous.get(
-                "history_tokens", 0
-            )
+            current = counters.get(current_key, 0) - previous.get(current_key, 0)
+            history = counters.get(history_key, 0) - previous.get(history_key, 0)
             if (
                 r["chunk"] >= r["length"]
                 or current != r["length"] * (r["batch"] * 3 // 4)

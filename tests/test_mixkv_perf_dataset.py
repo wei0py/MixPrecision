@@ -236,6 +236,24 @@ class MixKVPerfDatasetTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "coverage"):
                     read(log)
 
+    def test_prefill_fusion_counts_each_round(self):
+        read = runpy.run_path(str(PERF / "check_decode_graph.py"))["read"]
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "run"
+            row = dict(fused_prefill=True, batch=4, tokens=1, length=16, chunk=8, ids=[[0]] * 4)
+
+            def record(run, current, history):
+                stats = dict(prepared_tokens=current, restored_tokens=history)
+                return "RESULT " + json.dumps(dict(row, run=run)) + "\nMIXGRAPH " + json.dumps(stats) + "\n"
+
+            first = record(-1, 48, 24)
+            log.write_text(first + record(0, 96, 48))
+            self.assertEqual(len(read(log)[0]), 2)
+            for current, history in ((95, 48), (96, 24)):
+                log.write_text(first + record(0, current, history))
+                with self.assertRaisesRegex(ValueError, "coverage"):
+                    read(log)
+
     def test_chunk_distribution(self):
         import numpy as np
 
