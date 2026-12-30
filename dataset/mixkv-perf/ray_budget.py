@@ -3,11 +3,16 @@
 import argparse
 import json
 import os
+import statistics
 import subprocess
 from pathlib import Path
 
+STEADY = {"steady-short": (320,), "steady-long": (16384, 32768), "steady-load": (4096,)}
+
 
 def cases(plan="budget"):
+    if plan in STEADY:
+        return [(n, mode) for n in STEADY[plan] for mode in ("bf16", "packed")]
     if plan == "load":
         return [(4096, mode) for mode in ("bf16", "nd", "packed")]
     if plan == "fuse":
@@ -34,6 +39,18 @@ def setup(mode, native_root, previous_root):
 
 def workload(plan, batch=16, mib=None, repeats=None):
     """Apply a single budget to every control and candidate in the same plan."""
+    if plan in STEADY:
+        if repeats is None:
+            repeats = 8 if plan == "steady-short" else 5
+        if repeats < 4:
+            raise ValueError(
+                "Steady comparisons need a settling batch and at least three measured batches"
+            )
+        plan = {
+            "steady-short": "short",
+            "steady-load": "load",
+            "steady-long": "repeat",
+        }[plan]
     if batch <= 0 or batch % 4:
         raise ValueError("Batch size must be a positive multiple of four")
     if mib is None:
@@ -133,6 +150,50 @@ def summarize(results):
         yield row
 
 
+def steady_summary(batches):
+    """Drop the first full-length round after warmup. Keep paired, per-process samples."""
+    for (length, variant), rows in batches.items():
+        base = batches[length, "bf16"]
+        kept = rows[1:]
+        if len(kept) < 3 or len(rows) != len(base):
+            raise ValueError("Missing paired batches")
+        for i, (row, ref) in enumerate(zip(rows, base, strict=True)):
+            if (
+                row["run"] != i
+                or ref["run"] != i
+                or row["length"] != length
+                or any(row[k] != ref[k] for k in ("length", "batch", "tokens", "mib"))
+                or len(row["ids"]) != row["batch"]
+            ):
+                raise ValueError("Mismatched workloads or round order")
+        rates = [r["tps"] for r in kept]
+        baseline = [r["tps"] for r in base[1:]]
+        exact = [
+            sum(x == y for x, y in zip(r["ids"], b["ids"], strict=True))
+            for r, b in zip(kept, base[1:], strict=True)
+        ]
+        yield {
+            **{k: kept[0][k] for k in ("length", "batch", "tokens", "mib")},
+            "variant": variant,
+            "samples": len(kept),
+            "median_tps": statistics.median(rates),
+            "min_tps": min(rates),
+            "max_tps": max(rates),
+            "relative_tps": statistics.median(rates) / statistics.median(baseline),
+            "wins": sum(x > y for x, y in zip(rates, baseline, strict=True)),
+            "tps": rates,
+            "exact_vs_bf16": exact,
+            "median_prefill_ms": statistics.median(
+                r["timing"]["prefill_ms"] for r in kept
+            ),
+            "median_decode_ms": statistics.median(
+                r["timing"]["decode_ms"] for r in kept
+            ),
+            "median_queue_ms": statistics.median(r["timing"]["queue_ms"] for r in kept),
+            "preemptions": sum(r["timing"]["preemptions"] for r in kept),
+        }
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--model", required=True, type=Path)
@@ -150,7 +211,7 @@ def main():
     )
     p.add_argument(
         "--plan",
-        choices=("budget", "split", "repeat", "short", "load", "fuse"),
+        choices=("budget", "split", "repeat", "short", "load", "fuse", *STEADY),
         default="budget",
     )
     p.add_argument(
@@ -161,7 +222,9 @@ def main():
     p.add_argument("--batch", type=int, default=16)
     p.add_argument("--mib", type=int, help="KV budget per engine in MiB")
     p.add_argument(
-        "--repeats", type=int, help="Timed batches per case, excluding warmup"
+        "--repeats",
+        type=int,
+        help="Full batches after warmup. Steady plans also exclude the first full batch from results.",
     )
     a = p.parse_args()
     if a.plan in ("split", "short", "fuse") and not a.previous_root:
@@ -191,6 +254,10 @@ def main():
     ]
     runs = {key: job.remote(*key, *paths, previous, *settings) for key in cases(a.plan)}
     batches = ray.get(list(runs.values()))
+    if a.plan in STEADY:
+        for row in steady_summary(dict(zip(runs, batches, strict=True))):
+            print(json.dumps(row), flush=True)
+        return
     for iteration in range(repeats):
         results = {k: batch[iteration] for k, batch in zip(runs, batches, strict=True)}
         for row in summarize(results):

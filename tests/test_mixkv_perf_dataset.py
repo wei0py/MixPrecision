@@ -52,6 +52,33 @@ class MixKVPerfDatasetTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 settings("load", *args)
 
+    def test_steady_budget_drops_first_full_batch_and_pairs_rounds(self):
+        driver = runpy.run_path(str(PERF / "ray_budget.py"))
+        self.assertEqual(driver["workload"]("steady-short"), (16, 8192, 64, 8))
+        self.assertEqual(driver["workload"]("steady-load", 64), (64, 8192, 32, 5))
+        self.assertEqual(driver["workload"]("steady-long"), (16, 36864, 64, 5))
+        with self.assertRaises(ValueError):
+            driver["workload"]("steady-long", repeats=3)
+        batches = {}
+        for key in driver["cases"]("steady-short"):
+            rates = [1, 20, 20, 30] if key[1] == "bf16" else [999, 22, 21, 27]
+            batches[key] = [
+                {"length": 320, "run": i, "batch": 4, "tokens": 64, "mib": 8192,
+                 "ids": [[i]] * 4, "tps": rate,
+                 "timing": {"queue_ms": 1, "prefill_ms": i, "decode_ms": 2, "preemptions": int(i == 0)}}
+                for i, rate in enumerate(rates)]
+        _, mixed = driver["steady_summary"](batches)
+        self.assertEqual(mixed["tps"], [22, 21, 27])
+        self.assertEqual(mixed["wins"], 2)
+        self.assertEqual(mixed["median_prefill_ms"], 2)
+        self.assertEqual(mixed["relative_tps"], 1.1)
+        self.assertEqual(mixed["preemptions"], 0)
+        self.assertEqual(mixed["exact_vs_bf16"], [4, 4, 4])
+        self.assertNotIn("ids", mixed)
+        batches[320, "packed"][2]["mib"] = 16
+        with self.assertRaises(ValueError):
+            list(driver["steady_summary"](batches))
+
     def test_budget_worker_removes_hooks(self):
         with patch.object(sys, "path", [str(PERF), *sys.path]):
             worker = runpy.run_path(str(PERF / "run_budget.py"))["BudgetWorker"]()
