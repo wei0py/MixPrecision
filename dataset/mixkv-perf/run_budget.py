@@ -147,7 +147,36 @@ def mlp_replay(forward, batch, counters):
     return apply
 
 
+def crossover_order(run, tokens, reverse=False):
+    paths = ["base", "fused", "bf16"] if tokens == 96 else ["fused", "bf16"]
+    if reverse:
+        paths.reverse()
+    offset = max(0, run - 1) % len(paths)
+    return paths[offset:] + paths[:offset]
+
+
 class BudgetWorker:
+    def select_budget_path(self, path, batch):
+        """Keep separate decode captures per KV layout, switch only between batches."""
+        model = self.get_model()
+        if not hasattr(self, "_budget_graphs"):
+            self._budget_graphs = {}
+            self._budget_forward = model.forward
+        if path not in self._budget_graphs:
+            model.forward = self._budget_forward
+            self.install_mixed_graph(
+                True,
+                False,
+                path == "bf16",
+                True,
+                batch,
+                fused=True,
+                fused_prefill=path == "fused",
+            )
+            self._budget_graphs[path] = self._mixed_graph
+        self._mixed_graph = self._budget_graphs[path]
+        model.forward = self._mixed_graph.run
+
     def install_mixed_graph(
         self,
         enabled,
@@ -206,6 +235,17 @@ def main():
     p.add_argument("--length", type=int, default=320)
     p.add_argument("--batch", type=int, default=16)
     p.add_argument("--mib", type=int, default=8192)
+    p.add_argument(
+        "--crossover",
+        action="store_true",
+        help="Alternate packed KV paths on one worker",
+    )
+    p.add_argument("--reverse-order", action="store_true")
+    p.add_argument(
+        "--long-outputs",
+        action="store_true",
+        help="Append 512 and 1024 token comparisons",
+    )
     p.add_argument("--repeats", type=int, default=3)
     p.add_argument("--tokens", type=int, default=64)
     p.add_argument("--chunk", type=int, default=8192)
@@ -282,6 +322,26 @@ def main():
         help="Use the cross-page FIA probe for mixed graph or state audit",
     )
     a = p.parse_args()
+    if (a.reverse_order or a.long_outputs) and not a.crossover:
+        p.error("Order and output sweeps require --crossover")
+    if a.crossover and (
+        not (a.mixed_graph and a.paged_graph and a.fused_map and a.metrics)
+        or a.audit_state
+        or a.bf16_chunk
+        or a.fused_prefill
+        or a.packed_bf16
+        or a.chunk_graph
+        or a.interleave
+        or a.split_fia
+        or a.chunk >= a.length
+        or a.tokens not in (96, 512, 1024)
+        or a.repeats != 4
+        or a.batch not in (8, 16, 24, 32)
+        or os.getenv("MIXKV_FAST_IO") != "1"
+    ):
+        p.error(
+            "Crossover needs paged mixed graph, fused map, fast IO, metrics, 96/512/1024 tokens and 4 repeats"
+        )
     if a.first_distribution and (
         a.tokens != 1 or a.repeats != 1 or a.first_distribution.exists()
     ):
@@ -296,7 +356,10 @@ def main():
             "--chunk-graph needs paged mixed graph and a full 8K/16K chunk smaller than the input"
         )
     if a.fused_prefill and (
-        not a.paged_graph or a.packed_bf16 or a.bf16_chunk or a.chunk >= a.length
+        not a.paged_graph
+        or a.packed_bf16
+        or a.bf16_chunk
+        or a.chunk >= a.length
         or os.getenv("MIXKV_FAST_IO") != "1"
     ):
         p.error("--fused-prefill requires chunked mixed paged execution with fast IO")
@@ -375,7 +438,7 @@ def main():
         async_scheduling=False,
         enable_prefix_caching=False,
         tensor_parallel_size=1,
-        max_model_len=context_limit(a.length, a.tokens),
+        max_model_len=context_limit(a.length, 1024 if a.long_outputs else a.tokens),
         block_size=128,
         max_num_seqs=a.batch,
         max_num_batched_tokens=a.chunk,
@@ -391,7 +454,7 @@ def main():
     )
     if a.mlp_graph:
         engine.collective_rpc("install_mlp_replay", args=(a.batch,))
-    if mixed_probe:
+    if mixed_probe and not a.crossover:
         engine.collective_rpc(
             "install_mixed_graph",
             args=(
@@ -411,8 +474,24 @@ def main():
     pool = engine.get_tokenizer().encode(
         "\n".join(json.loads(r)["prompt"] for r in records), add_special_tokens=False
     )
-    for run in range(-1, a.repeats):
-        limit = WARMUP_TOKENS if run < 0 else a.tokens
+    schedule = (
+        (tokens, run, path)
+        for tokens in (
+            [t for t in (96, 512, 1024) if t >= a.tokens]
+            if a.long_outputs
+            else [a.tokens]
+        )
+        for run in range(-1 if tokens == a.tokens else 0, a.repeats)
+        for path in (
+            crossover_order(run, tokens, a.reverse_order) if a.crossover else [None]
+        )
+    )
+    for tokens, run, path in schedule:
+        if a.crossover:
+            engine.collective_rpc("select_budget_path", args=(path, a.batch))
+            a.packed_bf16 = path == "bf16"
+            a.fused_prefill = path == "fused"
+        limit = WARMUP_TOKENS if run < 0 else tokens
         prompts = prompts_for(pool, a.length, a.batch)
         params = [
             SamplingParams(
@@ -484,6 +563,7 @@ def main():
             json.dumps(
                 {
                     "mode": a.mode,
+                    "crossover_path": path,
                     "nd": native,
                     "batch": a.batch,
                     "length": a.length,

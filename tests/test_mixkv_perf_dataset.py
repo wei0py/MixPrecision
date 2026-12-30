@@ -254,6 +254,70 @@ class MixKVPerfDatasetTest(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "coverage"):
                     read(log)
 
+    def test_crossover_rounds_and_independent_graphs(self):
+        with patch.object(sys, "path", [str(PERF), *sys.path]):
+            check = runpy.run_path(str(PERF / "check_crossover.py"))
+        order = check["crossover_order"]
+        summarize = check["summarize"]
+        for reverse in (True, False):
+            cycles = [order(i, 96, reverse) for i in (1, 2, 3)]
+            self.assertTrue(all(len(set(column)) == 3 for column in zip(*cycles)))
+            self.assertEqual(order(1, 512, reverse), order(2, 512, not reverse))
+        calls = []
+        counters = {}
+        for tokens in (96, 512):
+            for run in range(-1 if tokens == 96 else 0, 4):
+                for name in order(run, tokens):
+                    limit = 4 if run < 0 else tokens
+                    ids = [[0] * limit for _ in range(8)]
+                    if name == "bf16":
+                        ids[0][3] = 1
+                    rate = 1 if run <= 0 else 100 + (name == "fused")
+                    row = dict(
+                        mode="packed", nd=True, mixed_graph=True, paged_graph=True,
+                        fused_map=True, length=16, chunk=8, mib=128, batch=8, tokens=limit,
+                        run=run, ids=ids, crossover_path=name, fused_prefill=name == "fused",
+                        packed_bf16=name == "bf16", split_fia=False, bf16_chunk=False,
+                        interleave=False, chunk_graph=False, audit_state=False,
+                        timing={"preemptions": 0}, seconds=8 * limit / rate, tps=rate,
+                    )
+                    state = counters.setdefault(name, dict(capture=1, replay=0, map_updates=0))
+                    for field in ("replay", "map_updates"):
+                        state[field] += limit - 1
+                    if name == "fused":
+                        state["prepared_tokens"] = state.get("prepared_tokens", 0) + 96
+                        state["restored_tokens"] = state.get("restored_tokens", 0) + 48
+                    calls.append((row, state.copy()))
+        a, b = summarize(calls, [96, 512])
+        self.assertEqual(a["comparison"]["base"]["exact"], [8]*3)
+        self.assertEqual(b["comparison"]["bf16"]["first_diff"], [4]*3)
+        self.assertEqual(b["comparison"]["bf16"]["ratio"], 1.01)
+        self.assertEqual(b["medians"]["fused"], 101)
+        for broken in (calls[:-1], calls[::-1], calls + calls[:1]):
+            with self.assertRaises(ValueError):
+                list(summarize(broken, [96, 512]))
+        calls[-1][1]["replay"] -= 1
+        with self.assertRaisesRegex(ValueError, "coverage"):
+            list(summarize(calls, [96, 512]))
+
+    def test_crossover_keeps_original_forward(self):
+        with patch.object(sys, "path", [str(PERF), *sys.path]):
+            worker = runpy.run_path(str(PERF / "run_budget.py"))["BudgetWorker"]()
+        model = SimpleNamespace(forward=object())
+        original = model.forward
+        worker.get_model = lambda: model
+        def install(*args, **kwargs):
+            self.assertIs(model.forward, original)
+            worker._mixed_graph = SimpleNamespace(run=object())
+            model.forward = worker._mixed_graph.run
+        worker.install_mixed_graph = install
+        worker.select_budget_path("fused", 8)
+        fused = model.forward
+        worker.select_budget_path("bf16", 8)
+        self.assertIsNot(model.forward, fused)
+        worker.select_budget_path("fused", 8)
+        self.assertIs(model.forward, fused)
+
     def test_chunk_distribution(self):
         import numpy as np
 
