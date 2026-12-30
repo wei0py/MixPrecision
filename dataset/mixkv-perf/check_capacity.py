@@ -30,6 +30,7 @@ def summarize(rows):
             ("chunk", length // 2),
             ("interleave", False),
             ("resident", 0),
+            ("min_steps", 1),
             ("settle", False),
         )
     }
@@ -135,7 +136,8 @@ def read_log(log):
         for i, row in enumerate(warm):
             ref = rows[2 + i]
             if (
-                row.get("tokens", 96) != ref.get("tokens", 96)
+                row.get("min_steps", 1) != ref.get("min_steps", 1)
+                or row.get("tokens", 96) != ref.get("tokens", 96)
                 or any(
                     row.get(k, False) != ref.get(k, False)
                     for k in ("reserve_generation", "compact_static_nd", "eager_only")

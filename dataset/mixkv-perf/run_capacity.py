@@ -9,7 +9,7 @@ from run_budget import BudgetWorker, metrics, precision, prompts_for
 
 
 class CapacityWorker(BudgetWorker):
-    def select_capacity(self, path, batch, eager, resident):
+    def select_capacity(self, path, batch, eager, resident, min_steps=1):
         from vllm_ascend.attention.mixed_kv import active_mixed_kv_step
 
         self.select_budget_path(path, batch, batch >= 24)
@@ -17,6 +17,10 @@ class CapacityWorker(BudgetWorker):
             if not hasattr(self._mixed_graph, "resident_limit"):
                 raise RuntimeError("Resident graphs require the matching backend patch")
             self._mixed_graph.resident_limit = resident
+            if min_steps > 1:
+                if not hasattr(self._mixed_graph, "resident_min_steps"):
+                    raise RuntimeError("Backend lacks delayed graph capture")
+                self._mixed_graph.resident_min_steps = min_steps
         if eager:
             self._mixed_graph.enabled = False
             self._mixed_graph.tail_enabled = False
@@ -85,10 +89,13 @@ def main():
     )
     p.add_argument("--compact-static-nd", action="store_true")
     p.add_argument("--reserve-generation", action="store_true")
+    p.add_argument("--min-steps", type=int, default=1)
     p.add_argument("--resident", type=int, default=0)
     p.add_argument("--chunk", type=int)
     p.add_argument("--interleave", action="store_true")
     a = p.parse_args()
+    if a.min_steps < 1 or (a.min_steps > 1 and not a.resident):
+        p.error("Delayed capture requires resident graphs and positive step count")
     if a.resident < 0 or (a.eager and a.resident):
         p.error("Require nonnegative graph limit and compatible mode")
     chunk = a.chunk if a.chunk is not None else a.length // 2
@@ -145,7 +152,8 @@ def main():
             paths.reverse()
         for path in paths:
             engine.collective_rpc(
-                "select_capacity", args=(path, a.batch, a.eager, a.resident)
+                "select_capacity",
+                args=(path, a.batch, a.eager, a.resident, a.min_steps),
             )
             prompts = prompts_for(pool, a.length, a.batch)
             params = [
@@ -180,6 +188,7 @@ def main():
                 compact_static_nd=a.compact_static_nd,
                 eager_only=a.eager,
                 resident=a.resident,
+                min_steps=a.min_steps,
                 settle=a.settle,
                 chunk=chunk,
                 interleave=a.interleave,

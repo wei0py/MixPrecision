@@ -59,7 +59,7 @@ def evaluate(engine, a, pool):
 
     def run(path, prompts, warm=False):
         engine.collective_rpc(
-            "select_capacity", args=(path, a.batch, False, a.resident)
+            "select_capacity", args=(path, a.batch, False, a.resident, a.min_steps)
         )
         params = [
             SamplingParams(
@@ -133,6 +133,7 @@ def evaluate(engine, a, pool):
                     "reserve_generation": a.reserve_generation,
                     "compact_static_nd": a.compact_static_nd,
                     "resident": a.resident,
+                    "min_steps": a.min_steps,
                     "kind": kind,
                     "replay": replays,
                     "tasks": results,

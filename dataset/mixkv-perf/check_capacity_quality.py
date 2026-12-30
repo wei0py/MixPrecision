@@ -35,6 +35,7 @@ def summarize(record):
         "batch": batch,
         "kind": record["kind"],
         "resident": record.get("resident", 12),
+        "min_steps": record.get("min_steps", 1),
         "compact_static_nd": record.get("compact_static_nd", False),
         "reserve_generation": record.get("reserve_generation", False),
         "replay": record["replay"],
@@ -51,7 +52,14 @@ def check(path):
     ]
     if [r["kind"] for r in results] != ["offline", "retrieval"] or any(
         results[0][k] != results[1][k]
-        for k in ("length", "batch", "resident", "reserve_generation")
+        for k in (
+            "length",
+            "batch",
+            "resident",
+            "reserve_generation",
+            "min_steps",
+            "compact_static_nd",
+        )
     ):
         raise ValueError("Expected matching offline and retrieval suites")
     return results
