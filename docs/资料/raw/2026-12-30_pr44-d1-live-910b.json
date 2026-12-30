@@ -1426,8 +1426,8 @@
       },
       "output_match": true,
       "detail_files": [
-        "/tmp/opencode/d1-capacity-equal-capacity-fixed.json",
-        "/tmp/opencode/d1-capacity-equal-capacity-d1.json"
+        "d1-capacity-equal-capacity-fixed.json",
+        "d1-capacity-equal-capacity-d1.json"
       ]
     }
   }
