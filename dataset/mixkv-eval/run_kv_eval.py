@@ -15,7 +15,7 @@ from http.client import HTTPException
 from pathlib import Path
 from urllib.request import Request, urlopen
 
-from run_mixed_bench import chat, percentile
+from client import chat, percentile
 
 COUNTERS = ("num_preemptions", "prefix_cache_hits", "prefix_cache_queries")
 GAUGES = ("kv_cache_usage_perc", "num_requests_waiting", "num_requests_running")

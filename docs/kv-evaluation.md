@@ -21,10 +21,26 @@
 
 ## 使用方式
 
+原有 `dataset/mixkv-perf` fixture、`run_mixed_bench.py` 和 `run_batch_sweep.py` 保持不变，继续用于历史回归。新方案放在独立包 `dataset/mixkv-eval`。统一入口用 `--suite` 选择：
+
+```bash
+# 老测试：原 mixkv-perf 客户端，参数与原来相同
+python3 dataset/run_eval.py --suite legacy --dataset dataset/mixkv-perf/mixed-50.jsonl \
+  --base-url http://127.0.0.1:8000 --model "$MODEL" --concurrency 4 --dry-run
+
+# 新版测试：8B 定长 token、到达流与联合 SLO
+python3 dataset/run_eval.py --suite kv-eval --model Qwen3-8B --snapshot mock \
+  --hardware cpu --tp 1 --build test --config mock --tag B0 --policy native \
+  --max-model-len 32768 --contexts 256 --output-tokens 128 --concurrency 1 \
+  --count 2 --output unused.json --dry-run
+```
+
+`--suite legacy-sweep` 转发到原来的 `run_batch_sweep.py`。`--suite kv-compare` 转发到新包的 `compare_kv.py`。直接调用原脚本的历史命令仍然有效。
+
 在仓库或工具包根目录运行。客户端只使用 Python 3.9+ 标准库。先启动待测 vLLM 服务，使用 `/v1/models` 返回的别名。URL 不带 `/v1`。服务须提供 `/tokenize` 和流式 `/v1/completions`。以下为 Bash 示例，按实填写四项环境信息。可先用 dry-run 查看矩阵，预览不访问服务。
 
 ```bash
-perf=dataset/mixkv-perf
+eval=dataset/mixkv-eval
 out=runtime/qwen3-8b
 common=(--model Qwen3-8B --snapshot "${SNAPSHOT:?model revision}" \
   --hardware "${HARDWARE:?device group and memory budget}" --tp 1 \
@@ -32,7 +48,7 @@ common=(--model Qwen3-8B --snapshot "${SNAPSHOT:?model revision}" \
   --base-url "${BASE_URL:-http://127.0.0.1:8000}" --ttft 2 --tpot 0.1)
 
 # 先预览，再去掉 --dry-run。服务端 max-model-len 须与声明一致。
-python3 "$perf/run_kv_eval.py" "${common[@]}" --tag B0 --policy native \
+python3 "$eval/run_kv_eval.py" "${common[@]}" --tag B0 --policy native \
   --config "${CONFIG:?actual server flags}" --contexts 256 --output-tokens 128 \
   --concurrency 1 --count 2 --output "$out/B0-screen.json" --dry-run
 ```
@@ -68,13 +84,13 @@ python3 "$perf/run_kv_eval.py" "${common[@]}" --tag B0 --policy native \
 
 ```bash
 for profile in sustained history generation; do
-  python3 "$perf/run_kv_eval.py" "${common[@]}" --tag B0 --policy native \
+  python3 "$eval/run_kv_eval.py" "${common[@]}" --tag B0 --policy native \
     --config "$CONFIG" --profile "$profile" --concurrency 1 --count 4 \
     --output "$out/B0-$profile-c1.json" --dry-run
 done
 
 # 只看两个长输入点
-python3 "$perf/run_kv_eval.py" "${common[@]}" --tag B0 --policy native \
+python3 "$eval/run_kv_eval.py" "${common[@]}" --tag B0 --policy native \
   --config "$CONFIG" --contexts 16384,31744 --output-tokens 1024 \
   --concurrency 1 --count 4 --output "$out/B0-long-c1.json" --dry-run
 ```
@@ -92,7 +108,7 @@ python3 "$perf/run_kv_eval.py" "${common[@]}" --tag B0 --policy native \
 ```bash
 arm=B0
 policy=native
-python3 "$perf/run_kv_eval.py" "${common[@]}" --tag "$arm" --policy "$policy" \
+python3 "$eval/run_kv_eval.py" "${common[@]}" --tag "$arm" --policy "$policy" \
   --config "$CONFIG" --contexts 16384 --output-tokens 1024 --concurrency 32 \
   --count 128 --rates 0.8,1,1.1,1.2 --burst 4 --output "$out/$arm-burst.json" --dry-run
 ```
@@ -103,10 +119,10 @@ python3 "$perf/run_kv_eval.py" "${common[@]}" --tag "$arm" --policy "$policy" \
 
 ```bash
 # 同一套点位、相同顺序。B0 永远放第一列，按需追加已完成的组。
-python3 "$perf/compare_kv.py" engine "$out/B0-burst.json" "$out/B3-burst.json" \
+python3 "$eval/compare_kv.py" engine "$out/B0-burst.json" "$out/B3-burst.json" \
   --target 90 --output "$out/B3-vs-B0"
 # 接受 #50 local24_serial 合集、单次 results JSON、离线报告或 JiuwenSwarm tasks.jsonl
-python3 "$perf/compare_kv.py" tasks "$out/B0-tasks.json" "$out/B4-tasks.json" \
+python3 "$eval/compare_kv.py" tasks "$out/B0-tasks.json" "$out/B4-tasks.json" \
   --output "$out/agent-vs-B0"
 ```
 

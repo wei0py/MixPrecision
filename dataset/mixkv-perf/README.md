@@ -1,7 +1,5 @@
 # MixKV 引擎性能对照数据集
 
-新方案先看 [Qwen3-8B 评测与对比](../../docs/kv-evaluation.md)。用 [run_kv_eval.py](run_kv_eval.py) 跑精确 token 长度、并发与定时到达流，用 [compare_kv.py](compare_kv.py) 生成引擎或 Agent 对比表。以下原有 fixture 继续用于历史回归。
-
 用来回答：**同 batch 混精度 KV 的 vLLM，相对未实现该能力的同版本，吞吐 / 时延 / 容量有没有提升。**
 
 这不是 Agent 成功率评测。无沙箱质量题在 [`../harness/`](../harness/README.md)，需要容器的 SWE / Terminal 在 [`../sandbox/`](../sandbox/README.md)（当前环境不要跑）。选型依据见 [Benchmark 选型报告](../../docs/benchmark-selection-report.md) 的「vLLM Bench Serve」一行（5/5）。

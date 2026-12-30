@@ -8,7 +8,7 @@ import math
 import statistics
 from pathlib import Path
 
-from run_mixed_bench import percentile
+from client import percentile
 
 
 def ratio(x, y):

@@ -49,11 +49,12 @@ def percentile(values: list[float], fraction: float) -> float:
 
 
 def chat(base_url: str, model: str, row: dict[str, Any], *, send_precision: bool, timeout: float) -> dict[str, Any]:
-    expected_tokens = int(row.get("output_tokens") or 64)
     payload: dict[str, Any] = {
         "model": model,
+        "messages": [{"role": "user", "content": row["prompt"]}],
         "temperature": 0,
-        "min_tokens": expected_tokens,
+        "max_completion_tokens": int(row.get("output_tokens") or 64),
+        "min_tokens": int(row.get("output_tokens") or 64),
         "ignore_eos": True,
         "stream": True,
         "stream_options": {"include_usage": True},
@@ -62,16 +63,8 @@ def chat(base_url: str, model: str, row: dict[str, Any], *, send_precision: bool
     precision = row.get("kv_cache_precision")
     if send_precision and precision:
         payload["vllm_xargs"] = {"kv_cache_precision": precision}
-    endpoint = "chat/completions"
-    if "prompt_token_ids" in row:
-        # The completions API accepts exact token IDs without a chat template.
-        endpoint = "completions"
-        payload.update(prompt=row["prompt_token_ids"], max_tokens=expected_tokens, add_special_tokens=False)
-    else:
-        payload.update(messages=[{"role": "user", "content": row["prompt"]}],
-                       max_completion_tokens=expected_tokens)
     request = Request(
-        f"{base_url.rstrip('/')}/v1/{endpoint}",
+        f"{base_url.rstrip('/')}/v1/chat/completions",
         data=json.dumps(payload).encode(),
         headers={"Content-Type": "application/json"},
     )
@@ -97,17 +90,13 @@ def chat(base_url: str, model: str, row: dict[str, Any], *, send_precision: bool
                     usage = chunk["usage"]
                 choice = (chunk.get("choices") or [{}])[0]
                 delta = choice.get("delta") or {}
-                if choice.get("finish_reason") == "error":
-                    raise ValueError("Stream finished with an error")
-                if choice.get("token_ids") or choice.get("text") or delta.get("reasoning") or delta.get("content"):
+                if choice.get("token_ids") or delta.get("reasoning") or delta.get("content"):
                     last_token = time.perf_counter()
                     if first_token is None:
                         first_token = last_token
         tokens = usage.get("completion_tokens")
-        if "prompt_token_ids" in row and usage.get("prompt_tokens") != len(row["prompt_token_ids"]):
-            raise ValueError(f"Unexpected prompt length: {usage.get('prompt_tokens')}")
-        if not done or tokens != expected_tokens or first_token is None or last_token is None:
-            raise ValueError(f"Incomplete stream: expected {expected_tokens} tokens, got {tokens}")
+        if not done or tokens != payload["max_completion_tokens"] or first_token is None or last_token is None:
+            raise ValueError(f"Incomplete stream: expected {payload['max_completion_tokens']} tokens, got {tokens}")
     except HTTPError as error:
         detail = error.read().decode("utf-8", errors="replace")
         return {

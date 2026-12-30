@@ -11,8 +11,10 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-PERF = Path(__file__).resolve().parents[1] / "dataset" / "mixkv-perf"
-sys.path.insert(0, str(PERF))
+ROOT = Path(__file__).resolve().parents[1]
+EVAL = ROOT / "dataset" / "mixkv-eval"
+PERF = ROOT / "dataset" / "mixkv-perf"
+sys.path.insert(0, str(EVAL))
 import compare_kv as compare
 import run_kv_eval as bench
 
@@ -106,7 +108,7 @@ class Service(BaseHTTPRequestHandler):
 
 class ClientTest(unittest.TestCase):
     def preview(self, *args):
-        cmd = [sys.executable, str(PERF / "run_kv_eval.py"), "--model", "8b", "--snapshot", "mock",
+        cmd = [sys.executable, str(EVAL / "run_kv_eval.py"), "--model", "8b", "--snapshot", "mock",
                "--hardware", "cpu", "--build", "test", "--config", "mock", "--tp", "1", "--tag", "B0",
                "--policy", "native", "--output", "unused.json", "--dry-run", "--concurrency", "1",
                "--max-model-len", "32768", *args]
@@ -141,7 +143,7 @@ class ClientTest(unittest.TestCase):
             self.addCleanup(server.shutdown)
             base = f"http://127.0.0.1:{server.server_port}"
             root = Path(directory)
-            cmd = [sys.executable, str(PERF / "run_kv_eval.py"), "--base-url", base, "--model", "8b",
+            cmd = [sys.executable, str(EVAL / "run_kv_eval.py"), "--base-url", base, "--model", "8b",
                    "--snapshot", "mock", "--hardware", "cpu", "--build", "test", "--config", "mock",
                    "--tp", "1", "--max-model-len", "32", "--count", "2", "--contexts", "16",
                    "--output-tokens", "2", "--concurrency", "2", "--rates", "5,10", "--burst", "2"]
@@ -164,7 +166,7 @@ class ClientTest(unittest.TestCase):
                     else:
                         self.assertEqual(payload["vllm_xargs"]["kv_cache_precision"], "int8")
                 server.calls.clear()
-            subprocess.run([sys.executable, str(PERF / "compare_kv.py"), "engine", "B0.json",
+            subprocess.run([sys.executable, str(EVAL / "compare_kv.py"), "engine", "B0.json",
                             "B3.json", "--output", "comparison"], cwd=root, check=True, capture_output=True)
             compared = json.loads((root / "comparison.json").read_text())
             self.assertEqual(len(compared["rows"]), 4)
@@ -185,3 +187,38 @@ class ClientTest(unittest.TestCase):
             wrong = json.loads((root / "wrong.json").read_text())
             self.assertEqual(wrong["runs"][0]["summary"]["failed"], 2)
             self.assertIsNone(compare.compare_engine([wrong])[-1]["speed×"])
+
+
+class SuiteSelectTest(unittest.TestCase):
+    def run_suite(self, *args):
+        return subprocess.run(
+            [sys.executable, str(ROOT / "dataset" / "run_eval.py"), *args],
+            capture_output=True, text=True,
+        )
+
+    def test_list_and_legacy_dry_run_keep_original_client(self):
+        listed = self.run_suite("--list-suites")
+        self.assertEqual(listed.returncode, 0, listed.stderr)
+        self.assertIn("legacy\tdataset/mixkv-perf/run_mixed_bench.py", listed.stdout)
+        self.assertIn("kv-eval\tdataset/mixkv-eval/run_kv_eval.py", listed.stdout)
+        legacy = self.run_suite(
+            "--suite", "legacy", "--dataset", str(PERF / "mixed-50.jsonl"),
+            "--model", "dummy", "--dry-run",
+        )
+        self.assertEqual(legacy.returncode, 0, legacy.stderr)
+        payload = json.loads(legacy.stdout)
+        self.assertEqual(payload["count"], 64)
+        self.assertTrue((PERF / "run_mixed_bench.py").is_file())
+        self.assertFalse((PERF / "run_kv_eval.py").exists())
+
+    def test_kv_eval_suite_forwards_dry_run(self):
+        result = self.run_suite(
+            "--suite", "kv-eval", "--model", "8b", "--snapshot", "mock",
+            "--hardware", "cpu", "--build", "test", "--config", "mock",
+            "--tp", "1", "--tag", "B0", "--policy", "native",
+            "--output", "unused.json", "--dry-run", "--concurrency", "1",
+            "--max-model-len", "32768",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        cases = json.loads(result.stdout)["cases"]
+        self.assertEqual([(c["input"], c["output"]) for c in cases], [(256, 128)])
