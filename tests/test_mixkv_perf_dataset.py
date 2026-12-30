@@ -318,6 +318,73 @@ class MixKVPerfDatasetTest(unittest.TestCase):
         worker.select_budget_path("fused", 8)
         self.assertIs(model.forward, fused)
 
+    def test_split_policy_stays_on_one_graph(self):
+        with patch.object(sys, "path", [str(PERF), *sys.path]):
+            code = runpy.run_path(str(PERF / "run_budget.py"))
+        worker = code["BudgetWorker"]()
+        model = SimpleNamespace(forward=object())
+        worker.get_model = lambda: model
+        seen = []
+
+        def install(enabled, audit, bf16, paged, batch, **options):
+            seen.append((bf16, options["fused_prefill"], options["split"]))
+            worker._mixed_graph = SimpleNamespace(run=object())
+
+        worker.install_mixed_graph = install
+        for i in range(1, 4):
+            for path in code["crossover_order"](i, 1024, False, True):
+                worker.select_budget_path(path, 24, True)
+        self.assertEqual(seen, [(False, True, False), (False, True, "int8"), (True, False, False)])
+
+    def test_int8_split_excludes_tail_replays(self):
+        with patch.object(sys, "path", [str(PERF), *sys.path]):
+            code = runpy.run_path(str(PERF / "check_crossover.py"))
+        entries = []
+        for run in range(-1, 4):
+            for name in code["crossover_order"](run, 96, False, True):
+                split = name == "fused"
+                tokens = 4 if run < 0 else 96
+                row = dict(
+                    mode="packed", nd=True, mixed_graph=True, paged_graph=True,
+                    fused_map=True, length=16, chunk=8, mib=128, batch=24, tokens=tokens,
+                    run=run, ids=[[0] * tokens] * 24, crossover_path=name,
+                    fused_prefill=name != "bf16", packed_bf16=name == "bf16",
+                    split_fia=split, int8_split=split, bf16_chunk=False, interleave=False,
+                    chunk_graph=False, audit_state=False, timing={"preemptions": 0},
+                    seconds=24, tps=tokens,
+                )
+                state = dict(capture=1, replay=95*(run+2), map_updates=95*(run+2),
+                             tail_replay=47*(run+2))
+                if name != "bf16":
+                    state.update(prepared_tokens=288*(run+2), restored_tokens=8*(run+2))
+                if split:
+                    state["extra_calls"] = 8*48*(run+2)
+                entries.append((row, state))
+        result, = code["summarize"](entries, [96], int8_split=True)
+        self.assertEqual(result["comparison"]["unsplit"]["exact"], [24]*3)
+        entries[-2][1]["extra_calls"] = 8
+        with self.assertRaisesRegex(ValueError, "split"):
+            list(code["summarize"](entries, [96], int8_split=True))
+
+    def test_teacher_forcing_is_separate_from_timing(self):
+        with patch.object(sys, "path", [str(PERF), *sys.path]):
+            read = runpy.run_path(str(PERF / "prefix_probe.py"))["read_prefix"]
+        compare = runpy.run_path(str(PERF / "check_decode_graph.py"))["compare"]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "control"
+            row = dict(length=32768, chunk=16384, batch=16, tokens=1024, packed_bf16=True,
+                       run=3, interleave=False, ids=[list(range(1024))] * 16)
+            path.write_text("RESULT " + json.dumps(row))
+            self.assertEqual(read(path)[0], list(range(770)))
+            row["length"] = 16384
+            path.write_text("RESULT " + json.dumps(row))
+            with self.assertRaisesRegex(ValueError, "control"):
+                read(path)
+            row.update(run=-1, prefix_probe=True)
+            path.write_text("RESULT " + json.dumps(row))
+            with self.assertRaisesRegex(ValueError, "teacher forcing"):
+                compare(path, path)
+
     def test_chunk_distribution(self):
         import numpy as np
 

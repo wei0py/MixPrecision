@@ -147,8 +147,10 @@ def mlp_replay(forward, batch, counters):
     return apply
 
 
-def crossover_order(run, tokens, reverse=False):
+def crossover_order(run, tokens, reverse=False, int8_split=False):
     paths = ["base", "fused", "bf16"] if tokens == 96 else ["fused", "bf16"]
+    if int8_split:
+        paths = ["unsplit", "fused", "bf16"]
     if reverse:
         paths.reverse()
     offset = max(0, run - 1) % len(paths)
@@ -156,7 +158,7 @@ def crossover_order(run, tokens, reverse=False):
 
 
 class BudgetWorker:
-    def select_budget_path(self, path, batch):
+    def select_budget_path(self, path, batch, int8_split=False):
         """Keep separate decode captures per KV layout, switch only between batches."""
         model = self.get_model()
         if not hasattr(self, "_budget_graphs"):
@@ -171,7 +173,8 @@ class BudgetWorker:
                 True,
                 batch,
                 fused=True,
-                fused_prefill=path == "fused",
+                fused_prefill=path in ("fused", "unsplit"),
+                split="int8" if int8_split and path == "fused" else False,
             )
             self._budget_graphs[path] = self._mixed_graph
         self._mixed_graph = self._budget_graphs[path]
@@ -297,6 +300,11 @@ def main():
         help="Use BF16 for the current prefill chunk and retain quantized history",
     )
     p.add_argument(
+        "--int8-split",
+        action="store_true",
+        help="Split only full INT8 decode groups of 18 or 24 at row 12",
+    )
+    p.add_argument(
         "--split-fia",
         action="store_true",
         help="Split selected FIA decode groups in paged graphs",
@@ -321,7 +329,42 @@ def main():
         action="store_true",
         help="Use the cross-page FIA probe for mixed graph or state audit",
     )
+    p.add_argument(
+        "--prefix-log",
+        type=Path,
+        help="Recorded 32K batch-16 BF16 crossover log for a separate diagnostic",
+    )
+    p.add_argument(
+        "--prefix-group",
+        action="store_true",
+        help="Use 4+12 full BF16 decode groups only in the prefix diagnostic",
+    )
+    p.add_argument(
+        "--prefix-early",
+        action="store_true",
+        help="Group eager BF16 decode rows in the prefix diagnostic",
+    )
     a = p.parse_args()
+    if (a.prefix_group or a.prefix_early) and not (a.prefix_log and a.packed_bf16):
+        p.error("Prefix grouping needs --prefix-log and --packed-bf16")
+    if a.prefix_log:
+        if (
+            (a.length, a.batch, a.tokens, a.chunk, a.repeats)
+            != (32768, 16, 1024, 16384, 1)
+            or not (a.mixed_graph and a.paged_graph and a.fused_map)
+            or a.crossover
+            or a.interleave
+            or a.split_fia
+            or a.audit_state
+            or a.chunk_graph
+            or a.bf16_chunk
+        ):
+            p.error(
+                "Prefix diagnostic requires a 32K batch-16 paged graph, 1024 context allowance, one repeat"
+            )
+        from prefix_probe import read_prefix
+
+        reference = read_prefix(a.prefix_log)
     if (a.reverse_order or a.long_outputs) and not a.crossover:
         p.error("Order and output sweeps require --crossover")
     if a.crossover and (
@@ -367,6 +410,14 @@ def main():
         p.error(
             "--bf16-chunk requires a mixed paged worker with chunk smaller than prompt length"
         )
+    if a.int8_split and (
+        a.split_fia
+        or a.packed_bf16
+        or not a.paged_graph
+        or not a.mixed_graph
+        or a.batch not in (24, 32)
+    ):
+        p.error("--int8-split requires a mixed paged graph at batch 24 or 32")
     if (a.split_fia or a.fused_map) and not (a.paged_graph and a.mixed_graph):
         p.error("FIA experiments need --mixed-graph --paged-graph")
     if a.paged_graph and not (a.mixed_graph or a.audit_state):
@@ -419,6 +470,8 @@ def main():
         if profiling or a.mlp_graph or mixed_probe
         else {}
     )
+    if a.prefix_log:
+        worker["worker_extension_cls"] = "prefix_probe.PrefixWorker"
     engine = LLM(
         **worker,
         model=a.model,
@@ -463,7 +516,7 @@ def main():
                 a.packed_bf16,
                 a.paged_graph,
                 a.batch,
-                a.split_fia,
+                "int8" if a.int8_split else a.split_fia,
                 a.fused_map,
                 a.bf16_chunk,
                 a.chunk if a.chunk_graph else 0,
@@ -483,15 +536,24 @@ def main():
         )
         for run in range(-1 if tokens == a.tokens else 0, a.repeats)
         for path in (
-            crossover_order(run, tokens, a.reverse_order) if a.crossover else [None]
+            crossover_order(run, tokens, a.reverse_order, a.int8_split)
+            if a.crossover
+            else [None]
         )
     )
     for tokens, run, path in schedule:
         if a.crossover:
-            engine.collective_rpc("select_budget_path", args=(path, a.batch))
+            engine.collective_rpc(
+                "select_budget_path", args=(path, a.batch, a.int8_split)
+            )
             a.packed_bf16 = path == "bf16"
-            a.fused_prefill = path == "fused"
+            a.fused_prefill = path in ("fused", "unsplit")
         limit = WARMUP_TOKENS if run < 0 else tokens
+        if a.prefix_log and run == 0:
+            limit = 770
+            engine.collective_rpc(
+                "install_prefix", args=(reference, a.prefix_group, a.prefix_early)
+            )
         prompts = prompts_for(pool, a.length, a.batch)
         params = [
             SamplingParams(
@@ -556,6 +618,11 @@ def main():
             with a.first_distribution.open("xb") as handle:
                 np.save(handle, array, allow_pickle=False)
         ids = [list(o.outputs[0].token_ids) for o in outputs]
+        if a.prefix_log and run == 0:
+            if any(x[:769] != y[:769] for x, y in zip(ids, reference, strict=True)):
+                raise ValueError("Driver prefix mismatch")
+            (trace,) = engine.collective_rpc("prefix_trace")
+            print("PREFIX", json.dumps(trace), flush=True)
         if len(ids) != a.batch or any(len(row) != limit for row in ids):
             raise RuntimeError("Incomplete generation")
         print(
@@ -581,12 +648,15 @@ def main():
                     "audit_state": a.audit_state,
                     "packed_bf16": a.packed_bf16,
                     "paged_graph": a.paged_graph,
-                    "split_fia": a.split_fia,
+                    "split_fia": a.split_fia
+                    or (a.int8_split and path in (None, "fused")),
+                    "int8_split": a.int8_split and path in (None, "fused"),
                     "fused_map": a.fused_map,
                     "bf16_chunk": a.bf16_chunk,
                     "chunk_graph": a.chunk_graph,
                     "fused_prefill": a.fused_prefill,
                     "distribution_probe": bool(a.first_distribution),
+                    "prefix_probe": bool(a.prefix_log),
                     "timing": metrics(outputs) if a.metrics else None,
                 }
             ),

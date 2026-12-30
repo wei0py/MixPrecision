@@ -24,6 +24,7 @@ def read(path):
                 "mixed_graph",
                 "paged_graph",
                 "split_fia",
+                "int8_split",
                 "fused_map",
                 "bf16_chunk",
                 "fused_prefill",
@@ -111,6 +112,8 @@ def steady_tail(stats):
 def compare(candidate, reference):
     rows, stats = read(candidate)
     base, ref_stats = read(reference)
+    if rows[0].get("prefix_probe") or base[0].get("prefix_probe"):
+        raise ValueError("Exclude teacher forcing from timing")
     if rows[0].get("distribution_probe") or base[0].get("distribution_probe"):
         raise ValueError("Exclude distribution probes from timing")
     if not rows[0].get("mixed_graph") or len(rows) != len(base):
@@ -153,6 +156,11 @@ def compare(candidate, reference):
                 raise ValueError("Missing prefill or mixed chunk coverage")
             out["piece_prefill"] = last["piece_prefill"]
             out["piece_mixed"] = last["piece_mixed"]
+        if rows[0].get("int8_split"):
+            full = last["replay"] - last.get("tail_replay", 0)
+            if full <= 0 or last.get("extra_calls", 0) != full * 8:
+                raise ValueError("Incomplete INT8 split audit")
+            out["split_steps"] = full
         checks = 0
         for info, ref in zip(stats, ref_stats, strict=True):
             lengths = info.get("audit_lengths")

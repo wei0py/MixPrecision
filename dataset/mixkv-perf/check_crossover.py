@@ -25,17 +25,17 @@ def records(path):
         raise ValueError("Missing result")
 
 
-def summarize(entries, lengths, reverse=False):
+def summarize(entries, lengths, reverse=False, int8_split=False):
     """Each graph's counters advance independently, including over output-length changes."""
     entries = iter(entries)
     previous = {}
     workload = None
     for tokens in lengths:
-        paths = crossover_order(0, tokens, reverse)
+        paths = crossover_order(0, tokens, reverse, int8_split)
         groups = {key: [] for key in paths}
         order = []
         for run in range(-1 if not previous else 0, 4):
-            cycle = crossover_order(run, tokens, reverse)
+            cycle = crossover_order(run, tokens, reverse, int8_split)
             if run > 0:
                 order.append(cycle)
             for key in cycle:
@@ -66,14 +66,16 @@ def summarize(entries, lengths, reverse=False):
                         row[k]
                         for k in (
                             "interleave",
-                            "split_fia",
                             "chunk_graph",
                             "bf16_chunk",
                             "audit_state",
                         )
                     )
+                    or row.get("prefix_probe")
+                    or row["split_fia"] != (int8_split and key == "fused")
+                    or bool(row.get("int8_split")) != (int8_split and key == "fused")
                     or row["packed_bf16"] != (key == "bf16")
-                    or row["fused_prefill"] != (key == "fused")
+                    or row["fused_prefill"] != (key in ("fused", "unsplit"))
                     or row["timing"]["preemptions"]
                 ):
                     raise ValueError("Unexpected execution settings or preemption")
@@ -90,7 +92,7 @@ def summarize(entries, lengths, reverse=False):
                 def delta(field, counters=counters, old=old):
                     return counters.get(field, 0) - old.get(field, 0)
 
-                if key == "fused":
+                if key in ("fused", "unsplit"):
                     if (
                         delta("prepared_tokens") != length * (batch * 3 // 4)
                         or delta("restored_tokens") <= 0
@@ -106,6 +108,12 @@ def summarize(entries, lengths, reverse=False):
                     or delta("map_updates") != tokens - 1
                 ):
                     raise ValueError("Incomplete decode graph coverage")
+                if int8_split and key == "fused":
+                    full = delta("replay") - delta("tail_replay")
+                    if full <= 0 or delta("extra_calls") != 8 * full:
+                        raise ValueError("Missing INT8 split coverage")
+                elif delta("extra_calls"):
+                    raise ValueError("Unexpected split in control")
                 groups[key].append(row)
         rates = {k: [r["tps"] for r in rows] for k, rows in groups.items()}
         medians = {k: median(v) for k, v in rates.items()}
@@ -168,6 +176,9 @@ if __name__ == "__main__":
         "--lengths", nargs="+", type=int, choices=(96, 512, 1024), default=[96]
     )
     parser.add_argument("--reverse-order", action="store_true")
+    parser.add_argument("--int8-split", action="store_true")
     args = parser.parse_args()
-    for result in list(summarize(records(args.log), args.lengths, args.reverse_order)):
+    for result in list(
+        summarize(records(args.log), args.lengths, args.reverse_order, args.int8_split)
+    ):
         print(json.dumps(result, separators=(",", ":")))
