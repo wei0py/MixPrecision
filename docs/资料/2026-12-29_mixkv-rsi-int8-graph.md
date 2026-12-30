@@ -1,10 +1,26 @@
-# MixKV RSI 执行计划：INT8 直读、BF16 图回放与请求内异构 KV
+# MixKV RSI 执行计划｜从 BF16 图回放推进到原生 INT8 图回放
 
 更新于 2026-12-30 · [项目进度](../进度.md) · [性能对照](../性能对照.md) · [#35 的 910B 记录](2026-12-29_mixkv-rsi-pr32-910B.md)
 
-**先修 A 的混批回退。性能开发优先 P1 图回放，D1 并行消除重复驻留。** [#42](https://github.com/wei0py/MixPrecision/pull/42) 已合入 #41。保留 `062ec4a` 作为纯 INT8 参考，`native_int8_decode` 继续默认关闭。下文列出的修复、图回放和共享存储尚未实现，本轮未启动 Co-RSI。
+**先修 A1，再把原生 INT8 decode 接入 ACL Graph。** [#43](https://github.com/wei0py/MixPrecision/pull/43) 的 P1 已通过固定页纯 BF16 阶段目标，冻结为对照。下一轮优先让同一服务在 BF16 和 INT8 两种纯批间安全选图。A2 负责混批，D1 负责等显存容量。下述集成尚未实现，未启动 Co-RSI。
 
-## #42 改变了哪些判断
+## #43 确立了 BF16 图回放基线
+
+[910B4 报告](2026-12-30_mixkv-pr41-p1-bf16-graph.md) · [P1 后端 PR #6](https://github.com/wei0py/vllm-ascend/pull/6) · [A 后端 PR #5](https://github.com/wei0py/vllm-ascend/pull/5)
+
+同卡、同模型、`mixed-3way` c16，按原生→P1→P1→原生运行。每轮 63/63 请求成功，计时关闭 trace。**两端均为 BF16 图回放。**
+
+| 两轮均值 | P1 开启 MixKV | 原生 BF16 关闭 MixKV |
+| --- | ---: | ---: |
+| 输出 tok/s | 536.55 | 537.52 |
+| TPOT P95 ms | 27.90 | 27.74 |
+| TTFT P95 ms | 509 | 533 |
+
+P1 达到原生图吞吐的 99.8%，独立 profile 的 Computing 为 73.86%。报告中 0.9655 是两组成对 TPOT 比（原生/P1）的单侧 95% 下界，仅适用于该指标。独立 trace 中 138/138 条纯 BF16 c16 decode 记录命中图，混合格式回退 eager。逐 token 对照覆盖换请求和跨页。首版阶段目标已满足，多机稳定性、真实混批性能和 Agent 收益仍待验证。
+
+#42 的纯 INT8 只在 eager 下与 BF16 配对。不能把两份报告的吞吐相除来估算图加速或 INT8 损失。**下一轮以同轮 P1 为精度对照，同时保留关闭 MixKV 的原生 BF16 图作为最终服务对照。**
+
+## #42 证明了纯 INT8 eager 直读可行
 
 [实现记录](2026-12-29_mixkv-pr41-a-native-int8-nd.md) · [910B4 测试报告与命令](2026-12-30_mixkv-pr41-a-910B-test-report.md) · [后端提交](https://github.com/wei0py/vllm-ascend/commit/062ec4a09e3d6b2bbf901af335e5060da255dc97)
 
@@ -30,11 +46,11 @@
 | 共用 vLLM | `wei0py/vllm` · `mixkv/v0.35.0-int4` | [`08bdd90`](https://github.com/wei0py/vllm/commit/08bdd9040dae60bc38b6ff925f0237a8b7ba62f3) | 保持请求协议与页表接口不变 |
 | Ascend 共同祖先 | `wei0py/vllm-ascend` · `mixkv/v0.35.0rc1-probe-paged-int8-nd` | [`339544b`](https://github.com/wei0py/vllm-ascend/commit/339544b0f1641b114903d344a8d1fe8fe95c9cd5) | 用于追踪差异，默认关闭融合写入 |
 | A（P2） | vLLM-Ascend · `goal/pr41-a-int8-nd-direct` | [`062ec4a`](https://github.com/wei0py/vllm-ascend/commit/062ec4a09e3d6b2bbf901af335e5060da255dc97) | 已从 `cdeffbd` 实现单组直读。冻结此版，另建修复分支 |
-| P1 | vLLM-Ascend · `mixkv/v0.35.0rc1-int8-c16` | [`624d2b7`](https://github.com/wei0py/vllm-ascend/commit/624d2b755bcf52bc270dc440a314c7728f6081db) | 复用已有 BF16 画像的版本，接通纯 BF16 c16 图回放 |
+| P1 / 集成起点 | vLLM-Ascend · `goal/pr41-p1-bf16-graph` | [`27a50dd`](https://github.com/wei0py/vllm-ascend/commit/27a50ddb20720cb141f81aa424fd1db93e410675) | 基于 `624d2b7`。冻结 BF16 图，独立分支引入修复后的 A |
 | D 请求内异构 KV | vLLM-Ascend · 从 A 独立检出 | [`062ec4a`](https://github.com/wei0py/vllm-ascend/commit/062ec4a09e3d6b2bbf901af335e5060da255dc97) | D1 先复用直读布局，集成时引入通过回归的 A 修复 |
 | C 后备 | vLLM-Ascend · `cursor/fused-kv-write-probe-a05a` | [`6950d3c`](https://github.com/wei0py/vllm-ascend/commit/6950d3cbab552d6e42df5f93cadce4c60a710d31) | 先对齐 INT8 V 量化舍入 |
 
-建议下一轮总卡时按 **P1 40%、A 35%、D1 25%** 分配，包含复验。单卡先用 CPU 修 A，NPU 优先验证修复和纯 INT8 回归，随后推进 P1，再测 D1。多卡可并行开发，单组对照始终同卡。C 暂不分配性能卡时，修好后先做小规模正确性验证。D2–D4 等 D1 有可用的读写路径再启动。
+建议按下一轮卡时分配 **原生 INT8 图 50%、A1/A2 与校准 25%、D1 15%、Agent 对照 10%**，各自包含复验。单卡先过 A1 和校准回归，再做 INT8 图，随后看混批和容量。多卡可并行准备全 BF16 Agent 基线和 D1 页回收。P1 随集成回归，不再单独搜索纯 BF16 c16。C 暂停计时，D2–D4 等 D1。
 
 ## 下一批代码改动
 
@@ -60,14 +76,22 @@
 
 **暂缓的优化。** #42 已完成预热、索引与 launcher 缓存、纯 INT8 批内 prefill/decode 分派。停止旧 1/2/4/8 组扫描。只有新版长上下文整模画像确认 FIA 限速时，才实现两组各 8 请求切片直写，避免 `torch.cat`。[第六轮](https://github.com/wei0py/MixPrecision/pull/35#issuecomment-8182544587) 的 1654.8→1168.7 µs 仅为单层证据。
 
-### P1 先让固定页纯 BF16 decode 命中图
+### 集成 A 与 P1，优先实现原生 INT8 图回放
 
-[第三轮 BF16 画像](https://github.com/wei0py/MixPrecision/pull/35#issuecomment-8177307384) 中设备空闲约 75%，FIA 只占整步 0.54%。空闲原因需由回放与时间线确认。
+**代码边界。** #42 与 #43 合入的是 MixPrecision 记录，后端仍是两个提交。对照共同祖先 `339544b`，用 `git merge-file` 对两支共同修改的三个文件做文本预演。`ascend_config.py` 和 V2 `model_runner.py` 可自动合并，`attention/mixed_kv.py` 的 `MixedKVStep` 有一处冲突。临时保留两边的 `native_c8_*` 与 `graph_*` 字段后，三个文件可解析，runner 构造参数与字段匹配。此检查不覆盖后端运行。实际集成须复核 A1 新改动。
 
-1. 在 [`configure_mixed_kv`](https://github.com/wei0py/vllm-ascend/blob/624d2b755bcf52bc270dc440a314c7728f6081db/vllm_ascend/core/mixed_kv_scheduler.py#L140-L183) 增加默认关闭的受限选项。仅放宽受支持配置的 eager 检查，保留同步调度等约束。[V2 runner](https://github.com/wei0py/vllm-ascend/blob/624d2b755bcf52bc270dc440a314c7728f6081db/vllm_ascend/worker/v2/model_runner.py) 在选图前判定资格。首版只允许固定页、纯 BF16、c16、单 token decode。预填充、混合格式、转换、packed 及形状不符走 eager。
-2. 复用 ACL Graph 和固定地址输入，每步刷新有效行、长度、slot、页表和 GDN 索引。请求替换与跨页时验证结果和状态隔离，记录回放次数与回退原因。未命中回放先修分派。
-3. 命中后按空闲时间线分别搜索元数据批量更新、消除主机同步、合并重复小算子。**阶段目标**为同卡纯 BF16 c16 的 TPOT ≤40 ms、输出 ≥380 tok/s，独立 profile 的 Computing ≥55%。图收益单列，避免归给精度变化。
-4. P1 稳定后，优先将已通过 A1 的纯 INT8 单 token decode 接入同一回放机制。固定页地址、scale 与 workspace，每步刷新有效行、页表、长度、slot 与 GDN 索引，缺校准、动态转换或混批时回退到兼容的 eager 路径。先单独验证捕获期间无动态分配，且回放地址与当前请求一致。**用同一执行模式的 BF16 重新定基线**，若 INT8 暂不能捕获，单列 INT8 eager 对 BF16 图回放的实际差距。
+| 次序 | 可独立提交的改动 | 进入下一步的条件 |
+| --- | --- | --- |
+| 1. 共存 | 从 `27a50dd` 引入 `062ec4a` 与 A1 修复。保留 P1 的选图和 A 的预热、页与计数，显式关闭旧宽分组、融合写入和 QDQ。先保持 BF16 走图、INT8 走原生 eager | 分别回归两边单测与 A1 两类 8/8。BF16→INT8→BF16 连续换批不串页，不丢 GDN 状态 |
+| 2. 捕获和分派 | 建议新增默认关闭的 `native_int8_graph`，依赖 `graph_decode` 和 `native_int8_decode`。先只支持固定页、纯原生 INT8、c16 满批单 token decode。为相同形状的两种布局独立捕获、独立索引，禁止复用 BF16 图 | 校准版本、物理布局和页地址有效，无迁移，才允许命中。其余 INT8 形状走兼容的 A1 eager。关闭新开关仍保留 P1 |
+| 3. 动态更新 | 捕获前固定 K/V 页、逐层 scale、写槽、输出和 workspace 地址。写入与 BNSD FIA 一起捕获。逐步更新有效行、页表、slot、真实长度和 GDN 索引 | 跨 128/640 边界、页号乱序、长短请求替换和连续增长均与同 scale 的 INT8 eager 对齐。若直接写入无法捕获，先保留 eager，记录首个不支持的算子 |
+| 4. 扩展覆盖 | c16 通过后按实际未命中 token 数选择小批形状，优先覆盖 Agent 常用的低并发。再评估缓冲复用与减少主机同步，每次只动一项 | 统计有效 decode token 图命中率、端到端耗时、捕获成本和额外显存。若填充行可能覆盖真实页，禁用该形状 |
+
+**实现入口与风险**
+
+- [V2 选图](https://github.com/wei0py/vllm-ascend/blob/27a50ddb20720cb141f81aa424fd1db93e410675/vllm_ascend/worker/v2/model_runner.py#L1099-L1160)当前拒绝非 BF16。分派前须同时核对请求精度和实际驻留布局，捕获时显式构造原生 INT8 的写入与读取，不能沿用 BF16 合成预热批。复用 [ACL Graph 管理器](https://github.com/wei0py/vllm-ascend/blob/27a50ddb20720cb141f81aa424fd1db93e410675/vllm_ascend/worker/v2/aclgraph_utils.py#L127-L170)，按格式区分同形状图与资源。地址或校准版本变化则失效重捕获。
+- [A 的运行计划](https://github.com/wei0py/vllm-ascend/blob/062ec4a09e3d6b2bbf901af335e5060da255dc97/vllm_ascend/attention/mixed_kv.py#L953-L996)按当步最大长度裁剪页表，[直读算子](https://github.com/wei0py/vllm-ascend/blob/062ec4a09e3d6b2bbf901af335e5060da255dc97/vllm_ascend/attention/paged_c8.py#L116-L151)传入 Python 长度列表。改为固定容量页表缓冲，按实际长度更新有效区。参考 [FIA 任务注册](https://github.com/wei0py/vllm-ascend/blob/062ec4a09e3d6b2bbf901af335e5060da255dc97/vllm_ascend/attention/attention_v1.py#L780-L845)接入可更新参数，验证 BNSD 和反量化参数能在回放中生效，防止沿用捕获时长度或上一批的页号。
+- [量化执行校验](https://github.com/wei0py/vllm-ascend/blob/27a50ddb20720cb141f81aa424fd1db93e410675/vllm_ascend/worker/v2/model_runner.py#L919-L942)在回放统计前检查 `attention_layers`，现有回放分支会按 BF16 补记层数和 FIA 次数。仅放宽选图条件可能提前报错或误记格式。保留 eager 校验，图路径按成功回放的图标识和捕获任务清单校验格式、层和写入。区分推算计数与实际设备证据。负例强制错配格式或缺少写入任务，必须在执行前拒绝。独立 profile 加页内容抽查验证 INT8 写入、8 层 BNSD FIA 和无历史 gather。
 
 ### C 只修阻塞，B 暂停速度搜索
 
@@ -109,21 +133,31 @@ B（INT4）保留容量候选与长上下文质量复核。CPU 描述符补丁�
 
 ## 复验与停止条件
 
-1. **先复验修复版。** 固定 #42 的模型和服务配置、请求顺序、输出长度与预热量，计时关闭 trace。建议预先固定至少 6 个独立交叉块，交替采用 A→BF16→BF16→A 和反序。保存每轮原始结果，按块计算两端吞吐几何均值之比。在块级对数比上计算单侧 95% t 置信下界并取指数，63 条并发请求不作独立重复。下界 ≥0.95 判为追平，>1 才宣称稳定超越。两项 P95 按相同配对方式汇总，退化均须 ≤5%，另列最差轮。缺证或波动过大时保留候选。
-2. **补齐长上下文和真实混批。** 在等总显存下尝试 c16、实际约 16k 输入，记录真实并发、有效输入长度和抢占次数。若无法满载，报告各方案容量边界，在双方可行的相同并发比较速度。混批固定到达时间与精度轨迹，分别跑全 BF16、A1、A2，核实目标布局实际相遇。对照同轮全 BF16 报收益，相对 A1 隔离拆批收益。
-3. **再开搜索。** A1 和校准先过正确性与质量回归，P1 先命中回放，D1 先证明总显存内释放可复用页。各自过关后独立启动对应搜索。若仅 D1 有收益，限于容量受限的负载使用，低并发默认保留更快且质量达标的路径。
+**同一集成提交，同卡、等总显存、同请求轨迹。** 固定 Qwen3.5-4B、同步调度、无前缀缓存，保留 #43 的 `FULL_DECODE_ONLY`。先把四种配置跑通，正确性与计时分离。下表均为计划。
+
+| 配置 | 主要比较 | 要回答的问题 |
+| --- | --- | --- |
+| 原生全 BF16 图，关闭 MixKV | 与 P1 比 | 集成后框架还有多少额外开销 |
+| P1 纯 BF16 图 | 与原生 INT8 图比 | 同模式下改变 KV 精度是否有效 |
+| A1 纯 INT8，关闭 INT8 图，走原生 eager | 与原生 INT8 图比 | 只切换 INT8 图有多少收益 |
+| 原生 INT8 图 | 与原生全 BF16 图比 | 服务对最终基线有无优势 |
+
+1. **先确认执行路径。** 单层验证长度更新和量化写入，再上整模。冻结相同输入、scale 和采样，逐层核对写入页、当前 token、跨页边界及贪心输出。单独报告符合条件的 decode 步命中率和全部 decode token 覆盖率，包括末批回退。遇到错图、错页或只看见推算计数，停止性能搜索。
+2. **判定是否追平。** 同卡同预热，关闭 trace 和 profiler。先筛选，再对入围的 INT8 图与 P1 做至少 6 个预先约定的独立交叉块，交替 ABBA 和反序。每块按两组吞吐几何均值之比取对数，算单侧 95% t 下界再取指数。每轮 63 个请求不作独立重复。下界 ≥0.95 判为追平，>1 才宣称稳定领先该对照，TTFT/TPOT P95 配对汇总退化均须 ≤5%，另列最差轮。以 #43 均值换算，约 510 tok/s 是排查参考，验收分母必须来自同轮。若只追平，转向容量与混批。若未追平，按 profile 中的图外同步、参数刷新、写入或 FIA 耗时选最大项，每次只改一项。
+3. **混批与容量分开。** A2 先与 A1 比较同一到达序列，再与全 BF16 图比较端到端耗时。若主要损失来自整批退图，另做限制等待时间的同精度组批，保留公平性与超时回退，计入排队及 TTFT。不能只看满批吞吐。D1 以约 16k 实际输入尝试 c16，报告可驻留 token、抢占和峰值。满载失败则报告容量边界并按共同可行并发测速度。计入图工作区和捕获占用，禁止靠减少 BF16 对照预算制造收益。
+4. **先做任务基线。** 现在即可用全 BF16 图建立本栈 Agent 对照，记录每题模型、工具、重试耗时与 decode 并发分布。若任务很少达到 c16，优先实现常见的小批图。质量达标后再对照固定 INT8 和动态选档。短请求未受益时默认保留 BF16，仅在能改善任务耗时或满足容量约束的场景启用低精度。
 
 ## Co-RSI 怎么选下一版
 
-沿用[首轮工作区流程](2026-12-28_modelarts-mixkv-rsi-round1.md)和[探索指南](../rsi-exploration-guide.md)。原首轮自动化未跑通，先确认实际导入路径与候选 SHA，运行 `corsi doctor`、`corsi plan`、`corsi evaluate`。基线可复现后再用 `corsi run` 和 `corsi report`。评测脚本、门槛、采样参数、模型快照、校准集和留出集在搜索工作树外冻结。
+沿用[首轮工作区流程](2026-12-28_modelarts-mixkv-rsi-round1.md)和[探索指南](../rsi-exploration-guide.md)。首轮自动化未跑通，先确认实际导入路径与候选 SHA，运行 `corsi doctor`、`corsi plan`、`corsi evaluate`。基线可复现后再用 `corsi run` 和 `corsi report`。评测脚本、门槛、采样参数、模型快照、校准集和留出集在搜索工作树外冻结。
 
 - **评估。** 每条树每轮扩展 2–3 个可独立回退的子提交。按父版→候选→候选→父版同卡交叉计时，同轮另跑全 BF16。计时关闭 trace 和 profiler，独立取证。用 [`mixed-3way`](../../dataset/mixkv-perf/README.md) c16 固定精度对照，A 加测真实 16k 输入，c4 突发流检查短请求回归。固定各档请求数和生成长度，分开报吞吐、TTFT/TPOT P95、峰值显存、错误与回退。
 - **先验正确性。** 崩溃、OOM、错页、未命中目标路径、质量或尾延迟超限均不得晋级。设备中断、日志缺失标记为缺证。对同一父版做重复计时估计波动，候选提升超过该波动且独立复验同向才保留。连续两轮无改善或卡时用尽时停止，保留最后通过者。
-- **分树评分。** 令 p 为父版、c 为候选。A 的纯 INT8 与混批分别按整模吞吐 Q 计算 `(Qc−Qp)/(Qc+Qp)`。P1 使用 TPOT，C 使用完整 step 耗时，均按 `(Tp−Tc)/(Tp+Tc)` 计分。D1 按等显存、同延迟上限下的持续达标到达率使用吞吐公式。D2 先过数值门槛，D3 按整步耗时、D4 按质量受约束的平均任务耗时使用时间公式。仅在同负载、同阶段内排序。峰值吞吐、单层微秒和等显存容量分别报告，不跨树合分。
+- **分树评分。** 令 p 为父版、c 为候选。A 的纯 INT8 与混批分别按整模吞吐 Q 计算 `(Qc−Qp)/(Qc+Qp)`。原生 INT8 图先过上述门槛，再按 TPOT 评分。C 使用完整 step 耗时，均按 `(Tp−Tc)/(Tp+Tc)` 计分。D1 按等显存、同延迟上限下的持续达标到达率使用吞吐公式。D2 先过数值门槛，D3 按整步耗时、D4 按质量受约束的平均任务耗时使用时间公式。仅在同负载、同阶段内排序。峰值吞吐、单层微秒和等显存容量分别报告，不跨树合分。
 
 ## 组合与最终验收
 
-将胜出改动移植到同一集成提交，用独立开关重测全关、仅 A、仅 P1、A+P1。P1 初版仅服务纯 BF16 批次，A1 仅在满足条件的纯 INT8 批次直读，两项可能在不同 step 命中。A2 与 INT8 图回放分别增设独立对照。记录各自覆盖率和混批回退率，不能把单项加速相乘。D 单独对照全 BF16、A 纯 INT8、固定窗口和语义策略，分别统计容量与等并发耗时。D 首版走 eager，单独报告失去 P1 图回放的成本。D 关闭后新请求走原路径，存量请求沿用兼容读路径直至结束。C 只在兼容的固定页路径单独开关复验。若某条线未胜出，组合排除该项。原始 vLLM 仅按[性能对照](../性能对照.md)作历史参照。
+复用上面的四组对照，A2 与 D1 分别开关，核对图命中、混批回退和重算，禁止将单项加速相乘。D 单独对照全 BF16、A 纯 INT8、固定窗口和语义策略，分别统计容量与等并发耗时。D 首版走 eager，单独报告失去 P1 图回放的成本。D 关闭后新请求走原路径，存量请求沿用兼容读路径直至结束。C 只在兼容的固定页路径单独开关复验。若某条线未胜出，组合排除该项。原始 vLLM 仅按[性能对照](../性能对照.md)作历史参照。
 
 最终在同一模型、显存预算和任务流上，对照优化后的全 BF16、固定低精度和 Harness 按难度选档。通过 `kv_cache_precision` 传递精度，用 trace 核对实际执行。按任务 ID 配对统计完成数、成功数、成功转失败和平均端到端耗时，计入全部模型请求、工具、重试与失败。沿用指南，**建议将平均耗时降低至少 10%**，成功率差（候选减 BF16）的单侧 95% 置信下界不低于 −2 个百分点。现有 [28 题](../../dataset/harness/README.md) 只作回归，最终使用独立留出集。若证据不足，保持 BF16 默认值。
 
