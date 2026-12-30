@@ -9,10 +9,13 @@ from run_budget import BudgetWorker, metrics, precision, prompts_for
 
 
 class CapacityWorker(BudgetWorker):
-    def select_capacity(self, path, batch):
+    def select_capacity(self, path, batch, eager):
         from vllm_ascend.attention.mixed_kv import active_mixed_kv_step
 
         self.select_budget_path(path, batch, batch >= 24)
+        if eager:
+            self._mixed_graph.enabled = False
+            self._mixed_graph.tail_enabled = False
         model = self.get_model()
         forward = model.forward
         self._before_capacity = self._mixed_graph.stats()
@@ -47,6 +50,7 @@ def main():
     p.add_argument("--batch", type=int, choices=(8, 16, 24, 32), required=True)
     p.add_argument("--length", type=int, choices=(16384, 32768), required=True)
     p.add_argument("--mib", type=int, default=13312)
+    p.add_argument("--eager", action="store_true", help="Disable both decode graphs")
     a = p.parse_args()
     from vllm import LLM, SamplingParams
 
@@ -88,7 +92,7 @@ def main():
         if (run + a.batch // 8 + a.length // 16384) % 2:
             paths.reverse()
         for path in paths:
-            engine.collective_rpc("select_capacity", args=(path, a.batch))
+            engine.collective_rpc("select_capacity", args=(path, a.batch, a.eager))
             prompts = prompts_for(pool, a.length, a.batch)
             params = [
                 SamplingParams(
@@ -117,6 +121,7 @@ def main():
                 batch=a.batch,
                 length=a.length,
                 mib=a.mib,
+                eager_only=a.eager,
                 path=path,
                 run=run,
                 seconds=elapsed,

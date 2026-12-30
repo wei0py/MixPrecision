@@ -34,6 +34,10 @@ class MixKVPerfDatasetTest(unittest.TestCase):
         self.assertEqual(result["capacity"], 1000)
         self.assertEqual(result["exact"], [8, 8, 8])
         self.assertNotIn("ids", json.dumps(result))
+        with self.assertRaises(ValueError):
+            summarize([row | {"eager_only": True} for row in rows])
+        eager = summarize([row | {"eager_only": True, "replay": 0} for row in rows])
+        self.assertTrue(eager["eager_only"])
         for change in ({"address_rows": 800}, {"units": 1001}, {"ids": []}, {"path": "fused"}):
             with self.assertRaises(ValueError):
                 summarize(rows[:-1] + [rows[-1] | change])

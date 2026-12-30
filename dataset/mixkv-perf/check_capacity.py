@@ -16,6 +16,11 @@ def summarize(rows):
 
     length, batch, mib, addresses = config(rows[0])
     capacity = addresses - 1
+    eager = rows[0].get("eager_only", False)
+    if any(
+        r.get("eager_only", False) != eager or (eager and r["replay"]) for r in rows
+    ):
+        raise ValueError("Inconsistent graph mode")
     results = {"bf16": [], "fused": []}
     matches = []
     for run in range(-1, 4):
@@ -51,6 +56,7 @@ def summarize(rows):
         "capacity": capacity,
         "exact": matches,
     }
+    report["eager_only"] = eager
     for path, series in results.items():
         values = {
             k: [s[k] for s in series]
