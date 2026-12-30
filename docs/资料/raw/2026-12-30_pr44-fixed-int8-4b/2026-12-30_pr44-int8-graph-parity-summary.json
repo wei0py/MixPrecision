@@ -1,0 +1,87 @@
+{
+  "reference": "I1 eager A1 fixed-page INT8",
+  "candidate": "I2 native_int8_graph",
+  "negative": "I2 with VLLM_ASCEND_TEST_NATIVE_C8_GRAPH_MISMATCH=1",
+  "cases": {
+    "b127": {
+      "requests": 1,
+      "graph_token_mismatches": [],
+      "fallback_token_mismatches": [],
+      "prompt_tokens": 127,
+      "output_tokens": 20
+    },
+    "b128": {
+      "requests": 1,
+      "graph_token_mismatches": [],
+      "fallback_token_mismatches": [],
+      "prompt_tokens": 128,
+      "output_tokens": 20
+    },
+    "b129": {
+      "requests": 1,
+      "graph_token_mismatches": [],
+      "fallback_token_mismatches": [],
+      "prompt_tokens": 129,
+      "output_tokens": 20
+    },
+    "b639": {
+      "requests": 1,
+      "graph_token_mismatches": [],
+      "fallback_token_mismatches": [],
+      "prompt_tokens": 639,
+      "output_tokens": 20
+    },
+    "b640": {
+      "requests": 1,
+      "graph_token_mismatches": [],
+      "fallback_token_mismatches": [],
+      "prompt_tokens": 640,
+      "output_tokens": 20
+    },
+    "b641": {
+      "requests": 1,
+      "graph_token_mismatches": [],
+      "fallback_token_mismatches": [],
+      "prompt_tokens": 641,
+      "output_tokens": 20
+    },
+    "long4096": {
+      "requests": 1,
+      "graph_token_mismatches": [],
+      "fallback_token_mismatches": [],
+      "prompt_tokens": 4096,
+      "output_tokens": 24
+    },
+    "same2": {
+      "requests": 2,
+      "graph_token_mismatches": [],
+      "fallback_token_mismatches": [],
+      "prompt_tokens": 700,
+      "output_tokens": 16
+    },
+    "same4": {
+      "requests": 4,
+      "graph_token_mismatches": [],
+      "fallback_token_mismatches": [],
+      "prompt_tokens": 700,
+      "output_tokens": 16
+    },
+    "same8": {
+      "requests": 8,
+      "graph_token_mismatches": [],
+      "fallback_token_mismatches": [
+        "same8-0",
+        "same8-1"
+      ],
+      "prompt_tokens": 700,
+      "output_tokens": 16
+    },
+    "same16": {
+      "requests": 16,
+      "graph_token_mismatches": [],
+      "fallback_token_mismatches": [],
+      "prompt_tokens": 700,
+      "output_tokens": 16
+    }
+  }
+}
