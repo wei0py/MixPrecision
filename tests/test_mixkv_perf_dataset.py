@@ -6,6 +6,8 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from types import SimpleNamespace
+from unittest.mock import patch
 from pathlib import Path
 
 
@@ -14,6 +16,31 @@ PERF = ROOT / "dataset" / "mixkv-perf"
 
 
 class MixKVPerfDatasetTest(unittest.TestCase):
+    def test_ray_budget_uses_matching_length_baseline(self):
+        driver = runpy.run_path(str(PERF / "ray_budget.py"))
+        self.assertEqual(len(set(driver["cases"]())), 8)
+        runs = {(n, m): {"tps": n if m == "bf16" else n / 2, "ids": [[1], [m]]}
+                for n, m in driver["cases"]()}
+        rows = list(driver["summarize"](runs))
+        self.assertEqual([r["relative_tps"] for r in rows], [1, .5, .5, .5] * 2)
+        self.assertEqual([r["exact_vs_bf16"] for r in rows], [2, 1, 1, 1] * 2)
+        self.assertTrue(all("ids" not in r for r in rows))
+
+    def test_budget_mix_and_timing(self):
+        with patch.object(sys, "path", [str(PERF), *sys.path]):
+            probe = runpy.run_path(str(PERF / "run_budget.py"))
+        for interleave, expected in [(False, [0, 1, 2, 3]), (True, [0, 4, 8, 12])]:
+            formats = [probe["precision"](i, 16, interleave) for i in range(16)]
+            self.assertEqual([i for i, f in enumerate(formats) if f == "bf16"], expected)
+            self.assertEqual(formats.count("int8"), 12)
+        records = [SimpleNamespace(metrics=SimpleNamespace(
+            queued_ts=0, scheduled_ts=1, first_token_ts=2, last_token_ts=end,
+            num_preemptions=1)) for end in (3, 5)]
+        self.assertEqual(probe["metrics"](records), dict(
+            queue_ms=1000, prefill_ms=1000, decode_ms=2000, preemptions=2))
+        with self.assertRaises(RuntimeError):
+            probe["metrics"]([SimpleNamespace(metrics=None)])
+
     def test_short_sweep_and_original_schedule(self):
         workloads = runpy.run_path(str(PERF / "run_context_bench.py"))["workloads"]
         self.assertEqual(workloads(None), [(320, n, n, 3) for n in (4, 16, 32, 64)])
