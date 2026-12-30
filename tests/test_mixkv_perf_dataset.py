@@ -40,6 +40,18 @@ class MixKVPerfDatasetTest(unittest.TestCase):
                     self.assertEqual(row["relative_to_previous"], .5 if row["variant"] == "nd" else 1)
                     self.assertEqual(row["exact_vs_previous"], 1)
 
+    def test_ray_load_and_fuse_plans(self):
+        driver = runpy.run_path(str(PERF / "ray_budget.py"))
+        settings = driver["workload"]
+        self.assertEqual(settings("load", 64, 24576), (64, 24576, 32, 2))
+        self.assertEqual(settings("fuse"), (16, 8192, 64, 3))
+        self.assertEqual(settings("repeat", repeats=1), (16, 36864, 64, 1))
+        self.assertEqual(driver["cases"]("load"), [(4096, m) for m in ("bf16", "nd", "packed")])
+        self.assertEqual(driver["cases"]("fuse"), [(320, m) for m in ("bf16", "old_packed", "packed")])
+        for args in [(3,), (0,), (16, -1), (16, 8192, 0)]:
+            with self.assertRaises(ValueError):
+                settings("load", *args)
+
     def test_budget_worker_removes_hooks(self):
         with patch.object(sys, "path", [str(PERF), *sys.path]):
             worker = runpy.run_path(str(PERF / "run_budget.py"))["BudgetWorker"]()

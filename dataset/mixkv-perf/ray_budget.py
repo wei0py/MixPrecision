@@ -8,6 +8,10 @@ from pathlib import Path
 
 
 def cases(plan="budget"):
+    if plan == "load":
+        return [(4096, mode) for mode in ("bf16", "nd", "packed")]
+    if plan == "fuse":
+        return [(320, mode) for mode in ("bf16", "old_packed", "packed")]
     if plan == "short":
         return [
             (320, mode) for mode in ("bf16", "old_fixed", "old_packed", "nd", "packed")
@@ -28,7 +32,32 @@ def setup(mode, native_root, previous_root):
     return mode, ""
 
 
-def run_case(length, mode, model, env_file, native_root, bench, previous_root, repeats):
+def workload(plan, batch=16, mib=None, repeats=None):
+    """Apply a single budget to every control and candidate in the same plan."""
+    if batch <= 0 or batch % 4:
+        raise ValueError("Batch size must be a positive multiple of four")
+    if mib is None:
+        mib = 8192 if plan in ("short", "load", "fuse") else 36864
+    if repeats is None:
+        repeats = {"repeat": 2, "short": 3, "load": 2, "fuse": 3}.get(plan, 1)
+    if min(mib, repeats) <= 0:
+        raise ValueError("Budget and repetitions must be positive")
+    return batch, mib, 32 if plan == "load" else 64, repeats
+
+
+def run_case(
+    length,
+    mode,
+    model,
+    env_file,
+    native_root,
+    bench,
+    previous_root,
+    batch,
+    mib,
+    tokens,
+    repeats,
+):
     import ray
 
     (device,) = ray.get_runtime_context().get_accelerator_ids()["NPU"]
@@ -43,9 +72,11 @@ def run_case(length, mode, model, env_file, native_root, bench, previous_root, r
         "--length",
         str(length),
         "--mib",
-        "8192" if length == 320 else "36864",
+        str(mib),
+        "--batch",
+        str(batch),
         "--tokens",
-        "64",
+        str(tokens),
         "--repeats",
         str(repeats),
     ]
@@ -69,7 +100,13 @@ def run_case(length, mode, model, env_file, native_root, bench, previous_root, r
         json.loads(s[7:]) for s in result.stdout.splitlines() if s.startswith("RESULT ")
     ]
     if [r["run"] for r in rows] != list(range(-1, repeats)) or any(
-        r["nd"] != bool(root) or r["mode"] != engine_mode for r in rows
+        r["nd"] != bool(root)
+        or r["mode"] != engine_mode
+        or r["batch"] != batch
+        or r["mib"] != mib
+        or r["length"] != length
+        or r["tokens"] != (4 if r["run"] == -1 else tokens)
+        for r in rows
     ):
         raise RuntimeError(f"Incomplete {length} {mode} comparison")
     return rows[1:]
@@ -112,15 +149,28 @@ def main():
         help="Ascend checkout with native ND patch",
     )
     p.add_argument(
-        "--plan", choices=("budget", "split", "repeat", "short"), default="budget"
+        "--plan",
+        choices=("budget", "split", "repeat", "short", "load", "fuse"),
+        default="budget",
     )
     p.add_argument(
-        "--previous-root", type=Path, help="Native control checkout for split or short"
+        "--previous-root",
+        type=Path,
+        help="Native control checkout for split, short or fuse",
+    )
+    p.add_argument("--batch", type=int, default=16)
+    p.add_argument("--mib", type=int, help="KV budget per engine in MiB")
+    p.add_argument(
+        "--repeats", type=int, help="Timed batches per case, excluding warmup"
     )
     a = p.parse_args()
-    if a.plan in ("split", "short") and not a.previous_root:
+    if a.plan in ("split", "short", "fuse") and not a.previous_root:
         p.error("--previous-root is required for split and short")
-    repeats = {"repeat": 2, "short": 3}.get(a.plan, 1)
+    try:
+        settings = workload(a.plan, a.batch, a.mib, a.repeats)
+    except ValueError as error:
+        p.error(str(error))
+    repeats = settings[-1]
     previous = (
         os.fspath(a.previous_root.resolve(strict=True)) if a.previous_root else ""
     )
@@ -139,7 +189,7 @@ def main():
             Path(__file__).with_name("run_budget.py"),
         )
     ]
-    runs = {key: job.remote(*key, *paths, previous, repeats) for key in cases(a.plan)}
+    runs = {key: job.remote(*key, *paths, previous, *settings) for key in cases(a.plan)}
     batches = ray.get(list(runs.values()))
     for iteration in range(repeats):
         results = {k: batch[iteration] for k, batch in zip(runs, batches, strict=True)}
