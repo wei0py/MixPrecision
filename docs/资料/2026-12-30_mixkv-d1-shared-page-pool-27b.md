@@ -95,6 +95,6 @@ CAND_ASCEND_ROOT=<vllm-ascend> python3 run_candidate.py \
 
 ## 未做与下一步
 
-- D1 页池**尚未接入**现有 `_native_c8_pages` / A1 生命周期和调度器下发的地址表；需要等 A1 故障恢复验证通过后，再把页池映射接入实际 BF16/INT8 缓存分配和 FIA 页表，并避免继续按全部页预分配 sidecar。
+- D1 页池**尚未接入**现有 `_native_c8_pages` / A1 生命周期和调度器下发的地址表。[#47](2026-12-30_mixkv-pr44-a1-recovery-a2-screen.md) 已验证单卡 A1 故障恢复，可先接入单卡 BF16/INT8 分配和 FIA 页表，取消全量 sidecar 预分配。扩展至 TP2 前还需验证全组恢复。
 - 尚未在 910B 上验证释放的 BF16 物理页被新请求复用，也未做长短交错/突发流的真实容量与延迟验收。
 - 尚未下载或加载 Qwen3.5-27B，也未测 TP4 原生 BF16 图、27B KV 分片和每卡峰值；当前只有官方配置上的预算推算与 CPU 页池单测。

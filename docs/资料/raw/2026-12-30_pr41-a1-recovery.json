@@ -1,0 +1,273 @@
+{
+  "control": {
+    "ctrl-bf16": [
+      4310,
+      279,
+      7189,
+      321,
+      460,
+      279,
+      1534,
+      2552
+    ],
+    "ctrl-int8": [
+      4310,
+      279,
+      7189,
+      321,
+      460,
+      279,
+      1534,
+      2552,
+      13,
+      220,
+      4310,
+      279,
+      7189,
+      321,
+      460,
+      279,
+      1534,
+      2552,
+      13,
+      220,
+      4310,
+      279,
+      7189,
+      321,
+      460,
+      279,
+      1534,
+      2552,
+      13,
+      220,
+      4310,
+      279
+    ]
+  },
+  "control_steps": 32,
+  "injection": {
+    "pre_fail_tokens": 4,
+    "failed_recving": [
+      [
+        "inj-bf16-b9073720",
+        "inj-int8-ac15d3d1"
+      ]
+    ],
+    "affected": [
+      [
+        "inj-bf16-b9073720",
+        "inj-int8-ac15d3d1"
+      ]
+    ],
+    "preempted": [
+      {
+        "request_id": "inj-bf16-b9073720",
+        "num_preemptions_before": 0,
+        "num_preemptions_after": 1,
+        "status_after": "PREEMPTED",
+        "num_computed_tokens_after": 0
+      },
+      {
+        "request_id": "inj-int8-ac15d3d1",
+        "num_preemptions_before": 0,
+        "num_preemptions_after": 1,
+        "status_after": "PREEMPTED",
+        "num_computed_tokens_after": 0
+      }
+    ],
+    "calls_before_failure": [
+      {
+        "layer": "language_model.model.layers.3.self_attn.attn",
+        "migrating": [
+          "inj-int8-ac15d3d1"
+        ]
+      },
+      {
+        "layer": "language_model.model.layers.7.self_attn.attn",
+        "migrating": [
+          "inj-int8-ac15d3d1"
+        ]
+      },
+      {
+        "layer": "language_model.model.layers.11.self_attn.attn",
+        "migrating": [
+          "inj-int8-ac15d3d1"
+        ]
+      },
+      {
+        "layer": "language_model.model.layers.15.self_attn.attn",
+        "migrating": [
+          "inj-int8-ac15d3d1"
+        ]
+      },
+      {
+        "layer": "language_model.model.layers.19.self_attn.attn",
+        "migrating": [
+          "inj-int8-ac15d3d1"
+        ]
+      }
+    ],
+    "failure_layer": "language_model.model.layers.19.self_attn.attn",
+    "tokens_int8": [
+      4310,
+      279,
+      7189,
+      321,
+      460,
+      279,
+      1534,
+      2552,
+      13,
+      220,
+      4310,
+      279,
+      7189,
+      321,
+      460,
+      279,
+      1534,
+      2552,
+      13,
+      220,
+      4310,
+      279,
+      7189,
+      321,
+      460,
+      279,
+      1534,
+      2552,
+      13,
+      220,
+      4310,
+      279
+    ],
+    "tokens_bf16": [
+      4310,
+      279,
+      7189,
+      321,
+      460,
+      279,
+      1534,
+      2552
+    ],
+    "steps": 29
+  },
+  "same_precision": {
+    "tokens_native": [
+      4310,
+      279,
+      7189,
+      321,
+      460,
+      279,
+      1534,
+      2552,
+      13,
+      220,
+      4310,
+      279,
+      7189,
+      321,
+      460,
+      279,
+      1534,
+      2552,
+      13,
+      220,
+      4310,
+      279,
+      7189,
+      321
+    ],
+    "tokens_legacy": [
+      4310,
+      279,
+      7189,
+      321,
+      460,
+      279,
+      1534,
+      2552,
+      13,
+      220,
+      4310,
+      279,
+      7189,
+      321,
+      460,
+      279
+    ],
+    "legacy_baseline": [
+      4310,
+      279,
+      7189,
+      321,
+      460,
+      279,
+      1534,
+      2552,
+      13,
+      220,
+      4310,
+      279,
+      7189,
+      321,
+      460,
+      279
+    ],
+    "convert_calls": [
+      {
+        "layer": "language_model.model.layers.3.self_attn.attn",
+        "migrating": [
+          "sp-native-b74ae0fb"
+        ]
+      },
+      {
+        "layer": "language_model.model.layers.7.self_attn.attn",
+        "migrating": [
+          "sp-native-b74ae0fb"
+        ]
+      },
+      {
+        "layer": "language_model.model.layers.11.self_attn.attn",
+        "migrating": [
+          "sp-native-b74ae0fb"
+        ]
+      },
+      {
+        "layer": "language_model.model.layers.15.self_attn.attn",
+        "migrating": [
+          "sp-native-b74ae0fb"
+        ]
+      },
+      {
+        "layer": "language_model.model.layers.19.self_attn.attn",
+        "migrating": [
+          "sp-native-b74ae0fb"
+        ]
+      },
+      {
+        "layer": "language_model.model.layers.23.self_attn.attn",
+        "migrating": [
+          "sp-native-b74ae0fb"
+        ]
+      },
+      {
+        "layer": "language_model.model.layers.27.self_attn.attn",
+        "migrating": [
+          "sp-native-b74ae0fb"
+        ]
+      },
+      {
+        "layer": "language_model.model.layers.31.self_attn.attn",
+        "migrating": [
+          "sp-native-b74ae0fb"
+        ]
+      }
+    ],
+    "steps": 22
+  }
+}
