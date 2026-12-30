@@ -2,7 +2,7 @@
 
 更新于 2026-12-30 · [项目进度](../进度.md) · [性能对照](../性能对照.md) · [#35 的 910B 记录](2026-12-29_mixkv-rsi-pr32-910B.md)
 
-**主线调整为单机 TP2/TP4。** [#43](https://github.com/wei0py/MixPrecision/pull/43) 的 P1 固定为单卡回归参考。先跑原生多卡 BF16 图，再开放受限的多卡 P1。A1 跨层回退与 D1 显存回收并行，之后接入各卡本地 INT8 图。见[多卡部署计划](2026-12-30_mixkv-tp-graph.md)中的 27B 容量估算、跨卡一致性与验收。多卡 MixKV 尚未实现，未启动 Co-RSI。
+**主线调整为单机 TP2/TP4。** [#43](https://github.com/wei0py/MixPrecision/pull/43) 的 P1 固定为单卡回归参考。先跑原生多卡 BF16 图，再开放受限的多卡 P1。A1 收尾和 D1 显存回收并行。按 [#46 的回传](https://github.com/wei0py/MixPrecision/pull/46)，A2 仅对新版做限量筛选（见文末），之后接入各卡本地 INT8 图。见[多卡部署计划](2026-12-30_mixkv-tp-graph.md)中的 27B 容量估算、跨卡一致性与验收。多卡 MixKV 尚未实现，未启动 Co-RSI。
 
 ## #43 确立了 BF16 图回放基线
 
@@ -45,16 +45,16 @@ P1 达到原生图吞吐的 99.8%，独立 profile 的 Computing 为 73.86%。�
 | --- | --- | --- | --- |
 | 共用 vLLM | `wei0py/vllm` · `mixkv/v0.35.0-int4` | [`08bdd90`](https://github.com/wei0py/vllm/commit/08bdd9040dae60bc38b6ff925f0237a8b7ba62f3) | 保持请求协议与页表接口不变 |
 | Ascend 共同祖先 | `wei0py/vllm-ascend` · `mixkv/v0.35.0rc1-probe-paged-int8-nd` | [`339544b`](https://github.com/wei0py/vllm-ascend/commit/339544b0f1641b114903d344a8d1fe8fe95c9cd5) | 用于追踪差异，默认关闭融合写入 |
-| A（P2） | vLLM-Ascend · `goal/pr41-a-int8-nd-direct` | [`062ec4a`](https://github.com/wei0py/vllm-ascend/commit/062ec4a09e3d6b2bbf901af335e5060da255dc97) | 已从 `cdeffbd` 实现单组直读。冻结此版，另建修复分支 |
+| A1/A2 | vLLM-Ascend · `goal/pr41-a1-a2-mixed-layout` | [`5af3d99`](https://github.com/wei0py/vllm-ascend/commit/5af3d997ec85a2a0ca6f8a73adb1480e3c5fa328) / [`5e5545e`](https://github.com/wei0py/vllm-ascend/commit/5e5545e09ae151077c2bc8bfaf4e54747304368a) | 前者为 910B 参考，后者为待筛选的融合候选。两者均基于 #42 的 `062ec4a` |
 | P1 / 集成起点 | vLLM-Ascend · `goal/pr41-p1-bf16-graph` | [`27a50dd`](https://github.com/wei0py/vllm-ascend/commit/27a50ddb20720cb141f81aa424fd1db93e410675) | 基于 `624d2b7`。冻结 BF16 图，独立分支引入修复后的 A |
-| D 请求内异构 KV | vLLM-Ascend · 从 A 独立检出 | [`062ec4a`](https://github.com/wei0py/vllm-ascend/commit/062ec4a09e3d6b2bbf901af335e5060da255dc97) | D1 先复用直读布局，集成时引入通过回归的 A 修复 |
+| D 请求内异构 KV | vLLM-Ascend · 从 A1 独立检出 | [`5af3d99`](https://github.com/wei0py/vllm-ascend/commit/5af3d997ec85a2a0ca6f8a73adb1480e3c5fa328) | 复用 A1 生命周期与固定校准，先关 A2。接入 D1 前先过失败重算 |
 | C 后备 | vLLM-Ascend · `cursor/fused-kv-write-probe-a05a` | [`6950d3c`](https://github.com/wei0py/vllm-ascend/commit/6950d3cbab552d6e42df5f93cadce4c60a710d31) | 先对齐 INT8 V 量化舍入 |
 
-建议按下一轮卡时分配 **原生 INT8 图 50%、A1/A2 与校准 25%、D1 15%、Agent 对照 10%**，各自包含复验。单卡先过 A1 和校准回归，再做 INT8 图，随后看混批和容量。多卡可并行准备全 BF16 Agent 基线和 D1 页回收。P1 随集成回归，不再单独搜索纯 BF16 c16。C 暂停计时，D2–D4 等 D1。
+建议按总卡时分配 **多卡基线与 P1 30%、A1/A2 收尾 10%、D1 20%、多卡 INT8 图 30%、Agent 10%**。#46 仅保留新增代码验证和必要的质量回归。节省的卡时转给 D1 和 TP。多卡 BF16 图可独立推进。C 暂停计时。
 
 ## 下一批代码改动
 
-### A 先保证同一请求在各层读到正确的历史
+### A 的历史故障与 #46 修复状态
 
 **CPU 复现（2026-12-30）。** #42 报告记录了 20 项单测和混批 smoke。[新增单测](https://github.com/wei0py/vllm-ascend/blob/062ec4a09e3d6b2bbf901af335e5060da255dc97/tests/ut/attention/test_mixed_kv_native_c8.py)覆盖纯 INT8 的单层 prefill/decode。这里检查另一个场景，即已有原生历史的请求在下一步遇到其他布局。
 
@@ -68,21 +68,21 @@ P1 达到原生图吞吐的 99.8%，独立 profile 的 Computing 为 73.86%。�
 
 这是分派函数的 CPU 复现，未运行 NPU attention，尚未确认线上输出影响。[请求级布局表](https://github.com/wei0py/vllm-ascend/blob/062ec4a09e3d6b2bbf901af335e5060da255dc97/vllm_ascend/attention/mixed_kv.py#L685)与逐层执行的转换粒度不一致。现有 `native_c8_history_gathers` 不统计这项转换，不能用于判定混批安全。
 
-1. **A1 修复回退，先合入正确性改动。** 按 worker 和请求生命周期管理布局，每步在首层前冻结实际布局与待迁移集合。包括同为 INT8 但存储布局不同的请求。每层先转换再读，所有相关层完成才提交新标记。新请求首写前登记，取消、完成、抢占重算和页复用时清理。若途中失败，禁止继续读部分迁移的历史，作废并重算。保留总开关，关闭时先排空存量请求。
-2. **A2 减少混批迁移。** 在 A1 上增加独立开关。按驻留布局拆请求，原生 INT8 子批继续直读，旧布局子批维持旧算子，复用每步行索引并按原行写回。避免 BF16 请求加入就重编码整段历史。不同请求无需 LSE。相对修好后的 A1 比较同一到达序列下的完整 step、每步迁移字节、直读覆盖率、额外 FIA 次数和尾延迟。若分派成本盖过收益则关闭。
-3. **独立固定校准参数。** [当前实现](https://github.com/wei0py/vllm-ascend/blob/062ec4a09e3d6b2bbf901af335e5060da255dc97/vllm_ascend/attention/mixed_kv.py#L926-L950)用首次输入逐层逐通道计算并缓存 K/V scale（amax × 1.25 / 127）。另做与模型快照绑定的离线校准，冻结后再测留出集。缺参数首写前回退，存量页不换 scale。交换首批顺序，核对分层饱和率、长工具输出与任务成功数，分开归因布局错误和量化误差。
+1. **A1 已实现，待补异常恢复。** [#46](https://github.com/wei0py/MixPrecision/blob/4f38153e2e3cb7ee0e066344ed4b453d18a51177/docs/资料/2026-12-30_mixkv-pr41-a1-a2-910B.md) 在 `5af3d99` 上观察到原生 INT8 遇 BF16 时 8 层均迁移，取消复用、长历史及一次正常抢占已回归。强制迁移失败后的整机重算尚未验证。报告 §3.3 和 §5 比 §6 的概括更具体，按未验证处理。
+2. **A2 拆批可用，性能未过。** 在所测混批 trace 中原生直读覆盖 50%、迁移 0 字节、每步 16 次 FIA。按请求拆批无需 LSE。同精度异布局的 A2 验证保留了原生历史，不能代替 A1 关闭拆批时的逐层迁移断言。补该用例，勿重跑全部边界矩阵。
+3. **固定校准已实现。** 冻结参数绑定模型快照，缺参数首写前回退，存量页不换 scale。留出集最大通道饱和率 3.91% 低于 5%，不能据此推断任务质量。反向首批仅补一次确定性检查，长工具任务按独立任务 ID 对照全 BF16，分开记录完成与成功。
 
-**合入条件。** 4B 的 A1 两个漏转用例均须 8/8，多卡要求每个 rank 的所有目标层通过。A2 按实际保留的布局读取并对照相同量化值的稠密参考，检查请求行、GDN 状态和最终输出。910B 强制构造纯 INT8→混入 BF16/INT4→再次纯 INT8、异布局同精度合流、取消抢占与 ID/页复用，覆盖 127/128/129、639/640/641 和长历史。逐层记录布局、转换、回退原因，另验纯 decode 每个目标层一次 FIA、无历史 gather。
+**合入条件。** 保留 4B 的两类 8/8 回归，按实际布局验证各层 KV 与输出。A1 合入取决于恢复和数值正确性。A2 默认关闭，性能筛选失败不阻塞 A1、D1 和多卡 BF16 图。
 
 **暂缓的优化。** #42 已完成预热、索引与 launcher 缓存、纯 INT8 批内 prefill/decode 分派。停止旧 1/2/4/8 组扫描。只有新版长上下文整模画像确认 FIA 限速时，才实现两组各 8 请求切片直写，避免 `torch.cat`。[第六轮](https://github.com/wei0py/MixPrecision/pull/35#issuecomment-8182544587) 的 1654.8→1168.7 µs 仅为单层证据。
 
 ### 集成 A 与 P1，优先实现原生 INT8 图回放
 
-**代码边界。** #42 与 #43 合入的是 MixPrecision 记录，后端仍是两个提交。对照共同祖先 `339544b`，用 `git merge-file` 对两支共同修改的三个文件做文本预演。`ascend_config.py` 和 V2 `model_runner.py` 可自动合并，`attention/mixed_kv.py` 的 `MixedKVStep` 有一处冲突。临时保留两边的 `native_c8_*` 与 `graph_*` 字段后，三个文件可解析，runner 构造参数与字段匹配。此检查不覆盖后端运行。实际集成须复核 A1 新改动。
+**集成风险。** 以共同祖先 `339544b` 对 `27a50dd` 与 #46 两个版本逐文件执行 `git merge-file`。4 个共同修改文件中，配置和调度文件可文本合并。与 `5af3d99` 合并时 attention、V2 runner 各有 1 处冲突，换成 `5e5545e` 则分别有 4、1 处。先引入 A1 生命周期和固定校准，保留布局登记、目标层数与选图字段。量化图必须在校验真实回放成功后才提交布局。子批融合与旧宽分组的冲突另行处理。仅做文本预演。
 
 | 次序 | 可独立提交的改动 | 进入下一步的条件 |
 | --- | --- | --- |
-| 1. 共存 | 从 `27a50dd` 引入 `062ec4a` 与 A1 修复。保留 P1 的选图和 A 的预热、页与计数，显式关闭旧宽分组、融合写入和 QDQ。先保持 BF16 走图、INT8 走原生 eager | 分别回归两边单测与 A1 两类 8/8。BF16→INT8→BF16 连续换批不串页，不丢 GDN 状态 |
+| 1. 共存 | 从 `27a50dd` 引入 `5af3d99` 中通过回归的 A1 与固定校准，先关拆批。保留 P1 的选图和 A 的预热、页与计数，显式关闭旧宽分组、融合写入和 QDQ。先保持 BF16 走图、INT8 走原生 eager | 分别回归两边单测与 A1 两类 8/8。BF16→INT8→BF16 连续换批不串页，不丢 GDN 状态 |
 | 2. 捕获和分派 | 建议新增默认关闭的 `native_int8_graph`，依赖 `graph_decode` 和 `native_int8_decode`。先支持固定页纯原生 INT8 单 token decode，从低并发和可容纳的常用满批开始。为相同形状的两种布局独立捕获、独立索引，禁止复用 BF16 图 | 校准版本、物理布局和页地址有效，无迁移，才允许命中。其余 INT8 形状走兼容的 A1 eager。关闭新开关仍保留 P1 |
 | 3. 动态更新 | 捕获前固定 K/V 页、逐层 scale、写槽、输出和 workspace 地址。写入与 BNSD FIA 一起捕获。逐步更新有效行、页表、slot、真实长度和 GDN 索引 | 跨 128/640 边界、页号乱序、长短请求替换和连续增长均与同 scale 的 INT8 eager 对齐。若直接写入无法捕获，先保留 eager，记录首个不支持的算子 |
 | 4. 扩展覆盖 | 首批形状通过后按实际未命中 token 数选择小批形状，优先覆盖 Agent 常用的低并发。再评估缓冲复用与减少主机同步，每次只动一项 | 统计有效 decode token 图命中率、端到端耗时、捕获成本和额外显存。若填充行可能覆盖真实页，禁用该形状 |
@@ -162,3 +162,16 @@ B（INT4）保留容量候选与长上下文质量复核。CPU 描述符补丁�
 最终在同一模型、显存预算和任务流上，对照优化后的全 BF16、固定低精度和 Harness 按难度选档。通过 `kv_cache_precision` 传递精度，用 trace 核对实际执行。按任务 ID 配对统计完成数、成功数、成功转失败和平均端到端耗时，计入全部模型请求、工具、重试与失败。沿用指南，**建议将平均耗时降低至少 10%**，成功率差（候选减 BF16）的单侧 95% 置信下界不低于 −2 个百分点。现有 [28 题](../../dataset/harness/README.md) 只作回归，最终使用独立留出集。若证据不足，保持 BF16 默认值。
 
 每轮回传父子 SHA、实际构建、开关、数据版本、复跑命令、逐轮数字、失败原因、卡时及回退方式。新增实测同步更新[性能对照](../性能对照.md)与[项目进度](../进度.md)。
+
+## #46 只给新版本一次限量筛选
+
+[报告](https://github.com/wei0py/MixPrecision/blob/4f38153e2e3cb7ee0e066344ed4b453d18a51177/docs/资料/2026-12-30_mixkv-pr41-a1-a2-910B.md) · [原始摘要](https://github.com/wei0py/MixPrecision/blob/4f38153e2e3cb7ee0e066344ed4b453d18a51177/docs/资料/raw/2026-12-30_pr41-a1-a2-mixed50-cross-blocks.json) · [融合子批实现](https://github.com/wei0py/vllm-ascend/blob/5e5545e09ae151077c2bc8bfaf4e54747304368a/vllm_ascend/attention/mixed_kv.py#L2091-L2165)
+
+**停止旧版计时。** `5af3d99` 的 `mixed-50` c16 共 12 次运行，6 个相邻配对组成 3 个完整交叉块。按原始吞吐复算，A2 与 BF16 的几何均值为 178.40 与 209.96 tok/s，报告 §4.2 写作 178.1 与 209.9。比值均指向 0.8497，按 6 对得下界 0.8379，按 3 个完整块得约 0.8372。六对中吞吐比最高仅 0.8601。剔除首对仅作敏感性分析，吞吐比仍为 0.8540，TTFT/TPOT P95 分别高 25.0%/18.1%。A1 只有两次约 96–97 tok/s，保留为正确性回退。纯 INT8 的 202.99 tok/s 来自另一负载，无同轮对照。
+
+**继续的顺序与停止条件**
+
+1. **先修验证脚本。** `5e5545e` 的[离线 probe](https://github.com/wei0py/vllm-ascend/blob/5e5545e09ae151077c2bc8bfaf4e54747304368a/tests/e2e/nightly/single_node/model_runner_v2/mixed_kv_smoke.py#L48-L64)开启 split 却未开 native，[配置校验](https://github.com/wei0py/vllm-ascend/blob/5e5545e09ae151077c2bc8bfaf4e54747304368a/vllm_ascend/ascend_config.py#L684-L699)会拒绝。另一个问题是[验证器](https://github.com/wei0py/vllm-ascend/blob/5e5545e09ae151077c2bc8bfaf4e54747304368a/tests/e2e/nightly/single_node/model_runner_v2/mixed_kv_smoke.py#L227-L262)在 split 时跳过融合计数，末尾又要求非空。CPU 模拟确认，即使提供 8 层融合且逐层校验的 trace 也会失败。离线透传 native 和固定校准，split 强制启用优化校验，测试一条 BF16 加一条 INT8 时要求 16 次 FIA、8 个 native decode 层、8 个已验证融合层、无原生历史展开或迁移。另用缺一层的反例证明能拦截。仅通过 split smoke 不能证明融合命中。
+2. **单卡正确性收尾。** A1 关闭拆批，向中间层迁移注入一次失败。验证受影响的整批历史作废、重排、重算后 token 对齐，无重复输出或循环抢占。另验同精度异布局的 A1 迁移。A2 新版仅回归受改动的子批，覆盖非连续行和请求重排。关闭融合写入，验证和计时分开，记录实际补丁与 SHA。
+3. **只筛新版。** 先同卡等量预热，关闭 trace、校验和 profiler，对 `5e5545e` A2 与同配置全 BF16 跑一组 ABBA 和一组 BAAB，共 8 次。固定 `mixed-50` c16、输出量和校准。每块需同时满足吞吐比 ≥0.95 和 TTFT/TPOT P95 比均 ≤1.05。若两块都未通过，停止这一版。若一好一差，先查运行漂移与路径。两块都达标才另开预先固定的独立验收，筛选样本不并入下界。按旧结果仅追平 95% 的点估计也需提速约 11.8%。
+4. **把卡时留给能改变结论的改动。** 对同一混批取一次独立设备时间线，分开量化子批索引、页表拷贝、gather、两次 FIA 和写回。优先把逐层重复构造的行索引、页表与 slot 按同一步同一元数据缓存，层间只更新 Q/K/V。若双 FIA 为主，试带等待上限的同精度组批，计入排队与 TTFT。避免用主机 `forward_seconds` 推断 NPU 占比。纯 INT8 只做快速不退化检查，正式交叉复验留给锁定的集成版本。暂缓扩大并发扫描、A1 全量计时和重复同一任务集。
