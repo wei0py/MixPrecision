@@ -1,0 +1,195 @@
+{
+  "runs": {
+    "1": {
+      "arm": "A2",
+      "requests": 64,
+      "ok": 64,
+      "failed": 0,
+      "tok_s": 182.1607,
+      "wall": 44.971279,
+      "latency_p95": 11.387753,
+      "ttft_p95": 0.519139,
+      "tpot_p95": 0.086215,
+      "ttft_p50": 0.344938,
+      "tpot_p50": 0.085604
+    },
+    "2": {
+      "arm": "BF16",
+      "requests": 64,
+      "ok": 64,
+      "failed": 0,
+      "tok_s": 212.6574,
+      "wall": 38.522053,
+      "latency_p95": 9.801479,
+      "ttft_p95": 0.414623,
+      "tpot_p95": 0.074082,
+      "ttft_p50": 0.272089,
+      "tpot_p50": 0.073459
+    },
+    "3": {
+      "arm": "BF16",
+      "requests": 64,
+      "ok": 64,
+      "failed": 0,
+      "tok_s": 211.1367,
+      "wall": 38.799509,
+      "latency_p95": 9.798847,
+      "ttft_p95": 0.415966,
+      "tpot_p95": 0.074565,
+      "ttft_p50": 0.271905,
+      "tpot_p50": 0.074062
+    },
+    "4": {
+      "arm": "A2",
+      "requests": 64,
+      "ok": 64,
+      "failed": 0,
+      "tok_s": 181.6026,
+      "wall": 45.109486,
+      "latency_p95": 11.422604,
+      "ttft_p95": 0.519565,
+      "tpot_p95": 0.086538,
+      "ttft_p50": 0.345069,
+      "tpot_p50": 0.085845
+    },
+    "5": {
+      "arm": "BF16",
+      "requests": 64,
+      "ok": 64,
+      "failed": 0,
+      "tok_s": 210.0094,
+      "wall": 39.007787,
+      "latency_p95": 9.996103,
+      "ttft_p95": 0.408545,
+      "tpot_p95": 0.07666,
+      "ttft_p50": 0.273345,
+      "tpot_p50": 0.075502
+    },
+    "6": {
+      "arm": "A2",
+      "requests": 64,
+      "ok": 64,
+      "failed": 0,
+      "tok_s": 178.9288,
+      "wall": 45.783572,
+      "latency_p95": 11.669588,
+      "ttft_p95": 0.52518,
+      "tpot_p95": 0.088231,
+      "ttft_p50": 0.352102,
+      "tpot_p50": 0.087174
+    },
+    "7": {
+      "arm": "A2",
+      "requests": 64,
+      "ok": 64,
+      "failed": 0,
+      "tok_s": 180.441,
+      "wall": 45.399893,
+      "latency_p95": 11.453548,
+      "ttft_p95": 0.519157,
+      "tpot_p95": 0.087236,
+      "ttft_p50": 0.345665,
+      "tpot_p50": 0.086427
+    },
+    "8": {
+      "arm": "BF16",
+      "requests": 64,
+      "ok": 64,
+      "failed": 0,
+      "tok_s": 211.333,
+      "wall": 38.763477,
+      "latency_p95": 9.831734,
+      "ttft_p95": 0.41624,
+      "tpot_p95": 0.074315,
+      "ttft_p50": 0.271681,
+      "tpot_p50": 0.074089
+    }
+  },
+  "groups": {
+    "ABBA": {
+      "tok_s": {
+        "a2_geomean": 181.88143593511688,
+        "bf16_geomean": 211.89568581398717,
+        "ratio": 0.8583536528194429
+      },
+      "latency_p95": {
+        "a2_geomean": 11.405165188142258,
+        "bf16_geomean": 9.800162911641472,
+        "ratio": 1.163773019996864
+      },
+      "ttft_p95": {
+        "a2_geomean": 0.5193519563215296,
+        "bf16_geomean": 0.41529395711712447,
+        "ratio": 1.250564684173957
+      },
+      "tpot_p95": {
+        "a2_geomean": 0.08637634901985614,
+        "bf16_geomean": 0.074323107644931,
+        "ratio": 1.1621735387129928
+      },
+      "checks": {
+        "throughput_ge_0_95": false,
+        "ttft_p95_le_1_05": false,
+        "tpot_p95_le_1_05": false
+      },
+      "pass": false
+    },
+    "BAAB": {
+      "tok_s": {
+        "a2_geomean": 179.68330918813805,
+        "bf16_geomean": 210.67016051211428,
+        "ratio": 0.8529129552630954
+      },
+      "latency_p95": {
+        "a2_geomean": 11.561063372295127,
+        "bf16_geomean": 9.913577847205419,
+        "ratio": 1.166184756954738
+      },
+      "ttft_p95": {
+        "a2_geomean": 0.5221598158227039,
+        "bf16_geomean": 0.4123745515911475,
+        "ratio": 1.2662270593758753
+      },
+      "tpot_p95": {
+        "a2_geomean": 0.08773208943140476,
+        "bf16_geomean": 0.07547839359710833,
+        "ratio": 1.1623470671581158
+      },
+      "checks": {
+        "throughput_ge_0_95": false,
+        "ttft_p95_le_1_05": false,
+        "tpot_p95_le_1_05": false
+      },
+      "pass": false
+    }
+  },
+  "both_pass": false,
+  "warmup_discarded": {
+    "a2": {
+      "requests": 64,
+      "ok": 64,
+      "failed": 0,
+      "output_tokens_per_s": 176.4537,
+      "wall_seconds": 46.425771,
+      "latency_p95": 12.466694,
+      "ttft_p95": 1.01375,
+      "tpot_p95": 0.090631
+    },
+    "bf16": {
+      "requests": 64,
+      "ok": 64,
+      "failed": 0,
+      "output_tokens_per_s": 214.0547,
+      "wall_seconds": 38.270587,
+      "latency_p95": 9.733155,
+      "ttft_p95": 0.418697,
+      "tpot_p95": 0.07387
+    }
+  },
+  "config": {
+    "server": "same MixKV server, trace=false, verify_fused_decode_kv=false, fuse_decode_kv_write=false",
+    "a2": "native_int8_decode=true, split_mixed_layout=true, fused legacy subset, fixed calibration",
+    "bf16": "same server config, requests forced bf16 (send-precision + precision-override bf16)"
+  },
+  "dataset": "dataset/mixkv-perf/mixed-50.jsonl, c16, 64 requests, 128 output tokens each"
+}

@@ -1,0 +1,286 @@
+{
+  "split_smoke": {
+    "records": 17,
+    "by_shape": [
+      {
+        "formats": "bf16",
+        "decisions": "none",
+        "phase": "prefill",
+        "forwards": 1,
+        "max_fia": 0,
+        "max_fused": 0,
+        "max_verified": 0,
+        "max_native_decode": 0,
+        "max_migration_bytes": 0,
+        "max_history_gathers": 0,
+        "min_cov": 0.0
+      },
+      {
+        "formats": "bf16,int8",
+        "decisions": "legacy,native",
+        "phase": "decode",
+        "forwards": 15,
+        "max_fia": 16,
+        "max_fused": 8,
+        "max_verified": 8,
+        "max_native_decode": 8,
+        "max_migration_bytes": 0,
+        "max_history_gathers": 0,
+        "min_cov": 0.5
+      },
+      {
+        "formats": "int8",
+        "decisions": "native",
+        "phase": "decode",
+        "forwards": 1,
+        "max_fia": 8,
+        "max_fused": 0,
+        "max_verified": 0,
+        "max_native_decode": 8,
+        "max_migration_bytes": 0,
+        "max_history_gathers": 0,
+        "min_cov": 1.0
+      }
+    ]
+  },
+  "a2_verify": {
+    "records": 287,
+    "by_shape": [
+      {
+        "formats": "bf16",
+        "decisions": "none",
+        "phase": "decode",
+        "forwards": 22,
+        "max_fia": 0,
+        "max_fused": 0,
+        "max_verified": 0,
+        "max_native_decode": 0,
+        "max_migration_bytes": 0,
+        "max_history_gathers": 0,
+        "min_cov": 0.0
+      },
+      {
+        "formats": "bf16",
+        "decisions": "none",
+        "phase": "prefill",
+        "forwards": 3,
+        "max_fia": 0,
+        "max_fused": 0,
+        "max_verified": 0,
+        "max_native_decode": 0,
+        "max_migration_bytes": 0,
+        "max_history_gathers": 0,
+        "min_cov": 0.0
+      },
+      {
+        "formats": "bf16,int8",
+        "decisions": "legacy,native",
+        "phase": "decode",
+        "forwards": 72,
+        "max_fia": 24,
+        "max_fused": 8,
+        "max_verified": 8,
+        "max_native_decode": 8,
+        "max_migration_bytes": 0,
+        "max_history_gathers": 0,
+        "min_cov": 0.3333333333333333
+      },
+      {
+        "formats": "int8",
+        "decisions": "legacy",
+        "phase": "decode",
+        "forwards": 23,
+        "max_fia": 8,
+        "max_fused": 8,
+        "max_verified": 8,
+        "max_native_decode": 0,
+        "max_migration_bytes": 0,
+        "max_history_gathers": 0,
+        "min_cov": 0.0
+      },
+      {
+        "formats": "int8",
+        "decisions": "legacy,native",
+        "phase": "decode",
+        "forwards": 8,
+        "max_fia": 16,
+        "max_fused": 8,
+        "max_verified": 8,
+        "max_native_decode": 8,
+        "max_migration_bytes": 0,
+        "max_history_gathers": 0,
+        "min_cov": 0.5
+      },
+      {
+        "formats": "int8",
+        "decisions": "native",
+        "phase": "decode",
+        "forwards": 136,
+        "max_fia": 8,
+        "max_fused": 0,
+        "max_verified": 0,
+        "max_native_decode": 8,
+        "max_migration_bytes": 0,
+        "max_history_gathers": 0,
+        "min_cov": 1.0
+      },
+      {
+        "formats": "int8",
+        "decisions": "native",
+        "phase": "prefill",
+        "forwards": 23,
+        "max_fia": 8,
+        "max_fused": 0,
+        "max_verified": 0,
+        "max_native_decode": 0,
+        "max_migration_bytes": 0,
+        "max_history_gathers": 0,
+        "min_cov": 1.0
+      }
+    ]
+  },
+  "a2_verify_results_file_json": {
+    "boundaries": {
+      "127": [
+        2552,
+        13,
+        220,
+        4310,
+        279,
+        7189,
+        321,
+        460
+      ],
+      "128": [
+        13,
+        220,
+        4310,
+        279,
+        7189,
+        321,
+        460,
+        279
+      ],
+      "129": [
+        220,
+        4310,
+        279,
+        7189,
+        321,
+        460,
+        279,
+        1534
+      ],
+      "639": [
+        220,
+        4310,
+        279,
+        7189,
+        321,
+        460,
+        279,
+        1534
+      ],
+      "640": [
+        4310,
+        279,
+        7189,
+        321,
+        460,
+        279,
+        1534,
+        2552
+      ],
+      "641": [
+        279,
+        7189,
+        321,
+        460,
+        279,
+        1534,
+        2552,
+        13
+      ]
+    },
+    "pure_mixed_pure": [
+      4310,
+      279,
+      7189,
+      321,
+      460,
+      279,
+      1534,
+      2552,
+      13,
+      220,
+      4310,
+      279,
+      7189,
+      321,
+      460,
+      279,
+      1534,
+      2552,
+      13,
+      220,
+      4310,
+      279,
+      7189,
+      321,
+      460,
+      279,
+      1534,
+      2552,
+      13,
+      220,
+      4310,
+      279
+    ],
+    "cancel_reuse": [
+      4310,
+      279,
+      7189,
+      321,
+      460,
+      279,
+      1534,
+      2552
+    ],
+    "same_precision_mixed_layout": [
+      4310,
+      279,
+      7189,
+      321,
+      460,
+      279,
+      1534,
+      2552
+    ],
+    "long_history": [
+      1534,
+      2552,
+      13,
+      220,
+      4310,
+      279,
+      7189,
+      321
+    ],
+    "mixed_bf16_equality": [
+      4310,
+      279,
+      7189,
+      321,
+      460,
+      279,
+      1534,
+      2552
+    ],
+    "noncontiguous_reordered": {
+      "nc-int8-a": 8,
+      "nc-bf16-a": 8,
+      "nc-int8-b": 8,
+      "nc-bf16-b": 8
+    }
+  }
+}
