@@ -105,6 +105,35 @@ class Service(BaseHTTPRequestHandler):
 
 
 class ClientTest(unittest.TestCase):
+    def preview(self, *args):
+        cmd = [sys.executable, str(PERF / "run_kv_eval.py"), "--model", "8b", "--snapshot", "mock",
+               "--hardware", "cpu", "--build", "test", "--config", "mock", "--tp", "1", "--tag", "B0",
+               "--policy", "native", "--output", "unused.json", "--dry-run", "--concurrency", "1",
+               "--max-model-len", "32768", *args]
+        return subprocess.run(cmd, capture_output=True, text=True)
+
+    def test_profile_lengths_and_default(self):
+        for name, pairs in [
+            (None, [(256, 128)]), ("sustained", [(4096, 4096)]),
+            ("history", [(4096, 1024), (8192, 1024), (16384, 1024), (24576, 1024), (31744, 1024)]),
+            ("generation", [(24576, 8192)]),
+            ("extended64", [(64512, 1024), (57344, 8192)]),
+        ]:
+            extra = ["--profile", name] if name else []
+            if name == "extended64":
+                extra += ["--max-model-len", "65536"]
+            result = self.preview(*extra)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            cases = json.loads(result.stdout)["cases"]
+            self.assertEqual([(c["input"], c["output"]) for c in cases], pairs)
+
+    def test_reject_oversize_and_ambiguous_profile(self):
+        for args in [("--profile", "extended64"), ("--profile", "history", "--max-model-len", "32767"),
+                     ("--profile", "generation", "--output-tokens", "128"),
+                     ("--profile", "history", "--contexts", "256"),
+                     ("--profile", "history", "--prefix", "4096")]:
+            self.assertEqual(self.preview(*args).returncode, 2)
+
     def test_two_arms_end_to_end(self):
         with tempfile.TemporaryDirectory() as directory, ThreadingHTTPServer(("127.0.0.1", 0), Service) as server:
             server.calls, server.offset = [], 0

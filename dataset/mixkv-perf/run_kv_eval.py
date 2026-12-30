@@ -179,13 +179,28 @@ def number_list(value, kind=int):
     return values
 
 
+# Each pair is (prompt, completion). The second number counts against the window.
+PROFILES = {
+    "sustained": [(4096, 4096)],
+    "history": [(n, 1024) for n in (4096, 8192, 16384, 24576, 31744)],
+    "generation": [(24576, 8192)],
+    "extended64": [(64512, 1024), (57344, 8192)],
+}
+
+
 def plan(args):
-    lengths = number_list(args.contexts)
+    if args.profile:
+        if args.contexts is not None or args.output_tokens is not None:
+            raise ValueError("--profile sets both --contexts and --output-tokens")
+        pairs = PROFILES[args.profile]
+    else:
+        lengths = number_list(args.contexts if args.contexts is not None else "256")
+        pairs = [(n, args.output_tokens if args.output_tokens is not None else 128) for n in lengths]
     sizes = number_list(args.concurrency)
     rates = number_list(args.rates, float) if args.rates else [None]
-    if args.prefix < 0 or min(lengths) - args.prefix < 8:
+    if args.prefix < 0 or min(n for n, _ in pairs) - args.prefix < 8:
         raise ValueError("leave at least 8 independent tokens per request")
-    if args.output_tokens < 2 or max(lengths) + args.output_tokens > args.max_model_len:
+    if any(out < 2 or n + out > args.max_model_len for n, out in pairs):
         raise ValueError("need >=2 output tokens and input + output <= max_model_len")
     if args.count < max(sizes) or args.burst < 1 or args.count % args.burst:
         raise ValueError("count must cover the concurrency and be divisible by burst")
@@ -194,9 +209,9 @@ def plan(args):
     if args.warmup < 0 or any(not math.isfinite(v) or v <= 0 for v in
                               (args.ttft, args.tpot, args.timeout, args.sample_interval, args.tp)):
         raise ValueError("invalid threshold, timeout, TP or warmup")
-    return [dict(input=n, output=args.output_tokens, prefix=args.prefix, count=args.count,
+    return [dict(input=n, output=out, prefix=args.prefix, count=args.count,
                  concurrency=c, rate=r, burst=args.burst, warmup=args.warmup)
-            for n in lengths for c in sizes for r in rates]
+            for n, out in pairs for c in sizes for r in rates]
 
 
 def main():
@@ -210,8 +225,9 @@ def main():
     p.add_argument("--tag", required=True)
     p.add_argument("--policy", required=True, choices=("native", "bf16", "int8", "int4", "auto", "mixed"))
     p.add_argument("--base-url", default="http://127.0.0.1:8000")
-    p.add_argument("--contexts", default="256", help="exact input token counts, comma separated")
-    p.add_argument("--output-tokens", type=int, default=128)
+    p.add_argument("--profile", choices=PROFILES, help="fixed synthetic input/output pairs, preview with --dry-run")
+    p.add_argument("--contexts", help="exact input counts, comma separated (default 256)")
+    p.add_argument("--output-tokens", type=int, help="fixed completion length (default 128)")
     p.add_argument("--max-model-len", type=int, required=True)
     p.add_argument("--prefix", type=int, default=0, help="tokens shared by all prompts at one point")
     p.add_argument("--concurrency", default="1,4")
