@@ -34,7 +34,7 @@ def main() -> None:
     parser.add_argument("--dataset", type=Path, required=True)
     parser.add_argument("--base-url", default="http://127.0.0.1:8000")
     parser.add_argument("--model", required=True)
-    parser.add_argument("--batch-sizes", default="1,2,4,8,16")
+    parser.add_argument("--batch-sizes", default="1,2,4,8,16,24,32")
     parser.add_argument("--modes", default="bf16,int8,int4,mixed")
     parser.add_argument("--limit", type=int)
     parser.add_argument("--timeout", type=float, default=180)

@@ -67,13 +67,13 @@ flowchart TD
 
 1. **正确性。** 用同一量化值的 BF16 分页和小样稠密 FP32 对照检查算子与页表。实际输出相对原始 BF16 的偏差用于量化质量判断。覆盖跨页、长短序列混合、生命周期、非法精度、回退及 GDN。再跑长文检索与无沙箱 Harness/Pi 的逐题质量回归，用同轮 BF16 作为质量参考，排查重复输出或工具参数退化。 [Harness 评测](../dataset/harness/README.md)
 2. **单层与完整 step。** 记录只读 attention、量化、写入、完整 step 的设备时间及 wall time。profile 同时记录 Host launch、可获得的 HBM 读写和临时缓冲大小；缺失的硬件计数标明。记录真实页字节、scale 和实际命中精度。同卡换序复跑至少三轮，独立做 trace 与数值校验；性能轮排除预热、首次编译和诊断 trace。
-3. **整模服务。** 同一模型、实际 prompt token 数、输出目标、请求序列、卡数、内存预算、上下文和缓存配置。先跑 `run_batch_sweep.py` 的 c4/c16，分别跑 `bf16,int8,int4`；再以 `run_mixed_bench.py --schedule` 和三档 burst fixture 做固定到达流。对关闭 MixKV 的原生 BF16 单独用同一 fixture 测，额外用候选构建的全 BF16 打开 MixKV 测接线开销。两档各自保存输出 tok/s、TTFT/TPOT P50/P95、完成数、错误和回退。 [引擎测试命令](../dataset/mixkv-perf/README.md)
+3. **整模服务。** 同一模型、实际 prompt token 数、输出目标、请求序列、卡数、内存预算、上下文和缓存配置。先跑 `run_batch_sweep.py` 的 c4/c16/c24/c32，分别跑 `bf16,int8,int4`；再以 `run_mixed_bench.py --schedule` 和三档 burst fixture 做固定到达流。对关闭 MixKV 的原生 BF16 单独用同一 fixture 测，额外用候选构建的全 BF16 打开 MixKV 测接线开销。两档各自保存输出 tok/s、TTFT/TPOT P50/P95、完成数、错误和回退。服务端 `--max-num-seqs` 须不低于目标并发。 [引擎测试命令](../dataset/mixkv-perf/README.md)
 
 
 现有 runner 可以用以下命令跑固定并发对照。两个服务使用同一模型别名，基线服务关闭 MixKV，候选服务启用 MixKV 并关闭 trace；两组顺序执行。
 
 ```bash
-for c in 4 16; do
+for c in 4 16 24 32; do
   python dataset/mixkv-perf/run_mixed_bench.py \
     --dataset dataset/mixkv-perf/mixed-3way.jsonl \
     --base-url "$BF16_URL" --model "$MODEL" --concurrency "$c" \
@@ -82,7 +82,7 @@ done
 
 python dataset/mixkv-perf/run_batch_sweep.py \
   --dataset dataset/mixkv-perf/mixed-3way.jsonl \
-  --base-url "$MIXKV_URL" --model "$MODEL" --batch-sizes 4,16 \
+  --base-url "$MIXKV_URL" --model "$MODEL" --batch-sizes 4,16,24,32 \
   --modes bf16,int8,int4 --send-precision \
   --output "$RESULT_DIR/mixkv-pure-precision.json"
 ```
