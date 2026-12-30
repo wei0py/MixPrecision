@@ -147,7 +147,7 @@ def main():
     p.add_argument("--batch", type=int, choices=(8, 16, 24, 32), required=True)
     p.add_argument("--length", type=int, choices=(16384, 32768), required=True)
     p.add_argument(
-        "--tokens", type=int, choices=(96, 512, 1024, 2048, 3072), default=96
+        "--tokens", type=int, choices=(96, 512, 1024, 2048, 3072, 4096), default=96
     )
     p.add_argument("--mib", type=int, default=13312)
     p.add_argument("--eager", action="store_true", help="Disable both decode graphs")

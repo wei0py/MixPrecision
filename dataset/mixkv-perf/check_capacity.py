@@ -58,7 +58,7 @@ def summarize(rows):
         raise ValueError("Invalid number of BF16 rows per group")
     if options["balance_order"] and options["interleave"]:
         raise ValueError("Changed precision assignments during queue balancing")
-    if options["tokens"] not in (96, 512, 1024, 2048, 3072):
+    if options["tokens"] not in (96, 512, 1024, 2048, 3072, 4096):
         raise ValueError("Unsupported output length")
     if options["nd_tile"] is not None and (
         options["nd_tile"] not in (128, 256, 512)
