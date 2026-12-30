@@ -47,8 +47,10 @@ vllm serve "$MODEL_DIR" \
   --dtype bfloat16 --kv-cache-dtype auto \
   --enforce-eager --no-async-scheduling --no-enable-prefix-caching \
   --tensor-parallel-size 1 --max-model-len 4096 \
-  --gpu-memory-utilization 0.5
+  --gpu-memory-utilization 0.5 --max-num-seqs 32
 ```
+
+`--max-num-seqs` 必须不低于客户端并发。跑 c24 / c32 时至少设为 32。近期候选复测常用 `--max-num-seqs 16`，该上限会把实际并发限制在 16。2026-12-26 在 `max_model_len=4096`、`gpu_memory_utilization=0.5` 下，日志给出 4096 token 请求的最大并发约 20.10x；`mixed-3way` 实际约 253 入、128 出。若启动日志的 Maximum concurrency 低于目标并发，先降低 `max_model_len` 到覆盖实际 prompt 与输出，或提高显存占用，再跑 c24 / c32。
 
 再压测：
 
@@ -68,6 +70,8 @@ vllm bench serve \
   --save-result
 ```
 
+同一条命令把 `--max-concurrency` 换成 `24` 或 `32`，即可补 c24 / c32。`custom-2048.jsonl` 只有 32 条，c32 是一整波。
+
 ShareGPT 形状：
 
 ```bash
@@ -82,6 +86,8 @@ vllm bench serve \
   --ignore-eos \
   --save-result
 ```
+
+ShareGPT 形状同样可把 `--max-concurrency` 换成 `24` 或 `32`。该文件 48 条，c32 为两波。
 
 不需要本仓库数据时，也可用内置随机负载（两端各跑一遍）：
 
@@ -146,16 +152,32 @@ python dataset/mixkv-perf/run_mixed_bench.py \
 
 INT4 必须跑在配套提交上，并打开 `mixed_kv_cache_config.enabled=true`。客户端并发扫描只改变同时发出的请求数；是否同一 decode batch 混批，以 worker trace 为准。
 
-按客户端并发对照全 BF16 / INT8 / INT4 / 混批：
+按客户端并发对照全 BF16 / INT8 / INT4 / 混批。默认扫描 `1,2,4,8,16,24,32`：
 
 ```bash
 python dataset/mixkv-perf/run_batch_sweep.py \
   --dataset dataset/mixkv-perf/mixed-3way.jsonl \
   --base-url http://127.0.0.1:8000 --model "$MODEL_DIR" \
-  --batch-sizes 1,2,4,8,16 \
+  --batch-sizes 1,2,4,8,16,24,32 \
   --modes bf16,int8,int4,mixed \
   --send-precision \
   --output /tmp/mixkv-batch-sweep.json
+```
+
+只补高并发时用 `--batch-sizes 24,32`。`mixed-3way.jsonl` 保持 63 条，c24 为三波（24+24+15），c32 为两波（32+31）。历史 c4 / c16 的 63/63 口径保持不变。P1 `graph_decode` 当前只覆盖不超过 16 条请求的纯 BF16 decode；c24 / c32 会回退 eager，图回放对照仍用 c16。
+
+单档高并发示例：
+
+```bash
+python dataset/mixkv-perf/run_mixed_bench.py \
+  --dataset dataset/mixkv-perf/mixed-3way.jsonl \
+  --base-url http://127.0.0.1:8000 --model "$MODEL_DIR" \
+  --concurrency 24 --send-precision --precision-override bf16
+
+python dataset/mixkv-perf/run_mixed_bench.py \
+  --dataset dataset/mixkv-perf/mixed-3way.jsonl \
+  --base-url http://127.0.0.1:8000 --model "$MODEL_DIR" \
+  --concurrency 32 --send-precision --precision-override int8
 ```
 
 突发到达（首轮 BF16/INT8 口径）：
@@ -175,8 +197,9 @@ python dataset/mixkv-perf/run_mixed_bench.py \
 
 1. 两端都跑 `custom-1024.jsonl` + `vllm bench serve`，concurrency 1 再 4。核对 MixKV 全 BF16 相对对照端没有明显回退。
 2. MixKV 用 `mixed-50.jsonl --send-precision`，对照端用同一文件不发精度。比 P95、吞吐、失败数。
-3. 提高 `--max-concurrency` 或 `--max-num-seqs` 直到对照端开始拒绝或超时，看 MixKV 50% INT8 能否多容纳请求（容量）。Qwen3.5-4B 是 hybrid 模型，packed 容量断言可能仍受页对齐限制，见 [实测记录](../../docs/资料/2026-12-26_mixkv-v0.35_910B实测.md)。
-4. 再扫 `mixed-25` / `mixed-75` 和 `custom-2048.jsonl`。
+3. 用 `run_batch_sweep.py` 扫 `mixed-3way.jsonl` 的 c1 到 c32，含 c24 / c32。服务端 `--max-num-seqs` 至少 32。
+4. 提高 `--max-concurrency` 或 `--max-num-seqs` 直到对照端开始拒绝或超时，看 MixKV 50% INT8 能否多容纳请求（容量）。Qwen3.5-4B 是 hybrid 模型，packed 容量断言可能仍受页对齐限制，见 [实测记录](../../docs/资料/2026-12-26_mixkv-v0.35_910B实测.md)。
+5. 再扫 `mixed-25` / `mixed-75` 和 `custom-2048.jsonl`。
 
 ## 重新生成
 

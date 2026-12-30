@@ -103,12 +103,20 @@ class MixKVPerfDatasetTest(unittest.TestCase):
         sweep = subprocess.run(
             [sys.executable, str(PERF / "run_batch_sweep.py"),
              "--dataset", str(PERF / "mixed-3way.jsonl"), "--model", "unused",
-             "--batch-sizes", "1,2,4,8,16", "--modes", "bf16,int8,int4,mixed", "--dry-run"],
+             "--modes", "bf16,int8,int4,mixed", "--dry-run"],
             check=True, capture_output=True, text=True,
         )
         report = json.loads(sweep.stdout)
-        self.assertEqual(report["batch_sizes"], [1, 2, 4, 8, 16])
+        self.assertEqual(report["batch_sizes"], [1, 2, 4, 8, 16, 24, 32])
         self.assertEqual(report["modes"], ["bf16", "int8", "int4", "mixed"])
+
+        high = subprocess.run(
+            [sys.executable, str(PERF / "run_batch_sweep.py"),
+             "--dataset", str(PERF / "mixed-3way.jsonl"), "--model", "unused",
+             "--batch-sizes", "24,32", "--modes", "bf16,int8", "--dry-run"],
+            check=True, capture_output=True, text=True,
+        )
+        self.assertEqual(json.loads(high.stdout)["batch_sizes"], [24, 32])
 
 
 if __name__ == "__main__":
