@@ -169,6 +169,20 @@ class MixKVPerfDatasetTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 check(graph, eager)
 
+    def test_steady_tail_requires_warm_graphs_and_both_replay_types(self):
+        tail = runpy.run_path(str(PERF / "check_decode_graph.py"))["steady_tail"]
+        stats = [dict(tail_capture=int(i > 0), tail_replay=i, replay=3 * i) for i in range(5)]
+        self.assertEqual(tail(stats), [1, 1, 1])
+        stats[-1]["tail_capture"] = 2
+        with self.assertRaisesRegex(ValueError, "Tail capture"):
+            tail(stats)
+        stats[-1].update(tail_capture=1, tail_replay=3)
+        with self.assertRaisesRegex(ValueError, "both full and tail"):
+            tail(stats)
+        stats[-1]["tail_replay"] = 6
+        with self.assertRaisesRegex(ValueError, "both full and tail"):
+            tail(stats)
+
     def test_budget_mix_and_timing(self):
         with patch.object(sys, "path", [str(PERF), *sys.path]):
             probe = runpy.run_path(str(PERF / "run_budget.py"))

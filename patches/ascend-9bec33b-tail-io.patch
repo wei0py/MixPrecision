@@ -1,0 +1,171 @@
+diff --git a/tests/ut/attention/test_experimental_nd.py b/tests/ut/attention/test_experimental_nd.py
+index a31a0a8..8bc3033 100644
+--- a/tests/ut/attention/test_experimental_nd.py
++++ b/tests/ut/attention/test_experimental_nd.py
+@@ -35,3 +35,4 @@ def test_scattered_units():
+
+-def test_virtual_table():
++def test_virtual_table(monkeypatch):
++    monkeypatch.setenv("MIXKV_FAST_IO", "1")
+     addresses = torch.tensor([[-1, -1], [6, 4], [2, -1], [1, -1], [5, 3]])
+diff --git a/tests/ut/attention/test_mixed_decode_graph.py b/tests/ut/attention/test_mixed_decode_graph.py
+index 7206453..cd0c3cf 100644
+--- a/tests/ut/attention/test_mixed_decode_graph.py
++++ b/tests/ut/attention/test_mixed_decode_graph.py
+@@ -137 +137,36 @@ def test_interleaved_page_change(batch):
+         assert (loc != old_loc).all()
++
++
++@pytest.mark.parametrize("width", [1, 7, 23, 31])
++def test_tail_requires_paged_pure_decode(batch, width):
++    step, meta = batch
++    step.request_ids = step.decode_request_ids = tuple(range(width))
++    step.formats = dict.fromkeys(step.request_ids, ("int8", False))
++    attn = meta["attn"]
++    attn.seq_lens_list = [1281] * width
++    attn.actual_seq_lengths_q = list(range(1, width + 1))
++    attn.num_actual_tokens = width
++    for i in range(3):
++        meta[i].num_decodes = meta[i].num_decode_tokens = meta[i].num_actual_tokens = width
++    args = dict(batch=width, tail=True, paged=True)
++    assert eligible(step, meta, **args)
++    assert not eligible(step, meta, all_bf16=True, **args)
++    assert not eligible(step, meta, batch=width, paged=True)
++    step.formats[0] = ("int8", True)
++    assert not eligible(step, meta, **args)
++    step.formats[0] = ("bf16", False)
++    assert eligible(step, meta, **args)
++    attn.num_prefills = 1
++    assert not eligible(step, meta, **args)
++
++
++@pytest.mark.parametrize("width", [8, 16, 24, 32])
++def test_tail_opt_in(width, monkeypatch):
++    from vllm_ascend.attention.mixed_decode_graph import MixedDecodeGraph
++
++    model = NS(language_model=NS(model=NS(layers=[])), forward=lambda: None)
++    monkeypatch.delenv("MIXKV_TAIL_GRAPH", raising=False)
++    assert not MixedDecodeGraph(model, True, False, paged=True, batch=width).tail_enabled
++    monkeypatch.setenv("MIXKV_TAIL_GRAPH", "1")
++    assert MixedDecodeGraph(model, True, False, paged=True, batch=width).tail_enabled
++    assert not MixedDecodeGraph(model, True, False, paged=False, batch=width).tail_enabled
+diff --git a/vllm_ascend/attention/experimental_nd.py b/vllm_ascend/attention/experimental_nd.py
+index 8fb6872..3f7d346 100644
+--- a/vllm_ascend/attention/experimental_nd.py
++++ b/vllm_ascend/attention/experimental_nd.py
+@@ -73,2 +73,3 @@ def groups(step, metadata, block, pitch, singles=None):
+     sub = torch.arange(block // 128, device=table.device, dtype=torch.int32)
++    fast = step.packed is not None and os.getenv("MIXKV_FAST_IO") == "1"
+     for fmt in ("bf16", "int8"):
+@@ -85,3 +86,4 @@ def groups(step, metadata, block, pitch, singles=None):
+         pos = slots[idx].long()
+-        loc = pos // block * stride + pos % block
++        if step.packed is None:
++            loc = pos // block * stride + pos % block
+         pages = table[request_idx].to(torch.int32)
+@@ -99,3 +101,5 @@ def groups(step, metadata, block, pitch, singles=None):
+             mask = torch.arange(logical.shape[1], device=table.device)[None, :] * block
+-            sizes = torch.tensor([metadata.seq_lens_list[i] for i in rows], device="cpu").to(table.device)
++            sizes = torch.tensor([metadata.seq_lens_list[i] for i in rows], device="cpu").to(
++                table.device, non_blocking=fast
++            )
+             logical = torch.where(mask < sizes[:, None], logical, 0)
+@@ -226,2 +230,5 @@ def forward_nd(impl, step, query, key, value, caches, metadata, output):
+     if prefill:
++        reuse = packed and os.getenv("MIXKV_FAST_IO") == "1"
++        if reuse and not hasattr(step, "_nd_slots"):
++            step._nd_slots = {}
+         for plan in prefill:
+@@ -229,3 +236,12 @@ def forward_nd(impl, step, query, key, value, caches, metadata, output):
+             stride = pitch * (2 if low else 1)
+-            if packed:
++            if reuse:
++                # Physical positions are identical across all full attention layers.
++                if id(plan) not in step._nd_slots:
++                    dst = packed_slots(plan.write_pages, plan.write_offsets, low)
++                    src = None if plan.query_ends == plan.kv_ends else packed_slots(
++                        plan.read_pages, plan.read_offsets, low
++                    )
++                    step._nd_slots[id(plan)] = dst, src
++                dst, src = step._nd_slots[id(plan)]
++            elif packed:
+                 dst = packed_slots(plan.write_pages, plan.write_offsets, low)
+@@ -242,3 +258,5 @@ def forward_nd(impl, step, query, key, value, caches, metadata, output):
+                 npu.npu_scatter_nd_update_(flat, dst[:, None], data.reshape(-1, 1024))
+-                h = flat.index_select(0, src).view(-1, 4, 256)
++                # Fresh prompts have no prefix. Use exactly the rounded codes
++                # written above so INT8 attention sees the same dequantized KV.
++                h = data if src is None else flat.index_select(0, src).view(-1, 4, 256)
+                 history.append(h.bfloat16() * s if low else h)
+diff --git a/vllm_ascend/attention/mixed_decode_graph.py b/vllm_ascend/attention/mixed_decode_graph.py
+index 0231a75..6454d2d 100644
+--- a/vllm_ascend/attention/mixed_decode_graph.py
++++ b/vllm_ascend/attention/mixed_decode_graph.py
+@@ -3,2 +3,3 @@
+
++import copy
+ import hashlib
+@@ -54,5 +55,5 @@ def capture_fia(q, pages, scales, table, lens, low, tile, scale):
+
+-def eligible(step, metadata, all_bf16=False, paged=False, batch=16):
++def eligible(step, metadata, all_bf16=False, paged=False, batch=16, *, tail=False):
+     if (
+-        batch not in ((8, 16, 24, 32) if paged else (16,))
++        ((not paged or not 0 < batch < 32) if tail else batch not in ((8, 16, 24, 32) if paged else (16,)))
+         or step is None
+@@ -70,2 +71,4 @@ def eligible(step, metadata, all_bf16=False, paged=False, batch=16):
+     high = batch if all_bf16 else batch // 4
++    if tail and not all_bf16:
++        high = formats.count(("bf16", False))
+     if formats.count(("bf16", False)) != high or formats.count(("int8", False)) != batch - high:
+@@ -202,2 +205,7 @@ class MixedDecodeGraph:
+         self.audit_lengths = []
++        self.tail = False
++        self.tails = {}
++        self.tail_enabled = paged and batch in (8, 16, 24, 32) and os.getenv("MIXKV_TAIL_GRAPH") == "1"
++        if self.tail_enabled:
++            self.counts.update(tail_capture=0, tail_replay=0)
+         model.forward = self.run
+@@ -205,7 +213,10 @@ class MixedDecodeGraph:
+     def stats(self):
+-        result = {**self.counts, "checks": self.checks}
+-        self.checks = []
++        result = {**self.counts, "checks": list(self.checks)}
++        if self.tail_enabled:
++            result["peak_allocated"] = torch.npu.max_memory_allocated()
++            result["peak_reserved"] = torch.npu.max_memory_reserved()
++        self.checks.clear()
+         if self.audit and self.paged:
+-            result["audit_lengths"] = self.audit_lengths
+-            self.audit_lengths = []
++            result["audit_lengths"] = list(self.audit_lengths)
++            self.audit_lengths.clear()
+         return result
+@@ -215,3 +226,16 @@ class MixedDecodeGraph:
+         metadata = get_forward_context().attn_metadata
+-        plan = eligible(step, metadata, self.all_bf16, self.paged, self.batch)
++        if self.tail_enabled and step is not None and self.warm >= 2:
++            n = len(step.request_ids)
++            if 0 < n < self.batch and step.request_ids == step.decode_request_ids:
++                if n not in self.tails:
++                    # Share model, counters and audit lists, never captured buffers.
++                    child = copy.copy(self)
++                    child.batch = n
++                    child.tail = True
++                    child.tail_enabled = False
++                    child.graph = child.signature = None
++                    child.tails = {}
++                    self.tails[n] = child
++                return self.tails[n].run(*args, **kwargs)
++        plan = eligible(step, metadata, self.all_bf16, self.paged, self.batch, tail=self.tail)
+         if (
+@@ -267,3 +291,3 @@ class MixedDecodeGraph:
+                     raise RuntimeError("Expected eight captured attention layers")
+-                self.counts["capture"] += 1
++                self.counts["tail_capture" if self.tail else "capture"] += 1
+             else:
+@@ -289,2 +313,4 @@ class MixedDecodeGraph:
+             self.counts["replay"] += 1
++            if self.tail:
++                self.counts["tail_replay"] += 1
+             # Accounting for a validated graph replay. Python layer callbacks

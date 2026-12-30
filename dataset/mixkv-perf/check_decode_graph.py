@@ -38,6 +38,22 @@ def read(path):
     return rows, stats
 
 
+def steady_tail(stats):
+    if not any("tail_replay" in s for s in stats):
+        return None
+    if not all("tail_capture" in s and "tail_replay" in s for s in stats):
+        raise ValueError("Incomplete tail graph counters")
+    counts = []
+    for prev, cur in itertools.pairwise(stats[1:]):
+        if cur["tail_capture"] != prev["tail_capture"]:
+            raise ValueError("Tail capture during steady measurement")
+        delta = cur["tail_replay"] - prev["tail_replay"]
+        if not 0 < delta < cur["replay"] - prev["replay"]:
+            raise ValueError("Need both full and tail replays per steady round")
+        counts.append(delta)
+    return counts
+
+
 def compare(candidate, reference):
     rows, stats = read(candidate)
     base, ref_stats = read(reference)
@@ -97,7 +113,9 @@ def compare(candidate, reference):
     counts = [b["replay"] - a["replay"] for a, b in itertools.pairwise(stats[1:])]
     if min(counts) <= 0:
         raise ValueError("A steady round did not use the graph")
+    tails = steady_tail(stats)
     if base[0].get("mixed_graph"):
+        steady_tail(ref_stats)
         if rows[0].get("paged_graph") != base[0].get("paged_graph"):
             raise ValueError("Different graph implementations")
         if ref_stats[-1]["capture"] != 1 or any(
@@ -110,6 +128,7 @@ def compare(candidate, reference):
         **out,
         "exact": exact[2:],
         "steady_replays": counts,
+        "steady_tail_replays": tails,
         "paged_graph": rows[0].get("paged_graph", False),
         "steady_eager": [
             b["eager"] - a["eager"] for a, b in itertools.pairwise(stats[1:])
