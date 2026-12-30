@@ -1,0 +1,148 @@
+{
+  "longbench-offline": {
+    "bf16": {
+      "dataset": "dataset/harness/longbench-offline.jsonl",
+      "count": 6,
+      "completed": 6,
+      "ok": 6,
+      "failed": 0,
+      "completion_rate": 1.0,
+      "success_rate": 1.0,
+      "by_precision": {
+        "bf16": {
+          "count": 6,
+          "completed": 6,
+          "ok": 6
+        }
+      }
+    },
+    "int8": {
+      "dataset": "dataset/harness/longbench-offline.jsonl",
+      "count": 6,
+      "completed": 6,
+      "ok": 6,
+      "failed": 0,
+      "completion_rate": 1.0,
+      "success_rate": 1.0,
+      "by_precision": {
+        "int8": {
+          "count": 6,
+          "completed": 6,
+          "ok": 6
+        }
+      }
+    },
+    "item_differences": []
+  },
+  "ruler-niah": {
+    "bf16": {
+      "dataset": "dataset/harness/ruler-niah.jsonl",
+      "count": 6,
+      "completed": 6,
+      "ok": 6,
+      "failed": 0,
+      "completion_rate": 1.0,
+      "success_rate": 1.0,
+      "by_precision": {
+        "bf16": {
+          "count": 6,
+          "completed": 6,
+          "ok": 6
+        }
+      }
+    },
+    "int8": {
+      "dataset": "dataset/harness/ruler-niah.jsonl",
+      "count": 6,
+      "completed": 6,
+      "ok": 6,
+      "failed": 0,
+      "completion_rate": 1.0,
+      "success_rate": 1.0,
+      "by_precision": {
+        "int8": {
+          "count": 6,
+          "completed": 6,
+          "ok": 6
+        }
+      }
+    },
+    "item_differences": []
+  },
+  "bfcl-offline": {
+    "bf16": {
+      "dataset": "dataset/harness/bfcl-offline.jsonl",
+      "count": 8,
+      "completed": 8,
+      "ok": 5,
+      "failed": 3,
+      "completion_rate": 1.0,
+      "success_rate": 0.625,
+      "by_precision": {
+        "bf16": {
+          "count": 8,
+          "completed": 8,
+          "ok": 5
+        }
+      }
+    },
+    "int8": {
+      "dataset": "dataset/harness/bfcl-offline.jsonl",
+      "count": 8,
+      "completed": 8,
+      "ok": 5,
+      "failed": 3,
+      "completion_rate": 1.0,
+      "success_rate": 0.625,
+      "by_precision": {
+        "int8": {
+          "count": 8,
+          "completed": 8,
+          "ok": 5
+        }
+      }
+    },
+    "item_differences": [
+      {
+        "id": "bfcl-offline-parallel",
+        "bf16_ok": false,
+        "int8_ok": false
+      }
+    ]
+  },
+  "tau2-retail-offline": {
+    "bf16": {
+      "dataset": "dataset/harness/tau2-retail-offline.jsonl",
+      "count": 8,
+      "completed": 8,
+      "ok": 4,
+      "failed": 4,
+      "completion_rate": 1.0,
+      "success_rate": 0.5,
+      "by_precision": {
+        "bf16": {
+          "count": 8,
+          "completed": 8,
+          "ok": 4
+        }
+      }
+    },
+    "int8": {
+      "dataset": "dataset/harness/tau2-retail-offline.jsonl",
+      "count": 8,
+      "completed": 8,
+      "ok": 4,
+      "failed": 4,
+      "completion_rate": 1.0,
+      "success_rate": 0.5,
+      "by_precision": {
+        "int8": {
+          "count": 8,
+          "completed": 8,
+          "ok": 4
+        }
+      }
+    },
+    "item_differences": []
+  }
+}
