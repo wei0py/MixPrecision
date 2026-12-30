@@ -1,0 +1,83 @@
+diff --git a/tests/ut/attention/test_mixed_decode_graph.py b/tests/ut/attention/test_mixed_decode_graph.py
+index e052669..0da83f6 100644
+--- a/tests/ut/attention/test_mixed_decode_graph.py
++++ b/tests/ut/attention/test_mixed_decode_graph.py
+@@ -283,3 +283,29 @@ def test_int8_width_retains_bf16_and_small_groups():
+         assert fia_width(True, count, "int8") == (12 if count in (18, 24) else count)
+     assert fia_width(False, 8) == 6
+     assert fia_width(True, 6) == 3
++
++
++def test_resident_graph_limit_and_order(monkeypatch):
++    from vllm_ascend.attention import mixed_decode_graph as mod
++
++    model = NS(language_model=NS(model=NS(layers=[])), forward=lambda: "fallback")
++    graph = mod.MixedDecodeGraph(model, True, False, paged=True, batch=32)
++    hi, lo = ("bf16", False), ("int8", False)
++    step = NS(request_ids=(1, 2), decode_request_ids=(1, 2), packed=None, formats={1: hi, 2: lo, 3: hi})
++    monkeypatch.setattr(mod, "active_mixed_kv_step", NS(get=lambda: step))
++    monkeypatch.setattr(mod, "get_forward_context", lambda: NS(attn_metadata={}))
++    assert graph.run() == "fallback"
++    assert not graph.resident_graphs
++    graph.resident_limit = 2
++    assert graph.run() == "fallback"
++    first = graph.resident_graphs[hi, lo]
++    assert first.pool is None and not first.share_pool and first.resident_limit == 0
++    step.request_ids = step.decode_request_ids = (2, 1)
++    assert graph.run() == "fallback"
++    assert graph.resident_graphs[lo, hi] is not first
++    step.request_ids = step.decode_request_ids = (1, 2, 3)
++    assert graph.run() == "fallback"
++    assert len(graph.resident_graphs) == 2
++    step.request_ids = step.decode_request_ids = (3, 2)
++    assert graph.run() == "fallback"
++    assert graph.resident_graphs[hi, lo] is first
+diff --git a/vllm_ascend/attention/mixed_decode_graph.py b/vllm_ascend/attention/mixed_decode_graph.py
+index 26ed9f6..e0558de 100644
+--- a/vllm_ascend/attention/mixed_decode_graph.py
++++ b/vllm_ascend/attention/mixed_decode_graph.py
+@@ -261,6 +261,8 @@ class MixedDecodeGraph:
+         self.share_pool = self.tail_enabled and os.getenv("MIXKV_TAIL_POOL") == "1"
+         self.pool = None
+         self.last_width = batch
++        self.resident_limit = 0
++        self.resident_graphs = {}
+         if self.tail_enabled:
+             self.counts.update(tail_capture=0, tail_replay=0)
+         self.chunk_graph = None
+@@ -290,6 +292,35 @@ class MixedDecodeGraph:
+             step._prefill_counts = self.counts
+         if self.bf16_chunk and step is not None and step.decode_request_ids != step.request_ids:
+             step._chunk_counts = self.counts
++        # A capacity-limited queue can shrink and grow before full-width
++        # capture. Keep these graphs out of the monotonic tail memory pool.
++        if (
++            self.resident_limit > 0
++            and self.enabled
++            and self.paged
++            and self.warm < 2
++            and step is not None
++            and 0 < len(step.request_ids) < self.batch
++            and step.request_ids == step.decode_request_ids
++        ):
++            key = tuple(step.formats[r] for r in step.request_ids)
++            child = self.resident_graphs.get(key)
++            if child is None and len(self.resident_graphs) < self.resident_limit:
++                child = copy.copy(self)
++                child.batch = len(key)
++                child.resident_limit = 0
++                child.resident_graphs = {}
++                child.tail = True
++                child.tail_enabled = child.share_pool = False
++                child.split_fia = False
++                child.warm = 0
++                child.pool = child.graph = child.signature = None
++                child.tails = {}
++                self.counts.setdefault("tail_capture", 0)
++                self.counts.setdefault("tail_replay", 0)
++                self.resident_graphs[key] = child
++            if child is not None:
++                return child.run(*args, **kwargs)
+         if self.tail_enabled and step is not None and self.warm >= 2:
+             n = len(step.request_ids)
+             if n == self.batch:

@@ -9,10 +9,14 @@ from run_budget import BudgetWorker, metrics, precision, prompts_for
 
 
 class CapacityWorker(BudgetWorker):
-    def select_capacity(self, path, batch, eager):
+    def select_capacity(self, path, batch, eager, resident):
         from vllm_ascend.attention.mixed_kv import active_mixed_kv_step
 
         self.select_budget_path(path, batch, batch >= 24)
+        if resident:
+            if not hasattr(self._mixed_graph, "resident_limit"):
+                raise RuntimeError("Resident graphs require the matching backend patch")
+            self._mixed_graph.resident_limit = resident
         if eager:
             self._mixed_graph.enabled = False
             self._mixed_graph.tail_enabled = False
@@ -38,10 +42,27 @@ class CapacityWorker(BudgetWorker):
 
     def capacity_stats(self):
         after = self._mixed_graph.stats()
-        return self._capacity | {
-            k: after.get(k, 0) - self._before_capacity.get(k, 0)
-            for k in ("replay", "tail_replay", "eager", "extra_calls")
-        }
+        return (
+            self._capacity
+            | {
+                "resident_graphs": sum(
+                    g.graph is not None
+                    for g in getattr(self._mixed_graph, "resident_graphs", {}).values()
+                ),
+                "peak_reserved": after.get("peak_reserved", 0),
+            }
+            | {
+                k: after.get(k, 0) - self._before_capacity.get(k, 0)
+                for k in (
+                    "replay",
+                    "tail_replay",
+                    "eager",
+                    "extra_calls",
+                    "capture",
+                    "tail_capture",
+                )
+            }
+        )
 
 
 def main():
@@ -51,7 +72,20 @@ def main():
     p.add_argument("--length", type=int, choices=(16384, 32768), required=True)
     p.add_argument("--mib", type=int, default=13312)
     p.add_argument("--eager", action="store_true", help="Disable both decode graphs")
+    p.add_argument(
+        "--settle",
+        action="store_true",
+        help="Warm two extra full pairs before measurement",
+    )
+    p.add_argument("--resident", type=int, default=0)
+    p.add_argument("--chunk", type=int)
+    p.add_argument("--interleave", action="store_true")
     a = p.parse_args()
+    if a.resident < 0 or (a.eager and a.resident):
+        p.error("Require nonnegative graph limit and compatible mode")
+    chunk = a.chunk if a.chunk is not None else a.length // 2
+    if not 32 <= chunk < a.length:
+        p.error("Require a chunk between 32 and length - 1")
     from vllm import LLM, SamplingParams
 
     engine = LLM(
@@ -66,7 +100,7 @@ def main():
         max_model_len=a.length + 96,
         block_size=128,
         max_num_seqs=32,
-        max_num_batched_tokens=a.length // 2,
+        max_num_batched_tokens=chunk,
         enable_chunked_prefill=True,
         kv_cache_memory_bytes=a.mib << 20,
         disable_log_stats=False,
@@ -86,13 +120,15 @@ def main():
     pool = engine.get_tokenizer().encode(
         "\n".join(json.loads(r)["prompt"] for r in records), add_special_tokens=False
     )
-    for run in range(-1, 4):
-        limit = 4 if run < 0 else 96
+    for run in [-1, -2, -3, 0, 1, 2, 3] if a.settle else range(-1, 4):
+        limit = 4 if run == -1 else 96
         paths = ["bf16", "fused"]
         if (run + a.batch // 8 + a.length // 16384) % 2:
             paths.reverse()
         for path in paths:
-            engine.collective_rpc("select_capacity", args=(path, a.batch, a.eager))
+            engine.collective_rpc(
+                "select_capacity", args=(path, a.batch, a.eager, a.resident)
+            )
             prompts = prompts_for(pool, a.length, a.batch)
             params = [
                 SamplingParams(
@@ -103,7 +139,7 @@ def main():
                     extra_args={
                         "kv_cache_precision": "bf16"
                         if path == "bf16"
-                        else precision(i, a.batch)
+                        else precision(i, a.batch, a.interleave)
                     },
                 )
                 for i in range(a.batch)
@@ -122,6 +158,10 @@ def main():
                 length=a.length,
                 mib=a.mib,
                 eager_only=a.eager,
+                resident=a.resident,
+                settle=a.settle,
+                chunk=chunk,
+                interleave=a.interleave,
                 path=path,
                 run=run,
                 seconds=elapsed,
@@ -130,7 +170,7 @@ def main():
                 **stats,
                 ids=ids,
             )
-            print("CAPACITY", json.dumps(row), flush=True)
+            print("SETTLE" if run < -1 else "CAPACITY", json.dumps(row), flush=True)
 
 
 if __name__ == "__main__":

@@ -32,6 +32,32 @@ class MixKVPerfDatasetTest(unittest.TestCase):
         result = summarize(rows)
         self.assertEqual(result["relative"], 2)
         self.assertEqual(result["capacity"], 1000)
+        compare = runpy.run_path(str(PERF / "check_capacity.py"))["compare"]
+        candidate = [row | {"resident": 12, "resident_graphs": 4, "peak_reserved": 1024,
+                            "prefill_ms": 23, "decode_ms": 42} for row in rows]
+        candidate[-1]["ids"] = [[8] * 96] + rows[-1]["ids"][1:]
+        self.assertEqual(compare(candidate, rows)["bf16"]["exact_vs_reference"], [8, 8, 7])
+        with self.assertRaises(ValueError):
+            compare([r | {"chunk": 2048} for r in candidate], rows)
+        with self.assertRaises(ValueError):
+            summarize(candidate[:-1] + [candidate[-1] | {"resident_graphs": 13}])
+        with self.assertRaises(ValueError):
+            summarize(candidate[:-1] + [candidate[-1] | {"interleave": True}])
+        settled = [row | {"settle": True, "capture": 0, "tail_capture": 0,
+                          "interleave": False, "chunk": 8192} for row in candidate]
+        extra = [row | {"run": -2 - i // 2} for i, row in enumerate(settled[2:6])]
+        read_log = runpy.run_path(str(PERF / "check_capacity.py"))["read_log"]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "capacity.log"
+            ordered = settled[:2] + extra + settled[2:]
+            path.write_text("".join(("SETTLE " if r["run"] < -1 else "CAPACITY ")
+                                    + json.dumps(r) + "\n" for r in ordered))
+            self.assertTrue(summarize(read_log(path))["settle"])
+            path.write_text(path.read_text().replace("SETTLE ", "SKIP ", 1))
+            with self.assertRaises(ValueError):
+                read_log(path)
+        with self.assertRaises(ValueError):
+            summarize(settled[:-1] + [settled[-1] | {"tail_capture": 1}])
         self.assertEqual(result["exact"], [8, 8, 8])
         self.assertNotIn("ids", json.dumps(result))
         with self.assertRaises(ValueError):

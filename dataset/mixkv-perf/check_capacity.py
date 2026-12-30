@@ -21,6 +21,20 @@ def summarize(rows):
         r.get("eager_only", False) != eager or (eager and r["replay"]) for r in rows
     ):
         raise ValueError("Inconsistent graph mode")
+    options = {
+        k: rows[0].get(k, default)
+        for k, default in (
+            ("chunk", length // 2),
+            ("interleave", False),
+            ("resident", 0),
+            ("settle", False),
+        )
+    }
+    for row in rows:
+        if any(row.get(k) != rows[0].get(k) for k in options):
+            raise ValueError("Changed scheduling or graph settings")
+        if not 0 <= row.get("resident_graphs", 0) <= options["resident"]:
+            raise ValueError("Resident graph count out of range")
     results = {"bf16": [], "fused": []}
     matches = []
     for run in range(-1, 4):
@@ -56,7 +70,7 @@ def summarize(rows):
         "capacity": capacity,
         "exact": matches,
     }
-    report["eager_only"] = eager
+    report.update(options, eager_only=eager)
     for path, series in results.items():
         values = {
             k: [s[k] for s in series]
@@ -75,24 +89,91 @@ def summarize(rows):
                 "extra_calls",
             )
         }
+        if "resident_graphs" in rows[0]:
+            for key in ("resident_graphs", "peak_reserved", "prefill_ms", "decode_ms"):
+                values[key] = [r[key] for r in series]
+        if options["settle"]:
+            values["captures"] = [r["capture"] + r["tail_capture"] for r in series]
+            if any(values["captures"]) or len(set(values["replay"])) != 1:
+                raise ValueError("Unstable decode graph coverage after warmup")
         values["tps"] = batch * 96 / median(values["seconds"])
         report[path] = values
     report["relative"] = report["fused"]["tps"] / report["bf16"]["tps"]
     return report
 
 
+def read_log(log):
+    rows = []
+    warm = []
+    for line in log.read_text().splitlines():
+        if line.startswith("CAPACITY "):
+            rows.append(json.loads(line[9:]))
+        elif line.startswith("SETTLE "):
+            if len(rows) != 2:
+                raise ValueError("Misplaced settling pair")
+            warm.append(json.loads(line[7:]))
+    if warm or (rows and rows[0].get("settle")):
+        if (
+            len(rows) != 10
+            or len(warm) != 4
+            or not all(r.get("settle") for r in warm + rows)
+        ):
+            raise ValueError("Missing settling pair")
+        for i, row in enumerate(warm):
+            ref = rows[2 + i]
+            if row["run"] != -2 - i // 2 or any(
+                row[k] != ref[k]
+                for k in (
+                    "batch",
+                    "length",
+                    "path",
+                    "mib",
+                    "resident",
+                    "interleave",
+                    "chunk",
+                    "address_rows",
+                )
+            ):
+                raise ValueError("Mismatched settling pair")
+    return rows
+
+
+def compare(rows, reference):
+    """Compare only identical workloads, preserving per-path outputs privately."""
+    a, b = summarize(rows), summarize(reference)
+    for key in (
+        "batch",
+        "length",
+        "mib",
+        "capacity",
+        "chunk",
+        "interleave",
+        "eager_only",
+    ):
+        if a[key] != b[key]:
+            raise ValueError(f"Reference differs in {key}")
+    for path in ("bf16", "fused"):
+        a[path]["exact_vs_reference"] = [
+            sum(x == y for x, y in zip(r["ids"], s["ids"]))
+            for r, s in zip(rows, reference)
+            if r["path"] == path and r["run"] > 0
+        ]
+    return a
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("logs", type=Path, nargs="+")
+    parser.add_argument("--reference", type=Path)
     args = parser.parse_args()
     reports = []
     for log in args.logs:
-        rows = [
-            json.loads(line.removeprefix("CAPACITY "))
-            for line in log.read_text().splitlines()
-            if line.startswith("CAPACITY ")
-        ]
-        reports.append(summarize(rows))
+        rows = read_log(log)
+        reports.append(
+            compare(rows, read_log(args.reference))
+            if args.reference
+            else summarize(rows)
+        )
     for item in sorted(reports, key=lambda x: (x["mib"], x["length"], x["batch"])):
         print(json.dumps(item, allow_nan=False))
 
