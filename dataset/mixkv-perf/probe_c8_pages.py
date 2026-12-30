@@ -9,7 +9,7 @@ import torch_npu as npu
 from probe_decode_fia import bench
 
 
-def scan(batch, length, offset):
+def scan(batch, length, offset, widths=False):
     torch.manual_seed(129 + offset)
     n = length + offset
     count = batch * 3 // 4
@@ -29,20 +29,29 @@ def scan(batch, length, offset):
     errors = {}
     ref = None
     tables = {}
-    for tile in (128, 256, 512):
+    for tile in (512,) if widths else (128, 256, 512):
         ratio = 512 // tile
         tables[tile] = (
             (units[..., None] * ratio + torch.arange(ratio, dtype=torch.int32))
             .flatten(1)
             .npu()
         )
-        for layout in ("BNSD", "BSND", "BSH"):
-            for v2 in (False, True):
+        choices = [(False, min(12, count))]
+        if widths:
+            choices += [
+                (False, w)
+                for w in range((count + 3) // 4, count + 1)
+                if w != min(12, count)
+            ]
+        else:
+            choices += [(True, min(12, count))]
+        for layout in ("BNSD",) if widths else ("BNSD", "BSND", "BSH"):
+            for v2, width in choices:
 
-                def run(tile=tile, layout=layout, v2=v2):
+                def run(tile=tile, layout=layout, v2=v2, width=width):
                     out = torch.empty_like(q)
-                    for start in range(0, count, 12):
-                        end = min(start + 12, count)
+                    for start in range(0, count, width):
+                        end = min(start + width, count)
                         x = q[start:end]
                         x = (
                             x.unsqueeze(2)
@@ -93,7 +102,7 @@ def scan(batch, length, offset):
                         out[start:end].copy_(y.reshape(-1, 16, 256))
                     return out
 
-                key = f"{tile}/{layout}/{2 if v2 else 1}"
+                key = str(width) if widths else f"{tile}/{layout}/{2 if v2 else 1}"
                 eager = run()
                 if ref is None:
                     ref = eager.clone()
@@ -106,7 +115,7 @@ def scan(batch, length, offset):
                 graphs[key] = (g, out)
     samples = bench({k: g.replay for k, (g, _) in graphs.items()}, repeats=12)
     print(
-        "C8",
+        "WIDTH" if widths else "C8",
         json.dumps(
             {
                 "batch": batch,
@@ -123,7 +132,8 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("batch", type=int, choices=(8, 16, 24, 32))
     p.add_argument("length", type=int, choices=(16384, 32768))
+    p.add_argument("--widths", action="store_true")
     a = p.parse_args()
     torch.npu.set_device(0)
     for offset in (96, 1024, 2048):
-        scan(a.batch, a.length, offset)
+        scan(a.batch, a.length, offset, a.widths)

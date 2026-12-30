@@ -16,6 +16,25 @@ PERF = ROOT / "dataset" / "mixkv-perf"
 
 
 class MixKVPerfDatasetTest(unittest.TestCase):
+    def test_decode_trace_window(self):
+        summarize = runpy.run_path(str(PERF / "check_decode_trace.py"))["summarize"]
+        for mixed in (False, True):
+            events = []
+            for step in range(6):
+                tasks = ["CausalConv1d"] * 24 + ["MatMulV2"]
+                tasks.extend(["FusedInferAttentionScore"] * (16 if mixed else 8))
+                if step < 5:
+                    tasks.append("_categorical_sample_kernel")
+                events.extend({"Name": name, "Start Time(us)": str(step * 100 + j),
+                               "Duration(us)": "1"} for j, name in enumerate(tasks))
+            result = summarize(events, mixed)
+            self.assertEqual(result["attention"], [16 if mixed else 8] * 4)
+            self.assertEqual(result["interval"], [100] * 4)
+            with self.assertRaises(ValueError):
+                summarize(events, not mixed)
+            with self.assertRaises(ValueError):
+                summarize(events[1:], mixed)
+
     def test_balanced_order_preserves_assignment_and_outputs(self):
         mod = runpy.run_path(str(PERF / "capacity_order.py"))
         with self.assertRaises(ValueError):

@@ -38,6 +38,8 @@ def summarize(rows):
             ("interleave", False),
             ("balance_order", False),
             ("state_ids", False),
+            ("weight_nz", False),
+            ("capture_map", False),
             ("physical_units", capacity),
             ("resident", 0),
             ("min_steps", 1),
@@ -184,6 +186,8 @@ def read_log(log):
                         "compact_static_nd",
                         "eager_only",
                         "balance_order",
+                        "weight_nz",
+                        "capture_map",
                     )
                 )
                 or len(row["ids"]) != ref["batch"]

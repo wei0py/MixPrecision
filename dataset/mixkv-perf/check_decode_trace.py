@@ -1,0 +1,100 @@
+"""Extract only device timings for full decode steps in the Qwen3.5-4B graph."""
+
+import argparse
+import csv
+import itertools
+import json
+import math
+from decimal import Decimal
+from pathlib import Path
+
+
+def summarize(rows, mixed, *, batch=8):
+    """Use the first GDN convolution of each replay as the step boundary."""
+    events = [
+        (
+            Decimal(row["Start Time(us)"].strip()),
+            float(row["Duration(us)"]),
+            row["Name"],
+        )
+        for row in rows
+    ]
+    if any(not t.is_finite() or not math.isfinite(d) or d < 0 for t, d, _ in events):
+        raise ValueError("Invalid device timestamp")
+    events.sort()
+    markers = [i for i, (_, _, name) in enumerate(events) if name == "CausalConv1d"]
+    if len(markers) != 6 * 24:
+        raise ValueError("Expected six replays of 24 GDN layers")
+    boundaries = markers[::24]
+    steps = []
+    # Ignore the first interval after starting the profiler. The final step is partial.
+    for start, end in itertools.pairwise(boundaries[1:]):
+        tasks = events[start:end]
+        expected = 8 if not mixed else (24 if batch >= 24 else 16)
+        if sum(name == "FusedInferAttentionScore" for _, _, name in tasks) != expected:
+            raise ValueError("Incomplete attention coverage")
+        if sum(name == "_categorical_sample_kernel" for _, _, name in tasks) != 1:
+            raise ValueError("Expected exactly one sampling step")
+        elapsed = float(events[end][0] - events[start][0])
+        if elapsed <= 0:
+            raise ValueError("Non-positive decode interval")
+        matmul = [d for _, d, name in tasks if "matmul" in name.lower()]
+        if not matmul:
+            raise ValueError("Missing matmul events")
+        steps.append(
+            {
+                "interval": elapsed,
+                "kernels": sum(d for _, d, _ in tasks),
+                "matmul": sum(matmul),
+                "attention": sum(
+                    d for _, d, name in tasks if name == "FusedInferAttentionScore"
+                ),
+                "map": sum(d for _, d, name in tasks if name == "_refresh"),
+                "gdn": sum(
+                    d
+                    for _, d, name in tasks
+                    if "GatedDeltaRule" in name or name == "CausalConv1d"
+                ),
+            }
+        )
+    return {key: [round(r[key], 3) for r in steps] for key in steps[0]}
+
+
+def check(directory, log):
+    info = {}
+    pairs = {}
+    for line in log.read_text().splitlines():
+        if not line.startswith("WINDOW "):
+            continue
+        meta = json.loads(line[7:])
+        path = meta.pop("path")
+        if (
+            path in pairs
+            or path not in ("bf16", "fused")
+            or meta["steps"] != 6
+            or meta["replay"] < 18
+        ):
+            raise ValueError("Unexpected profile window")
+        meta.setdefault("capture_map", False)
+        meta.setdefault("weight_nz", False)
+        if pairs and info != meta:
+            raise ValueError("Different workloads")
+        info = meta
+        files = list((directory / path).rglob("kernel_details.csv"))
+        if len(files) != 1:
+            raise ValueError("Use a fresh trace directory for each run")
+        with files[0].open(newline="") as f:
+            pairs[path] = summarize(
+                csv.DictReader(f), path == "fused", batch=meta["batch"]
+            )
+    if len(pairs) != 2:
+        raise ValueError("Expected two checked windows")
+    return {**info, **pairs}
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("directory", type=Path)
+    parser.add_argument("log", type=Path)
+    args = parser.parse_args()
+    print(json.dumps(check(args.directory, args.log), allow_nan=False))

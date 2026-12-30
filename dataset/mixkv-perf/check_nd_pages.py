@@ -10,7 +10,7 @@ from vllm_ascend.attention.experimental_nd import groups
 from vllm_ascend.ops.triton.packed_replay_map import refresh, row_order
 
 
-def verify_map(length, block, tile):
+def verify_map(length, block, tile, capture=False):
     rows = 16
     cap = length // block + 4
     logical = torch.randperm(rows * cap).view(rows, cap) + 1
@@ -52,6 +52,13 @@ def verify_map(length, block, tile):
         1024,
         2047,
     ):
+        if capture:
+            logical = logical.roll(1, dims=0)
+            addresses = addresses.roll(1, dims=0)
+            step.packed.addresses.copy_(addresses)
+            attn.block_tables.copy_(
+                (logical[..., None] * ratio + torch.arange(ratio)).flatten(1).int()
+            )
         lens = [length + delta - i for i in range(rows)]
         attn.seq_lens_list = lens
         attn.slot_mapping = torch.tensor(
@@ -69,7 +76,25 @@ def verify_map(length, block, tile):
                 low: torch.tensor(keys, dtype=torch.int32, device="npu")
                 for low, keys in order.items()
             }
-        lengths = refresh(step, attn, plans, order, idx)
+            if capture:
+                fixed = NS(
+                    block_tables=attn.block_tables.clone(),
+                    slot_mapping=attn.slot_mapping.clone(),
+                    seq_lens_list=lens,
+                )
+                sizes = torch.tensor(lens, dtype=torch.int32, device="npu")
+                refresh(step, fixed, plans, order, idx, sizes=sizes)
+                graph = torch.npu.NPUGraph()
+                with torch.npu.graph(graph):
+                    refresh(step, fixed, plans, order, idx, sizes=sizes)
+        if capture:
+            fixed.block_tables.copy_(attn.block_tables)
+            fixed.slot_mapping.copy_(attn.slot_mapping)
+            sizes.copy_(torch.tensor(lens, dtype=torch.int32))
+            graph.replay()
+            lengths = {low: [lens[i] for i in rows_] for low, rows_ in order.items()}
+        else:
+            lengths = refresh(step, attn, plans, order, idx)
         for new, old in zip(plans, reference, strict=True):
             low = new[0]
             if lengths[low] != old[4]:
@@ -135,16 +160,25 @@ def verify_bf(length, b):
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("length", type=int, choices=(16384, 32768))
-    n = p.parse_args().length
+    p.add_argument("--capture-map", action="store_true")
+    args = p.parse_args()
+    n = args.length
     torch.npu.set_device(0)
     torch.manual_seed(132)
     maps = sum(
-        verify_map(n, block, tile)
+        verify_map(n, block, tile, args.capture_map)
         for block, tile in ((640, 128), (1024, 128), (1024, 256), (1024, 512))
     )
     errors = {b: verify_bf(n, b) for b in (2, 4, 6, 8, 10, 16, 20, 24, 32)}
     print(
         "PAGES",
-        json.dumps({"length": n, "rows": maps, "bf_different": errors}),
+        json.dumps(
+            {
+                "length": n,
+                "capture_map": args.capture_map,
+                "rows": maps,
+                "bf_different": errors,
+            }
+        ),
         flush=True,
     )

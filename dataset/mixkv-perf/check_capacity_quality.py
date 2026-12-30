@@ -39,6 +39,8 @@ def summarize(record):
         "nd_tile": record.get("nd_tile"),
         "balance_order": record.get("balance_order", False),
         "state_ids": record.get("state_ids", False),
+        "weight_nz": record.get("weight_nz", False),
+        "capture_map": record.get("capture_map", False),
         "unpad_gdn": record.get("unpad_gdn", False),
         "compact_static_nd": record.get("compact_static_nd", False),
         "reserve_generation": record.get("reserve_generation", False),
@@ -65,6 +67,8 @@ def check(path):
             "nd_tile",
             "balance_order",
             "state_ids",
+            "weight_nz",
+            "capture_map",
             "unpad_gdn",
             "compact_static_nd",
         )

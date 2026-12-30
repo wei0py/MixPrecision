@@ -10,6 +10,53 @@ from run_budget import BudgetWorker, metrics, precision, prompts_for
 
 
 class CapacityWorker(BudgetWorker):
+    def trace_replays(self, directory, batch):
+        """Profile six complete steady decode steps, outside throughput measurements."""
+        import torch
+        from torch_npu import profiler
+        from vllm_ascend.attention.mixed_kv import active_mixed_kv_step
+
+        model = self.get_model()
+        forward = model.forward
+        graph = self._mixed_graph
+        trace = profiler.profile(
+            activities=[profiler.ProfilerActivity.NPU],
+            on_trace_ready=profiler.tensorboard_trace_handler(directory),
+        )
+        seen = 0
+        self._trace_done = False
+
+        def traced(*args, **kwargs):
+            nonlocal seen
+            step = active_mixed_kv_step.get()
+            if (
+                self._trace_done
+                or step is None
+                or len(step.request_ids) != batch
+                or step.request_ids != step.decode_request_ids
+            ):
+                if 12 < seen < 18:
+                    raise RuntimeError("Interrupted decode window")
+                return forward(*args, **kwargs)
+            if seen == 12:
+                torch.npu.synchronize()
+                trace.start()
+            before = graph.counts["replay"]
+            out = forward(*args, **kwargs)
+            if graph.counts["replay"] != before + 1:
+                raise RuntimeError("Expected an established decode graph")
+            seen += 1
+            if seen == 18:
+                torch.npu.synchronize()
+                trace.stop()
+                self._trace_done = True
+            return out
+
+        model.forward = traced
+
+    def trace_done(self):
+        return self._trace_done
+
     def start_teacher(self, prompts, targets):
         from capacity_teacher import install
 
@@ -18,10 +65,16 @@ class CapacityWorker(BudgetWorker):
     def finish_teacher(self):
         return self._finish_teacher()
 
-    def select_capacity(self, path, batch, eager, resident, min_steps=1):
+    def select_capacity(
+        self, path, batch, eager, resident, min_steps=1, capture_map=False
+    ):
         from vllm_ascend.attention.mixed_kv import active_mixed_kv_step
 
         self.select_budget_path(path, batch, batch >= 24)
+        if capture_map:
+            if not hasattr(self._mixed_graph, "capture_map"):
+                raise RuntimeError("Missing graph map patch")
+            self._mixed_graph.capture_map = True
         if resident:
             if not hasattr(self._mixed_graph, "resident_limit"):
                 raise RuntimeError("Resident graphs require the matching backend patch")
@@ -105,6 +158,9 @@ def main():
     )
     p.add_argument("--teacher", action="store_true")
     p.add_argument("--nd-tile", type=int, choices=(128, 256, 512))
+    p.add_argument("--weight-nz", action="store_true")
+    p.add_argument("--capture-map", action="store_true")
+    p.add_argument("--trace-dir", type=Path)
     p.add_argument("--probe-state", action="store_true")
     p.add_argument("--state-ids", action="store_true")
     p.add_argument("--unpad-gdn", action="store_true")
@@ -123,6 +179,8 @@ def main():
     )
     p.add_argument("--interleave", action="store_true")
     a = p.parse_args()
+    if a.trace_dir and (a.quality or a.teacher or a.probe_state or a.settle or a.eager):
+        p.error("Decode profiling needs a separate graph run")
     if a.probe_state and (
         (a.length, a.batch, a.tokens) != (32768, 32, 3072)
         or a.quality
@@ -167,6 +225,7 @@ def main():
         kv_cache_memory_bytes=a.mib << 20,
         disable_log_stats=False,
         additional_config={
+            **({"weight_nz_mode": 2} if a.weight_nz else {}),
             "mixed_kv_cache_config": {
                 "enabled": True,
                 "trace": False,
@@ -180,7 +239,7 @@ def main():
                 "optimize_decode": True,
                 "fuse_decode_kv": False,
                 "downshift_watermark": 0.0,
-            }
+            },
         },
     )
     records = Path(__file__).with_name("mixed-3way.jsonl").read_text().splitlines()
@@ -190,7 +249,8 @@ def main():
     if a.probe_state:
         # Isolate the twenty INT8 requests left after the first mixed wave.
         engine.collective_rpc(
-            "select_capacity", args=("fused", a.batch, False, a.resident, a.min_steps)
+            "select_capacity",
+            args=("fused", a.batch, False, a.resident, a.min_steps, a.capture_map),
         )
         params = SamplingParams(
             temperature=0,
@@ -225,7 +285,9 @@ def main():
         from capacity_quality import evaluate
 
         return evaluate(engine, a, pool)
-    for run in [-1, -2, -3, 0, 1, 2, 3] if a.settle else range(-1, 4):
+    trace_reference = {}
+    runs = [-1, -2, -3, 0, 1, 2, 3] if a.settle else range(-1, 4)
+    for run in [-1, 0, 1] if a.trace_dir else runs:
         limit = 4 if run == -1 else a.tokens
         paths = ["bf16", "fused"]
         if (run + a.batch // 8 + a.length // 16384) % 2:
@@ -233,7 +295,7 @@ def main():
         for path in paths:
             engine.collective_rpc(
                 "select_capacity",
-                args=(path, a.batch, a.eager, a.resident, a.min_steps),
+                args=(path, a.batch, a.eager, a.resident, a.min_steps, a.capture_map),
             )
             prompts = prompts_for(pool, a.length, a.batch)
             params = [
@@ -250,6 +312,10 @@ def main():
                 )
                 for i in range(a.batch)
             ]
+            if a.trace_dir and run == 1:
+                engine.collective_rpc(
+                    "trace_replays", args=(str(a.trace_dir.resolve() / path), a.batch)
+                )
             start = time.perf_counter()
             out = generate_ordered(engine, prompts, params, a.balance_order)
             elapsed = time.perf_counter() - start
@@ -274,6 +340,8 @@ def main():
                 nd_tile=a.nd_tile,
                 unpad_gdn=a.unpad_gdn,
                 state_ids=a.state_ids,
+                weight_nz=a.weight_nz,
+                capture_map=a.capture_map,
                 eager_only=a.eager,
                 resident=a.resident,
                 min_steps=a.min_steps,
@@ -293,6 +361,31 @@ def main():
                 **stats,
                 ids=ids,
             )
+            if a.trace_dir:
+                if run == 0:
+                    trace_reference[path] = ids
+                if run == 1:
+                    if (
+                        not all(engine.collective_rpc("trace_done"))
+                        or ids != trace_reference[path]
+                    ):
+                        raise RuntimeError("Missing trace or changed greedy IDs")
+                    print(
+                        "WINDOW",
+                        json.dumps(
+                            {
+                                "length": a.length,
+                                "batch": a.batch,
+                                "path": path,
+                                "steps": 6,
+                                "weight_nz": a.weight_nz,
+                                "capture_map": a.capture_map,
+                                "replay": stats["replay"],
+                            }
+                        ),
+                        flush=True,
+                    )
+                continue
             print("SETTLE" if run < -1 else "CAPACITY", json.dumps(row), flush=True)
 
 
