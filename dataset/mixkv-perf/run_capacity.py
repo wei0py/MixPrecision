@@ -1,0 +1,132 @@
+"""Measure a fixed queue under a shared KV budget on a single worker."""
+
+import argparse
+import json
+import time
+from pathlib import Path
+
+from run_budget import BudgetWorker, metrics, precision, prompts_for
+
+
+class CapacityWorker(BudgetWorker):
+    def select_capacity(self, path, batch):
+        from vllm_ascend.attention.mixed_kv import active_mixed_kv_step
+
+        self.select_budget_path(path, batch, batch >= 24)
+        model = self.get_model()
+        forward = model.forward
+        self._before_capacity = self._mixed_graph.stats()
+        peaks = self._capacity = {"active": 0, "decode": 0, "units": 0, "pages": 0}
+
+        def measure(*args, **kwargs):
+            step = active_mixed_kv_step.get()
+            if step is not None and step.packed is not None:
+                packed = step.packed
+                if packed.conversions is not None:
+                    raise RuntimeError("Unexpected precision conversion")
+                peaks["active"] = max(peaks["active"], len(step.request_ids))
+                peaks["decode"] = max(peaks["decode"], len(step.decode_request_ids))
+                peaks["units"] = max(peaks["units"], packed.used_units)
+                peaks["pages"] = max(peaks["pages"], packed.used_pages)
+                peaks["address_rows"] = packed.addresses.shape[0]
+            return forward(*args, **kwargs)
+
+        model.forward = measure
+
+    def capacity_stats(self):
+        after = self._mixed_graph.stats()
+        return self._capacity | {
+            k: after.get(k, 0) - self._before_capacity.get(k, 0)
+            for k in ("replay", "tail_replay", "eager", "extra_calls")
+        }
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("--model", required=True)
+    p.add_argument("--batch", type=int, choices=(8, 16, 24, 32), required=True)
+    p.add_argument("--length", type=int, choices=(16384, 32768), required=True)
+    p.add_argument("--mib", type=int, default=13312)
+    a = p.parse_args()
+    from vllm import LLM, SamplingParams
+
+    engine = LLM(
+        worker_extension_cls="run_capacity.CapacityWorker",
+        model=a.model,
+        dtype="bfloat16",
+        kv_cache_dtype="auto",
+        enforce_eager=True,
+        async_scheduling=False,
+        enable_prefix_caching=False,
+        tensor_parallel_size=1,
+        max_model_len=a.length + 96,
+        block_size=128,
+        max_num_seqs=32,
+        max_num_batched_tokens=a.length // 2,
+        enable_chunked_prefill=True,
+        kv_cache_memory_bytes=a.mib << 20,
+        disable_log_stats=False,
+        additional_config={
+            "mixed_kv_cache_config": {
+                "enabled": True,
+                "trace": False,
+                "packed_pages": True,
+                "paged_qdq": False,
+                "optimize_decode": True,
+                "fuse_decode_kv": False,
+                "downshift_watermark": 0.0,
+            }
+        },
+    )
+    records = Path(__file__).with_name("mixed-3way.jsonl").read_text().splitlines()
+    pool = engine.get_tokenizer().encode(
+        "\n".join(json.loads(r)["prompt"] for r in records), add_special_tokens=False
+    )
+    for run in range(-1, 4):
+        limit = 4 if run < 0 else 96
+        paths = ["bf16", "fused"]
+        if (run + a.batch // 8 + a.length // 16384) % 2:
+            paths.reverse()
+        for path in paths:
+            engine.collective_rpc("select_capacity", args=(path, a.batch))
+            prompts = prompts_for(pool, a.length, a.batch)
+            params = [
+                SamplingParams(
+                    temperature=0,
+                    max_tokens=limit,
+                    min_tokens=limit,
+                    ignore_eos=True,
+                    extra_args={
+                        "kv_cache_precision": "bf16"
+                        if path == "bf16"
+                        else precision(i, a.batch)
+                    },
+                )
+                for i in range(a.batch)
+            ]
+            start = time.perf_counter()
+            out = engine.generate(prompts, params, use_tqdm=False)
+            elapsed = time.perf_counter() - start
+            ids = [list(o.outputs[0].token_ids) for o in out]
+            if len(ids) != a.batch or any(len(x) != limit for x in ids):
+                raise RuntimeError("Incomplete batch")
+            (stats,) = engine.collective_rpc("capacity_stats")
+            timings = metrics(out)
+            first = min(o.metrics.last_token_ts for o in out)
+            row = dict(
+                batch=a.batch,
+                length=a.length,
+                mib=a.mib,
+                path=path,
+                run=run,
+                seconds=elapsed,
+                late=sum(o.metrics.scheduled_ts >= first for o in out),
+                **timings,
+                **stats,
+                ids=ids,
+            )
+            print("CAPACITY", json.dumps(row), flush=True)
+
+
+if __name__ == "__main__":
+    main()

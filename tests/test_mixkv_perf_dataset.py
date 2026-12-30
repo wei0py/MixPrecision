@@ -16,6 +16,30 @@ PERF = ROOT / "dataset" / "mixkv-perf"
 
 
 class MixKVPerfDatasetTest(unittest.TestCase):
+    def test_capacity_steady_pairs(self):
+        summarize = runpy.run_path(str(PERF / "check_capacity.py"))["summarize"]
+        rows = []
+        for run in range(-1, 4):
+            for path in (["fused", "bf16"] if run % 2 else ["bf16", "fused"]):
+                rows.append({
+                    "batch": 8, "length": 16384, "mib": 13312, "address_rows": 1001,
+                    "run": run, "path": path, "ids": [[7] * (4 if run < 0 else 96)] * 8,
+                    "seconds": 100 if run <= 0 else run * (2 if path == "bf16" else 1),
+                    "queue_ms": 1, "preemptions": 0, "active": 8, "decode": 8,
+                    "pages": 208, "units": 416 if path == "bf16" else 260, "late": 0,
+                    "replay": 80, "tail_replay": 0, "eager": 16, "extra_calls": 0,
+                })
+        result = summarize(rows)
+        self.assertEqual(result["relative"], 2)
+        self.assertEqual(result["capacity"], 1000)
+        self.assertEqual(result["exact"], [8, 8, 8])
+        self.assertNotIn("ids", json.dumps(result))
+        for change in ({"address_rows": 800}, {"units": 1001}, {"ids": []}, {"path": "fused"}):
+            with self.assertRaises(ValueError):
+                summarize(rows[:-1] + [rows[-1] | change])
+        with self.assertRaises(ValueError):
+            summarize(rows[2:])
+
     def test_ray_budget_uses_matching_length_baseline(self):
         driver = runpy.run_path(str(PERF / "ray_budget.py"))
         self.assertEqual(len(set(driver["cases"]())), 8)

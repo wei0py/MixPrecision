@@ -1,0 +1,95 @@
+"""Validate one alternating capacity sweep per log and omit generated tokens."""
+
+import argparse
+import json
+import math
+from pathlib import Path
+from statistics import median
+
+
+def summarize(rows):
+    if len(rows) != 10:
+        raise ValueError("Expected warmup, first batch and three steady pairs")
+
+    def config(row):
+        return tuple(row[key] for key in ("length", "batch", "mib", "address_rows"))
+
+    length, batch, mib, addresses = config(rows[0])
+    capacity = addresses - 1
+    results = {"bf16": [], "fused": []}
+    matches = []
+    for run in range(-1, 4):
+        pair = rows[2 * (run + 1) : 2 * (run + 2)]
+        order = ["bf16", "fused"]
+        if (run + batch // 8 + length // 16384) % 2:
+            order.reverse()
+        for row, path in zip(pair, order):
+            if (
+                config(row) != config(rows[0])
+                or row["run"] != run
+                or row["path"] != path
+            ):
+                raise ValueError("Mismatched workload or order")
+            ids = row["ids"]
+            if len(ids) != batch or any(len(x) != (4 if run < 0 else 96) for x in ids):
+                raise ValueError("Incomplete generation")
+            if not (
+                0 < row["seconds"] < math.inf
+                and 0 < row["decode"] <= row["active"] <= batch
+                and 0 < row["pages"] <= row["units"] <= capacity
+                and 0 <= row["late"] < batch
+            ):
+                raise ValueError("Invalid timing or occupancy")
+            if run > 0:
+                results[path].append(row)
+        if run > 0:
+            matches.append(sum(x == y for x, y in zip(pair[0]["ids"], pair[1]["ids"])))
+    report = {
+        "length": length,
+        "batch": batch,
+        "mib": mib,
+        "capacity": capacity,
+        "exact": matches,
+    }
+    for path, series in results.items():
+        values = {
+            k: [s[k] for s in series]
+            for k in (
+                "seconds",
+                "queue_ms",
+                "preemptions",
+                "active",
+                "decode",
+                "pages",
+                "units",
+                "late",
+                "replay",
+                "tail_replay",
+                "eager",
+                "extra_calls",
+            )
+        }
+        values["tps"] = batch * 96 / median(values["seconds"])
+        report[path] = values
+    report["relative"] = report["fused"]["tps"] / report["bf16"]["tps"]
+    return report
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("logs", type=Path, nargs="+")
+    args = parser.parse_args()
+    reports = []
+    for log in args.logs:
+        rows = [
+            json.loads(line.removeprefix("CAPACITY "))
+            for line in log.read_text().splitlines()
+            if line.startswith("CAPACITY ")
+        ]
+        reports.append(summarize(rows))
+    for item in sorted(reports, key=lambda x: (x["mib"], x["length"], x["batch"])):
+        print(json.dumps(item, allow_nan=False))
+
+
+if __name__ == "__main__":
+    main()
