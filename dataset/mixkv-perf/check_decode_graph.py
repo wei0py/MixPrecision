@@ -1,0 +1,101 @@
+"""Check paired run_budget logs without publishing token IDs or state digests."""
+
+import argparse
+import itertools
+import json
+import statistics
+from pathlib import Path
+
+
+def read(path):
+    rows = []
+    stats = []
+    for line in path.read_text().splitlines():
+        if line.startswith("RESULT "):
+            rows.append(json.loads(line[7:]))
+        if line.startswith("MIXGRAPH "):
+            stats.append(json.loads(line[9:]))
+    if not rows or [r["run"] for r in rows] != list(range(-1, len(rows) - 1)):
+        raise ValueError(f"Invalid round order in {path.name}")
+    for r in rows:
+        if len(r["ids"]) != r["batch"] or any(len(x) != r["tokens"] for x in r["ids"]):
+            raise ValueError("Incomplete generation")
+    if (rows[0].get("mixed_graph") or rows[0].get("audit_state")) and len(stats) != len(
+        rows
+    ):
+        raise ValueError("Incomplete graph counters")
+    return rows, stats
+
+
+def compare(candidate, reference):
+    rows, stats = read(candidate)
+    base, ref_stats = read(reference)
+    if not rows[0].get("mixed_graph") or len(rows) != len(base):
+        raise ValueError(
+            "Need mixed graph results and the same number of control rounds"
+        )
+    exact = []
+    for x, y in zip(rows, base, strict=True):
+        if any(
+            x.get(k, False) != y.get(k, False)
+            for k in (
+                "batch",
+                "length",
+                "tokens",
+                "mib",
+                "chunk",
+                "interleave",
+                "audit_state",
+            )
+        ):
+            raise ValueError("Mismatched workloads")
+        exact.append(sum(a == b for a, b in zip(x["ids"], y["ids"], strict=True)))
+    last = stats[-1]
+    if last["capture"] != 1 or not last["replay"]:
+        raise ValueError("No validated graph replay")
+    out = {"capture": last["capture"], "replays": last["replay"], "exact": exact[1:]}
+    if rows[0].get("audit_state"):
+        if (
+            base[0].get("mixed_graph")
+            or base[0]["mode"] != "packed"
+            or rows[0].get("packed_bf16") != base[0].get("packed_bf16")
+        ):
+            raise ValueError("State audit requires the same precision in eager mode")
+        checks = 0
+        for info, ref in zip(stats, ref_stats, strict=True):
+            if info["checks"] != ref["checks"] or any(
+                set(step) != {"key", "value", "conv", "ssm"} for step in info["checks"]
+            ):
+                raise ValueError("KV or GDN state mismatch")
+            checks += len(info["checks"])
+        if (
+            checks != last["eligible"]
+            or checks < last["replay"]
+            or min(exact) != rows[0]["batch"]
+        ):
+            raise ValueError("Missing state coverage or output mismatch")
+        return {**out, "verified_steps": checks}
+    if len(rows) < 5:
+        raise ValueError("Need at least three steady rounds")
+    counts = [b["replay"] - a["replay"] for a, b in itertools.pairwise(stats[1:])]
+    if min(counts) <= 0:
+        raise ValueError("A steady round did not use the graph")
+    rates = [r["tps"] for r in rows[2:]]
+    control = [r["tps"] for r in base[2:]]
+    return {
+        **out,
+        "exact": exact[2:],
+        "steady_replays": counts,
+        "tps": rates,
+        "control_tps": control,
+        "relative": statistics.median(rates) / statistics.median(control),
+        "wins": sum(x > y for x, y in zip(rates, control, strict=True)),
+    }
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("candidate", type=Path)
+    parser.add_argument("reference", type=Path)
+    args = parser.parse_args()
+    print(json.dumps(compare(args.candidate, args.reference)))

@@ -134,6 +134,33 @@ class MixKVPerfDatasetTest(unittest.TestCase):
                                capture_output=True, text=True)
             self.assertEqual(r.returncode, 2, r.stderr)
 
+    def test_graph_comparison_excludes_settling_batch(self):
+        check = runpy.run_path(str(PERF / "check_decode_graph.py"))["compare"]
+        with tempfile.TemporaryDirectory() as tmp:
+            graph, eager = [Path(tmp) / name for name in ("graph", "eager")]
+            def write(path, capture, audit=False, corrupt=False):
+                with path.open("w") as f:
+                    for i in range(-1, 4):
+                        state = dict.fromkeys(["conv", "ssm", "key", "value"], "same")
+                        if corrupt and i == 2:
+                            state["key"] = "changed"
+                        print("MIXGRAPH", json.dumps({"capture": int(capture), "replay": i + 2 if capture else 0,
+                              "eligible": i + 2, "checks": [state] if audit else []}), file=f)
+                        print("RESULT", json.dumps({"run": i, "batch": 1, "length": 320, "tokens": 1,
+                              "mib": 8192, "chunk": 8192, "mode": "packed", "ids": [[i]],
+                              "tps": 1000 if i < 1 else i, "mixed_graph": capture, "audit_state": audit}), file=f)
+            write(graph, True)
+            write(eager, False)
+            result = check(graph, eager)
+            self.assertEqual(result["steady_replays"], [1, 1, 1])
+            self.assertEqual(result["tps"], [1, 2, 3])
+            write(graph, True, audit=True)
+            write(eager, False, audit=True)
+            self.assertEqual(check(graph, eager)["verified_steps"], 5)
+            write(eager, False, audit=True, corrupt=True)
+            with self.assertRaises(ValueError):
+                check(graph, eager)
+
     def test_budget_mix_and_timing(self):
         with patch.object(sys, "path", [str(PERF), *sys.path]):
             probe = runpy.run_path(str(PERF / "run_budget.py"))

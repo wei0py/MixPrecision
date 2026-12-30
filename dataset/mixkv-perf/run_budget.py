@@ -142,6 +142,14 @@ def mlp_replay(forward, batch, counters):
 
 
 class BudgetWorker:
+    def install_mixed_graph(self, enabled, audit, all_bf16):
+        from vllm_ascend.attention.mixed_decode_graph import MixedDecodeGraph
+
+        self._mixed_graph = MixedDecodeGraph(self.get_model(), enabled, audit, all_bf16)
+
+    def mixed_graph_stats(self):
+        return self._mixed_graph.stats()
+
     def install_mlp_replay(self, batch):
         from vllm.model_executor.models.qwen3_moe import Qwen3MoeMLP
 
@@ -194,7 +202,35 @@ def main():
         action="store_true",
         help="Replay dense Qwen MLPs only, keeping the model eager",
     )
+    p.add_argument(
+        "--mixed-graph",
+        action="store_true",
+        help="Capture fixed mixed decode inside the eager runner",
+    )
+    p.add_argument(
+        "--audit-state",
+        action="store_true",
+        help="Fingerprint active KV and GDN rows after each eligible step. Exclude these runs from timing.",
+    )
+    p.add_argument(
+        "--packed-bf16",
+        action="store_true",
+        help="Request all BF16 rows on the packed backend as a matched control",
+    )
     a = p.parse_args()
+    if a.packed_bf16 and (a.mode != "packed" or a.interleave):
+        p.error("Packed BF16 requires packed mode without interleaving")
+    mixed_probe = a.mixed_graph or a.audit_state
+    if mixed_probe and (
+        a.mode != "packed"
+        or a.graph
+        or a.mlp_graph
+        or a.event_profile
+        or a.host_profile
+    ):
+        p.error("Mixed decode graph requires packed mode without other probes")
+    if mixed_probe and os.getenv("MIXKV_EXPERIMENT_ND") != "1":
+        p.error("Mixed decode graph needs native ND")
     if a.mlp_graph and (a.graph or a.host_profile or a.event_profile):
         p.error("Run the MLP graph trial separately")
     if a.event_profile and a.host_profile:
@@ -227,7 +263,7 @@ def main():
         }
     worker = (
         {"worker_extension_cls": "run_budget.BudgetWorker"}
-        if profiling or a.mlp_graph
+        if profiling or a.mlp_graph or mixed_probe
         else {}
     )
     engine = LLM(
@@ -260,6 +296,10 @@ def main():
     )
     if a.mlp_graph:
         engine.collective_rpc("install_mlp_replay", args=(a.batch,))
+    if mixed_probe:
+        engine.collective_rpc(
+            "install_mixed_graph", args=(a.mixed_graph, a.audit_state, a.packed_bf16)
+        )
     records = Path(__file__).with_name("mixed-3way.jsonl").read_text().splitlines()
     pool = engine.get_tokenizer().encode(
         "\n".join(json.loads(r)["prompt"] for r in records), add_special_tokens=False
@@ -273,7 +313,11 @@ def main():
                 max_tokens=limit,
                 min_tokens=limit,
                 ignore_eos=True,
-                extra_args={"kv_cache_precision": precision(i, a.batch, a.interleave)}
+                extra_args={
+                    "kv_cache_precision": "bf16"
+                    if a.packed_bf16
+                    else precision(i, a.batch, a.interleave)
+                }
                 if config
                 else None,
             )
@@ -305,6 +349,9 @@ def main():
             print("MLP", json.dumps(counts), flush=True)
             if run >= 0 and counts["captures"] != counts["layers"]:
                 raise RuntimeError("Not all dense MLPs were captured")
+        if mixed_probe:
+            (stats,) = engine.collective_rpc("mixed_graph_stats")
+            print("MIXGRAPH", json.dumps(stats), flush=True)
         ids = [list(o.outputs[0].token_ids) for o in outputs]
         if len(ids) != a.batch or any(len(row) != limit for row in ids):
             raise RuntimeError("Incomplete generation")
@@ -326,6 +373,9 @@ def main():
                     "chunk": a.chunk,
                     "graph_requested": a.graph,
                     "mlp_graph": a.mlp_graph,
+                    "mixed_graph": a.mixed_graph,
+                    "audit_state": a.audit_state,
+                    "packed_bf16": a.packed_bf16,
                     "timing": metrics(outputs) if a.metrics else None,
                 }
             ),
