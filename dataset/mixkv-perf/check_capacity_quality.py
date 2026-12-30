@@ -36,6 +36,8 @@ def summarize(record):
         "kind": record["kind"],
         "resident": record.get("resident", 12),
         "min_steps": record.get("min_steps", 1),
+        "nd_tile": record.get("nd_tile"),
+        "unpad_gdn": record.get("unpad_gdn", False),
         "compact_static_nd": record.get("compact_static_nd", False),
         "reserve_generation": record.get("reserve_generation", False),
         "replay": record["replay"],
@@ -58,6 +60,8 @@ def check(path):
             "resident",
             "reserve_generation",
             "min_steps",
+            "nd_tile",
+            "unpad_gdn",
             "compact_static_nd",
         )
     ):

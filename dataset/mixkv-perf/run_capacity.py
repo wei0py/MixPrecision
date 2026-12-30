@@ -9,6 +9,14 @@ from run_budget import BudgetWorker, metrics, precision, prompts_for
 
 
 class CapacityWorker(BudgetWorker):
+    def start_teacher(self, prompts, targets):
+        from capacity_teacher import install
+
+        self._finish_teacher = install(self.model_runner, prompts, targets)
+
+    def finish_teacher(self):
+        return self._finish_teacher()
+
     def select_capacity(self, path, batch, eager, resident, min_steps=1):
         from vllm_ascend.attention.mixed_kv import active_mixed_kv_step
 
@@ -40,6 +48,8 @@ class CapacityWorker(BudgetWorker):
                 peaks["units"] = max(peaks["units"], packed.used_units)
                 peaks["pages"] = max(peaks["pages"], packed.used_pages)
                 peaks["address_rows"] = packed.addresses.shape[0]
+                peaks["logical_block"] = getattr(packed, "logical_block_size", 640)
+                peaks["actual_tile"] = getattr(packed, "c8_tile", 128)
             return forward(*args, **kwargs)
 
         model.forward = measure
@@ -79,7 +89,7 @@ def main():
     )
     p.add_argument("--batch", type=int, choices=(8, 16, 24, 32), required=True)
     p.add_argument("--length", type=int, choices=(16384, 32768), required=True)
-    p.add_argument("--tokens", type=int, choices=(96, 512, 1024, 2048), default=96)
+    p.add_argument("--tokens", type=int, choices=(96, 512, 1024, 2048, 3072), default=96)
     p.add_argument("--mib", type=int, default=13312)
     p.add_argument("--eager", action="store_true", help="Disable both decode graphs")
     p.add_argument(
@@ -87,6 +97,9 @@ def main():
         action="store_true",
         help="Warm two extra full pairs before measurement",
     )
+    p.add_argument("--teacher", action="store_true")
+    p.add_argument("--nd-tile", type=int, choices=(128, 256, 512))
+    p.add_argument("--unpad-gdn", action="store_true")
     p.add_argument("--compact-static-nd", action="store_true")
     p.add_argument("--reserve-generation", action="store_true")
     p.add_argument("--min-steps", type=int, default=1)
@@ -94,6 +107,8 @@ def main():
     p.add_argument("--chunk", type=int)
     p.add_argument("--interleave", action="store_true")
     a = p.parse_args()
+    if (a.nd_tile or a.unpad_gdn) and not a.compact_static_nd:
+        p.error("ND layout options require --compact-static-nd")
     if a.min_steps < 1 or (a.min_steps > 1 and not a.resident):
         p.error("Delayed capture requires resident graphs and positive step count")
     if a.resident < 0 or (a.eager and a.resident):
@@ -113,7 +128,7 @@ def main():
         enable_prefix_caching=False,
         tensor_parallel_size=1,
         max_model_len=a.length + a.tokens,
-        block_size=128,
+        block_size=1024 if a.nd_tile else 128,
         max_num_seqs=32,
         max_num_batched_tokens=chunk,
         enable_chunked_prefill=True,
@@ -124,6 +139,8 @@ def main():
                 "enabled": True,
                 "trace": False,
                 "packed_pages": True,
+                **({"nd_unpad_gdn": True} if a.unpad_gdn else {}),
+                **({"nd_c8_tile": a.nd_tile} if a.nd_tile else {}),
                 **({"compact_static_nd": True} if a.compact_static_nd else {}),
                 **({"reserve_generation": True} if a.reserve_generation else {}),
                 "paged_qdq": False,
@@ -137,6 +154,12 @@ def main():
     pool = engine.get_tokenizer().encode(
         "\n".join(json.loads(r)["prompt"] for r in records), add_special_tokens=False
     )
+    if a.teacher:
+        if a.eager or a.interleave or a.quality or a.settle:
+            p.error("Teacher checks require a dedicated graph run in default order")
+        from capacity_teacher import evaluate
+
+        return evaluate(engine, a, pool)
     if a.quality:
         if a.tokens < 256 or a.eager or a.interleave:
             p.error(
@@ -177,6 +200,11 @@ def main():
             if len(ids) != a.batch or any(len(x) != limit for x in ids):
                 raise RuntimeError("Incomplete batch")
             (stats,) = engine.collective_rpc("capacity_stats")
+            if a.nd_tile and (stats["logical_block"], stats["actual_tile"]) != (
+                1024,
+                a.nd_tile,
+            ):
+                raise RuntimeError("Requested ND layout not active")
             timings = metrics(out)
             first = min(o.metrics.last_token_ts for o in out)
             row = dict(
@@ -186,6 +214,8 @@ def main():
                 tokens=a.tokens,
                 reserve_generation=a.reserve_generation,
                 compact_static_nd=a.compact_static_nd,
+                nd_tile=a.nd_tile,
+                unpad_gdn=a.unpad_gdn,
                 eager_only=a.eager,
                 resident=a.resident,
                 min_steps=a.min_steps,

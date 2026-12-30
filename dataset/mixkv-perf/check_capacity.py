@@ -25,6 +25,10 @@ def summarize(rows):
         k: rows[0].get(k, default)
         for k, default in (
             ("tokens", 96),
+            ("nd_tile", None),
+            ("unpad_gdn", False),
+            ("logical_block", 640),
+            ("actual_tile", 128),
             ("reserve_generation", False),
             ("compact_static_nd", False),
             ("chunk", length // 2),
@@ -34,8 +38,15 @@ def summarize(rows):
             ("settle", False),
         )
     }
-    if options["tokens"] not in (96, 512, 1024, 2048):
+    if options["tokens"] not in (96, 512, 1024, 2048, 3072):
         raise ValueError("Unsupported output length")
+    if options["nd_tile"] is not None and (
+        options["nd_tile"] not in (128, 256, 512)
+        or options["actual_tile"] != options["nd_tile"]
+        or options["logical_block"] != 1024
+        or not options["compact_static_nd"]
+    ):
+        raise ValueError("Inconsistent ND page geometry")
     for row in rows:
         if any(row.get(k) != rows[0].get(k) for k in options):
             raise ValueError("Changed scheduling or graph settings")
@@ -139,6 +150,10 @@ def read_log(log):
                 row.get("min_steps", 1) != ref.get("min_steps", 1)
                 or row.get("tokens", 96) != ref.get("tokens", 96)
                 or any(
+                    row.get(k) != ref.get(k)
+                    for k in ("nd_tile", "logical_block", "actual_tile", "unpad_gdn")
+                )
+                or any(
                     row.get(k, False) != ref.get(k, False)
                     for k in ("reserve_generation", "compact_static_nd", "eager_only")
                 )
@@ -177,9 +192,8 @@ def compare(rows, reference):
     ):
         if a[key] != b[key]:
             raise ValueError(f"Reference differs in {key}")
-    if (
-        a["capacity"] != b["capacity"]
-        and a["compact_static_nd"] == b["compact_static_nd"]
+    if a["capacity"] != b["capacity"] and all(
+        a[k] == b[k] for k in ("compact_static_nd", "logical_block", "unpad_gdn")
     ):
         raise ValueError("Unexpected change in physical capacity")
     for path in ("bf16", "fused"):

@@ -16,6 +16,33 @@ PERF = ROOT / "dataset" / "mixkv-perf"
 
 
 class MixKVPerfDatasetTest(unittest.TestCase):
+    def test_teacher_reorders_and_skips_prefill(self):
+        import numpy as np
+
+        class Tokens(np.ndarray):
+            device = "cpu"
+            def copy_(self, values):
+                self[:] = values
+
+        def sample(*args):
+            return (SimpleNamespace(sampled_token_ids=np.array([[2], [3]]).view(Tokens)),)
+
+        prompts = [[1] * 64, [2] * 64]
+        runner = SimpleNamespace(sample=sample, req_states=SimpleNamespace(
+            all_token_ids=SimpleNamespace(gpu=np.asarray(prompts))))
+        batch = SimpleNamespace(req_ids=["b", "a"], idx_mapping_np=[1, 0],
+                                query_start_loc_np=[0, 32, 64], num_computed_tokens_np=[0, 0])
+        mock = SimpleNamespace(precision=None, prompts_for=None)
+        torch = SimpleNamespace(tensor=lambda x, **kwargs: np.asarray(x))
+        with patch.dict(sys.modules, {"run_budget": mock, "torch": torch}):
+            install = runpy.run_path(str(PERF / "capacity_teacher.py"))["install"]
+            finish = install(runner, prompts, [[3], [4]])
+            self.assertEqual(runner.sample(None, batch, None)[0].sampled_token_ids.tolist(), [[2], [3]])
+            batch.num_computed_tokens_np = [32, 32]
+            self.assertEqual(runner.sample(None, batch, None)[0].sampled_token_ids.tolist(), [[4], [3]])
+            self.assertEqual(finish(), [0, 1])
+            self.assertIs(runner.sample, sample)
+
     def test_capacity_steady_pairs(self):
         summarize = runpy.run_path(str(PERF / "check_capacity.py"))["summarize"]
         rows = []
@@ -32,6 +59,12 @@ class MixKVPerfDatasetTest(unittest.TestCase):
         result = summarize(rows)
         self.assertEqual(result["relative"], 2)
         self.assertEqual(result["capacity"], 1000)
+        wide = [r | {"nd_tile": 512, "logical_block": 1024, "actual_tile": 512,
+                     "compact_static_nd": True, "unpad_gdn": True} for r in rows]
+        self.assertEqual(summarize(wide)["nd_tile"], 512)
+        for change in ({"actual_tile": 128}, {"logical_block": 640}, {"compact_static_nd": False}):
+            with self.assertRaisesRegex(ValueError, "geometry"):
+                summarize([r | change for r in wide])
         long_rows = [row | {"tokens": 1024, "ids": [[7] * (4 if row["run"] < 0 else 1024)] * 8}
                      for row in rows]
         self.assertEqual(summarize(long_rows)["fused"]["tps"], 4096)

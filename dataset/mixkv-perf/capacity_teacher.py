@@ -1,0 +1,130 @@
+"""Offline-only greedy agreement at identical BF16 prefixes. Never used for timing."""
+
+import json
+
+from run_budget import precision, prompts_for
+
+
+def install(runner, prompts, targets):
+    import torch
+
+    original = runner.sample
+    n = len(prompts[0])
+    steps = len(targets[0])
+    keys = {tuple(ids[:64]): i for i, ids in enumerate(prompts)}
+    if len(keys) != len(prompts):
+        raise ValueError("Expected unique prompt prefixes")
+    owners = {}
+    seen = [0] * len(prompts)
+    differences = [0] * len(prompts)
+
+    def sample(hidden_states, input_batch, grammar_output):
+        result = original(hidden_states, input_batch, grammar_output)
+        tokens = result[0].sampled_token_ids
+        if tokens.shape != (len(input_batch.req_ids), 1):
+            raise RuntimeError("Expected one sampled token per row")
+        actual = tokens[:, 0].tolist()
+        forced = actual.copy()
+        for i, request in enumerate(input_batch.req_ids):
+            if request not in owners:
+                slot = int(input_batch.idx_mapping_np[i])
+                signature = runner.req_states.all_token_ids.gpu[slot, :64].tolist()
+                owners[request] = keys[tuple(signature)]
+            row = owners[request]
+            pos = (
+                int(input_batch.num_computed_tokens_np[i])
+                + int(
+                    input_batch.query_start_loc_np[i + 1]
+                    - input_batch.query_start_loc_np[i]
+                )
+                - n
+            )
+            if pos < 0:
+                continue
+            if pos != seen[row] or pos >= steps:
+                raise RuntimeError("Unexpected prefix position")
+            forced[i] = targets[row][pos]
+            differences[row] += int(actual[i] != forced[i])
+            seen[row] += 1
+        tokens.copy_(
+            torch.tensor(forced, dtype=tokens.dtype, device=tokens.device)[:, None]
+        )
+        return result
+
+    def finish():
+        runner.sample = original
+        if seen != [steps] * len(prompts) or len(owners) != len(prompts):
+            raise RuntimeError("Incomplete prefix coverage")
+        return differences
+
+    runner.sample = sample
+    return finish
+
+
+def evaluate(engine, a, pool):
+    from vllm import SamplingParams
+
+    prompts = prompts_for(pool, a.length, a.batch)
+    target = None
+    for path, steps in (
+        ("bf16", 4),
+        ("bf16", a.tokens),
+        ("bf16", a.tokens),
+        ("fused", a.tokens),
+    ):
+        engine.collective_rpc(
+            "select_capacity", args=(path, a.batch, False, a.resident, a.min_steps)
+        )
+        if target is not None:
+            engine.collective_rpc(
+                "start_teacher", args=([p["prompt_token_ids"] for p in prompts], target)
+            )
+        params = [
+            SamplingParams(
+                temperature=0,
+                ignore_eos=True,
+                min_tokens=steps,
+                max_tokens=steps,
+                extra_args={
+                    "kv_cache_precision": "bf16"
+                    if path == "bf16"
+                    else precision(i, a.batch)
+                },
+            )
+            for i in range(a.batch)
+        ]
+        out = engine.generate(prompts, params, use_tqdm=False)
+        ids = [list(o.outputs[0].token_ids) for o in out]
+        if len(ids) != a.batch or any(len(row) != steps for row in ids):
+            raise RuntimeError("Incomplete teacher batch")
+        if target is not None:
+            (diff,) = engine.collective_rpc("finish_teacher")
+            (stats,) = engine.collective_rpc("capacity_stats")
+            if a.nd_tile and (stats["logical_block"], stats["actual_tile"]) != (
+                1024,
+                a.nd_tile,
+            ):
+                raise RuntimeError("Requested ND layout not active")
+            if ids != target or (path == "bf16" and any(diff)):
+                raise RuntimeError("Teacher replay or reference mismatch")
+            print(
+                "TEACHER",
+                json.dumps(
+                    {
+                        "path": path,
+                        "length": a.length,
+                        "batch": a.batch,
+                        "tokens": steps,
+                        "nd_tile": a.nd_tile,
+                        "unpad_gdn": a.unpad_gdn,
+                        "mib": a.mib,
+                        "resident": a.resident,
+                        "min_steps": a.min_steps,
+                        "changed": diff,
+                        "replay": stats["replay"],
+                    }
+                ),
+                flush=True,
+            )
+        elif steps == a.tokens:
+            target = ids

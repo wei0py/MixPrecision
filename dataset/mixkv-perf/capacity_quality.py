@@ -76,6 +76,11 @@ def evaluate(engine, a, pool):
         ]
         out = engine.generate(prompts, params, use_tqdm=False)
         (stats,) = engine.collective_rpc("capacity_stats")
+        if a.nd_tile and (stats["logical_block"], stats["actual_tile"]) != (
+            1024,
+            a.nd_tile,
+        ):
+            raise RuntimeError("Requested ND layout not active")
         if len(out) != len(prompts) or not all(o.finished for o in out):
             raise RuntimeError("Incomplete quality batch")
         return [o.outputs[0].text for o in out], stats["replay"]
@@ -133,6 +138,8 @@ def evaluate(engine, a, pool):
                     "reserve_generation": a.reserve_generation,
                     "compact_static_nd": a.compact_static_nd,
                     "resident": a.resident,
+                    "nd_tile": a.nd_tile,
+                    "unpad_gdn": a.unpad_gdn,
                     "min_steps": a.min_steps,
                     "kind": kind,
                     "replay": replays,

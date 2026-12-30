@@ -1,0 +1,389 @@
+diff --git a/docs/source/user_guide/configuration/additional_config.md b/docs/source/user_guide/configuration/additional_config.md
+index 8c4b83d..63cb3ad 100644
+--- a/docs/source/user_guide/configuration/additional_config.md
++++ b/docs/source/user_guide/configuration/additional_config.md
+@@ -96,5 +96,7 @@ transfer or offload. Recurrent GDN state uses the original cache layout.
+ | `packed_pages` | `false` | Use a shared variable-width KV pool for one full-attention group in a dense or GDN hybrid model. |
+ | `reserve_generation` | `false` | Reserve packed KV units through the last input token of each admitted generation. Requires enabled packed pages. Can reduce recomputation for fixed output lengths and overestimate memory for early stops. |
+-| `compact_static_nd` | `false` | Omit unused per-row scales in experimental static ND mode only. Requires packed two-unit pages, 640 rows, four KV heads and head size 256. |
++| `compact_static_nd` | `false` | Omit unused per-row scales in experimental static ND mode only. Requires packed two-unit pages, 640 or 1024 rows, four KV heads and head size 256. Wide pages use paged decode. |
++| `nd_c8_tile` | `128` | INT8 rows per attention tile. Compact static ND with 1024 rows also supports 256 and 512. |
++| `nd_unpad_gdn` | `false` | Remove attention alignment padding from separate compact GDN slots. Requires compact static ND, fixed memory, synchronous TP1 and three unsharded recurrent groups without prefix sharing or speculation. |
+ | `packed_int4` | `false` | Split the packed pool into smaller units so BF16, INT8 and INT4 pages use four, two and one unit respectively. Requires `packed_pages`. |
+ | `optimize_decode` | `false` | In a decode-only batch, read quantized data and scales together and merge formats into one FIA call per layer. Applies to fixed and packed pages. |
+diff --git a/tests/ut/attention/test_experimental_nd.py b/tests/ut/attention/test_experimental_nd.py
+index ec930e6..9e02daf 100644
+--- a/tests/ut/attention/test_experimental_nd.py
++++ b/tests/ut/attention/test_experimental_nd.py
+@@ -132,2 +132,48 @@ def test_compact_page_accounting(monkeypatch):
+     with pytest.raises(ValueError):
+         packed_page_bytes(spec, 4, config)
++
++
++@pytest.mark.parametrize("tile", [128, 256, 512])
++def test_large_nd_virtual_table(tile):
++    block = 1024
++    addresses = torch.tensor([[-1, -1], [6, 4], [2, -1], [1, -1], [5, 3]])
++    step = SimpleNamespace(
++        request_ids=("a", "b"),
++        formats={"a": ("int8", False), "b": ("bf16", False)},
++        packed=SimpleNamespace(addresses=addresses, kernel_block_size=128, logical_block_size=block, c8_tile=tile),
++    )
++    pages = torch.tensor([[2, 3, 999], [1, 4, 999]])
++    meta = SimpleNamespace(
++        block_tables=(pages[..., None] * 8 + torch.arange(8)).flatten(1),
++        slot_mapping=torch.tensor([3 * block, 4 * block + 512]),
++        seq_lens_list=[1025, 1537],
++    )
++    high, low = groups(step, meta, block, 0)
++    assert high[2].tolist() == [1536]
++    assert high[3].tolist() == [[6, 4, 5, 3, 0, 0]]
++    assert low[2].tolist() == [1024]
++    n = block // tile
++    assert low[3].tolist() == [[*range(2 * n, 3 * n), *range(n, 2 * n), *([0] * n)]]
++    buf = torch.full((3 * 2 * block * 1024 + 128,), 91, dtype=torch.uint8)
++    cache = buf[64:-64].view(3, 2, block, 4, 256)[:, 0]
++    packed_view(cache, False, 0).fill_(0)
++    packed_view(cache, True, 1).fill_(1)
++    mid = buf.numel() // 2
++    assert (buf[64:mid] == 0).all()
++    assert (buf[mid:-64] == 1).all()
++    assert (buf[:64] == 91).all() and (buf[-64:] == 91).all()
++
++
++def test_nd_state_groups_keep_original_spec(monkeypatch):
++    from vllm.v1.kv_cache_interface import KVCacheGroup, MambaSpec
++
++    from vllm_ascend.core.kv_cache_config_builder import _nd_state_groups
++
++    monkeypatch.setattr("vllm_ascend.core.compact_gdn.state_rows", lambda config: 97)
++    cfg = SimpleNamespace(additional_config={"mixed_kv_cache_config": {"nd_unpad_gdn": True}})
++    spec = MambaSpec(block_size=1024, shapes=((64,),), dtypes=(torch.float32,), page_size_padded=512)
++    groups_ = [KVCacheGroup({str(k): spec}, None, 1024) for k in range(4)]
++    compact = _nd_state_groups(cfg, groups_, 1)
++    assert compact[1] is groups_[1]
++    assert compact[0].kv_cache_specs["0"].page_size_bytes == 256
++    assert groups_[0].kv_cache_specs["0"].page_size_bytes == 512
+diff --git a/vllm_ascend/ascend_config.py b/vllm_ascend/ascend_config.py
+index 7da145a..5da734f 100644
+--- a/vllm_ascend/ascend_config.py
++++ b/vllm_ascend/ascend_config.py
+@@ -678,7 +678,13 @@ class MixedKVCacheConfig:
+     reserve_generation: bool = False
+     compact_static_nd: bool = False
++    nd_c8_tile: int = 128
++    nd_unpad_gdn: bool = False
+
+     @model_validator(mode="after")
+     def _validate_decode_paths(self):
++        if self.nd_unpad_gdn and not self.compact_static_nd:
++            raise ValueError("Unpadded GDN requires compact static ND")
++        if self.nd_c8_tile not in (128, 256, 512) or (self.nd_c8_tile != 128 and not self.compact_static_nd):
++            raise ValueError("Large C8 tiles require compact static ND and 256 or 512 rows.")
+         if self.compact_static_nd and not (self.enabled and self.packed_pages and not self.packed_int4):
+             raise ValueError("compact_static_nd requires enabled two-unit packed pages.")
+diff --git a/vllm_ascend/attention/experimental_nd.py b/vllm_ascend/attention/experimental_nd.py
+index 1899b2a..25efc25 100644
+--- a/vllm_ascend/attention/experimental_nd.py
++++ b/vllm_ascend/attention/experimental_nd.py
+@@ -42,19 +42,20 @@ def views(cache, low):
+ def packed_view(cache, low, value):
+     # Repartition only this layer's reservation as two contiguous planes.
+-    # One unit holds 320 BF16 or 640 INT8 rows. Leave scale padding unused.
++    # One unit stores a full INT8 page or half a BF16 page.
+     units = cache.shape[0]
+-    width = cache.shape[-1]
+-    if (width not in (256, 260) or cache.shape[1:] != (640, 4, width)
+-            or cache.stride() != (2 * 640 * 4 * width, 4 * width, width, 1)):
++    block, width = cache.shape[1], cache.shape[-1]
++    if (block not in (640, 1024) or width not in (256, 260) or cache.shape[1:] != (block, 4, width)
++            or cache.stride() != (2 * block * 4 * width, 4 * width, width, 1)):
+         raise ValueError((cache.shape, cache.stride()))
+-    offset = cache.storage_offset() + value * units * 640 * 1024
+-    plane = cache.as_strided((units * 640, 1024), (1024, 1), offset)
++    offset = cache.storage_offset() + value * units * block * 1024
++    plane = cache.as_strided((units * block, 1024), (1024, 1), offset)
+     return plane.view(torch.int8 if low else torch.bfloat16).view(-1, 1024)
+
+
+-def packed_slots(units, offsets, low):
++def packed_slots(units, offsets, low, block=640):
++    half = block // 2
+     if low:
+-        return units[:, 0] * 640 + offsets
+-    return torch.where(offsets < 320, units[:, 0], units[:, 1]) * 320 + offsets % 320
++        return units[:, 0] * block + offsets
++    return torch.where(offsets < half, units[:, 0], units[:, 1]) * half + offsets % half
+
+
+@@ -73,5 +74,6 @@ def groups(step, metadata, block, pitch, singles=None):
+     table = metadata.block_tables
+     slots = metadata.slot_mapping
+-    sub = torch.arange(block // 128, device=table.device, dtype=torch.int32)
++    parts = block // getattr(step.packed, "c8_tile", 128)
++    sub = torch.arange(parts, device=table.device, dtype=torch.int32)
+     fast = step.packed is not None and os.getenv("MIXKV_FAST_IO") == "1"
+     for fmt in ("bf16", "int8"):
+@@ -94,5 +96,5 @@ def groups(step, metadata, block, pitch, singles=None):
+         else:
+             addresses = step.packed.addresses
+-            loc = packed_slots(addresses.index_select(0, pos // block), pos % block, low)
++            loc = packed_slots(addresses.index_select(0, pos // block), pos % block, low, block)
+             kernel = step.packed.kernel_block_size or block
+             if block % kernel:
+@@ -107,6 +109,6 @@ def groups(step, metadata, block, pitch, singles=None):
+             logical = torch.where(mask < sizes[:, None], logical, 0)
+             units = addresses.index_select(0, logical.flatten()).view(*logical.shape, 2)
+-            mapped = (units[..., :1] * 5 + sub if low else units).flatten(1).int()
+-            mapped = torch.where((mask < sizes[:, None])[:, :, None].expand(-1, -1, 5 if low else 2).flatten(1),
++            mapped = (units[..., :1] * parts + sub if low else units).flatten(1).int()
++            mapped = torch.where((mask < sizes[:, None])[:, :, None].expand(-1, -1, parts if low else 2).flatten(1),
+                                  mapped, 0)
+         lens = [metadata.seq_lens_list[i] for i in rows]
+@@ -122,14 +124,16 @@ def short_plan(step, metadata, pitch):
+     info = [[int(step.formats[r][0] == "int8"), end] for r, end in zip(step.request_ids, ends, strict=True)]
+     quant, end = torch.tensor(info, dtype=torch.long, device="cpu").to(slots.device, non_blocking=True).unbind(1)
+-    logical = slots // 640
++    block = getattr(step.packed, "logical_block_size", 640)
++    half = block // 2
++    logical = slots // block
+     if step.packed is not None:
+         a, b = step.packed.addresses.index_select(0, logical).unbind(1)
+-        first = a * (quant + 1) * 320
+-        second = torch.where(quant == 1, first, b * 320 - 320)
++        first = a * (quant + 1) * half
++        second = torch.where(quant == 1, first, b * half - half)
+     else:
+         first = logical * pitch * (quant + 1)
+         second = first
+-    offset = slots % 640
+-    dst = torch.where(offset < 320, first, second) + offset
++    offset = slots % block
++    dst = torch.where(offset < half, first, second) + offset
+     return torch.stack((quant, dst, first, second, end), dim=1).contiguous(), ends, (max(lengths) + 7) // 8
+
+@@ -213,5 +217,5 @@ def forward_nd(impl, step, query, key, value, caches, metadata, output):
+         if (step.packed.conversions is not None or step.packed.addresses.shape[1] != 2
+                 or caches[0].dtype != torch.uint8 or caches[0].shape != caches[1].shape
+-                or caches[1].data_ptr() - caches[0].data_ptr() != 640 * 4 * caches[0].shape[-1]):
++                or caches[1].data_ptr() - caches[0].data_ptr() != caches[0].shape[1] * 4 * caches[0].shape[-1]):
+             raise ValueError("Expected two-unit packed layout without downshifts")
+     else:
+@@ -229,4 +233,6 @@ def forward_nd(impl, step, query, key, value, caches, metadata, output):
+
+     block = caches[0].shape[1]
++    if packed and (step.packed.logical_block_size != block or block % step.packed.c8_tile):
++        raise ValueError("Inconsistent packed ND block geometry")
+     pitch = caches[0].stride(0) // 1024
+     if not hasattr(impl, "_nd_scale"):
+@@ -267,13 +273,13 @@ def forward_nd(impl, step, query, key, value, caches, metadata, output):
+                 # Physical positions are identical across all full attention layers.
+                 if id(plan) not in step._nd_slots:
+-                    dst = packed_slots(plan.write_pages, plan.write_offsets, low)
++                    dst = packed_slots(plan.write_pages, plan.write_offsets, low, block)
+                     src = None if plan.query_ends == plan.kv_ends else packed_slots(
+-                        plan.read_pages, plan.read_offsets, low
++                        plan.read_pages, plan.read_offsets, low, block
+                     )
+                     step._nd_slots[id(plan)] = dst, src
+                 dst, src = step._nd_slots[id(plan)]
+             elif packed:
+-                dst = packed_slots(plan.write_pages, plan.write_offsets, low)
+-                src = packed_slots(plan.read_pages, plan.read_offsets, low)
++                dst = packed_slots(plan.write_pages, plan.write_offsets, low, block)
++                src = packed_slots(plan.read_pages, plan.read_offsets, low, block)
+             else:
+                 dst = plan.write_pages * stride + plan.write_offsets
+@@ -322,5 +328,5 @@ def forward_nd(impl, step, query, key, value, caches, metadata, output):
+     for low, idx, loc, table, lens in plans:
+         k, v, q = (x[idx].contiguous() for x in (key, value, query))
+-        tile = 320 if packed and not low else 128
++        tile = (step.packed.c8_tile if low else block // 2) if packed else 128
+         pages = [flat.view(-1, tile, 1024) for flat in planes(low)]
+         if low:
+@@ -335,5 +341,5 @@ def forward_nd(impl, step, query, key, value, caches, metadata, output):
+         elif low:
+             result = decode_paged_c8(q, *pages, *(s.unsqueeze(2) for s in scales), table, lens,
+-                                     num_heads=16, num_kv_heads=4, block_size=128, softmax_scale=impl.scale)
++                                     num_heads=16, num_kv_heads=4, block_size=tile, softmax_scale=impl.scale)
+         else:
+             result = npu.npu_fused_infer_attention_score(
+diff --git a/vllm_ascend/attention/mixed_decode_graph.py b/vllm_ascend/attention/mixed_decode_graph.py
+index c9caece..3c1e19a 100644
+--- a/vllm_ascend/attention/mixed_decode_graph.py
++++ b/vllm_ascend/attention/mixed_decode_graph.py
+@@ -94,4 +94,5 @@ def eligible(step, metadata, all_bf16=False, paged=False, batch=16, *, tail=Fals
+         or step.request_ids != step.decode_request_ids
+         or step.packed is None
++        or (not paged and getattr(step.packed, "logical_block_size", 640) != 640)
+         or step.packed.conversions is not None
+         or step.packed.addresses.shape[1] != 2
+@@ -398,5 +399,5 @@ class MixedDecodeGraph:
+                 self.counts["map_updates"] = self.counts.get("map_updates", 0) + 1
+                 if self.audit:
+-                    for old, new in zip(plans, groups(step, attn, 640, 0), strict=True):
++                    for old, new in zip(plans, groups(step, attn, step.packed.logical_block_size, 0), strict=True):
+                         if (
+                             lengths[old[0]] != new[4]
+@@ -406,5 +407,5 @@ class MixedDecodeGraph:
+                             raise RuntimeError("Fused replay map mismatch")
+             elif self.paged:
+-                plans = list(groups(step, attn, 640, 0))
++                plans = list(groups(step, attn, step.packed.logical_block_size, 0))
+                 lengths = {low: lens for low, _, _, _, lens in plans}
+             if self.graph is None:
+diff --git a/vllm_ascend/attention/mixed_kv.py b/vllm_ascend/attention/mixed_kv.py
+index 779446a..dda7ce5 100644
+--- a/vllm_ascend/attention/mixed_kv.py
++++ b/vllm_ascend/attention/mixed_kv.py
+@@ -35,4 +35,6 @@ class PackedKVStep:
+     used_pages: int
+     kernel_block_size: int | None = None
++    logical_block_size: int = 640
++    c8_tile: int = 128
+
+
+diff --git a/vllm_ascend/core/kv_cache_config_builder.py b/vllm_ascend/core/kv_cache_config_builder.py
+index 569dfbf..d17d676 100644
+--- a/vllm_ascend/core/kv_cache_config_builder.py
++++ b/vllm_ascend/core/kv_cache_config_builder.py
+@@ -233,6 +233,30 @@ def _plan_shared_backing(
+
+
++def _nd_state_groups(config, groups, attention_id):
++    """Recurrent slots have their own region, independent of attention page strides."""
++    from .compact_gdn import state_rows
++
++    options = (getattr(config, "additional_config", None) or {}).get("mixed_kv_cache_config", {})
++    if not options.get("nd_unpad_gdn"):
++        return groups
++    if not state_rows(config):
++        raise ValueError("ND state packing requires compact GDN.")
++    if len(groups) != 4 or any(group.unprojected_specs for group in groups):
++        raise ValueError("ND state packing requires unsharded GDN groups.")
++    return [
++        group if i == attention_id else replace(
++            group,
++            kv_cache_specs={
++                name: replace(spec, page_size_padded=None)
++                for name, spec in group.kv_cache_specs.items()
++            },
++        )
++        for i, group in enumerate(groups)
++    ]
++
++
+ def _packed_kv_config(vllm_config, groups, num_blocks: int) -> KVCacheConfig:
+     attention_id = packed_attention_group_id(groups)
++    groups = _nd_state_groups(vllm_config, groups, attention_id)
+     specs = groups[attention_id].kv_cache_specs
+     recurrent = [group for i, group in enumerate(groups) if i != attention_id]
+@@ -419,4 +443,5 @@ class AscendKVCacheConfigBuilder(DefaultKVCacheConfigBuilder):
+         if use_packed_kv(vllm_config):
+             attention_id = packed_attention_group_id(kv_cache_groups)
++            kv_cache_groups = _nd_state_groups(vllm_config, kv_cache_groups, attention_id)
+             attention = kv_cache_groups[attention_id]
+             recurrent = [group for i, group in enumerate(kv_cache_groups) if i != attention_id]
+diff --git a/vllm_ascend/core/mixed_kv_arena.py b/vllm_ascend/core/mixed_kv_arena.py
+index 6032412..d54e28c 100644
+--- a/vllm_ascend/core/mixed_kv_arena.py
++++ b/vllm_ascend/core/mixed_kv_arena.py
+@@ -76,7 +76,7 @@ def packed_page_bytes(spec, bf16_units: int = 2, config=None) -> int:
+
+             if os.getenv("MIXKV_EXPERIMENT_ND") != "1" or (
+-                bf16_units, spec.block_size, spec.num_kv_heads, spec.head_size
+-            ) != (2, 640, 4, 256):
+-                raise ValueError("Compact static scales require two-unit 640x4x256 experimental ND.")
++                bf16_units, spec.num_kv_heads, spec.head_size
++            ) != (2, 4, 256) or spec.block_size not in (640, 1024) or spec.block_size % options.get("nd_c8_tile", 128):
++                raise ValueError("Compact static scales require two-unit 640 or 1024 rows of 4x256 experimental ND.")
+             # Per-channel scales are held by the layer, never in the KV plane.
+             width -= 4
+diff --git a/vllm_ascend/ops/triton/packed_replay_map.py b/vllm_ascend/ops/triton/packed_replay_map.py
+index fc114e3..b5596cd 100644
+--- a/vllm_ascend/ops/triton/packed_replay_map.py
++++ b/vllm_ascend/ops/triton/packed_replay_map.py
+@@ -9,5 +9,5 @@ import triton.language as tl
+ @triton.jit
+ def _refresh(
+-    table, slots, addresses, rows, lengths, loc, out, stride, cols, ratio, LOW: tl.constexpr, TILE: tl.constexpr
++    table, slots, addresses, rows, lengths, loc, out, stride, cols, ratio, BLOCK: tl.constexpr, PARTS: tl.constexpr, LOW: tl.constexpr, TILE: tl.constexpr
+ ):
+     i = tl.program_id(0)
+@@ -15,20 +15,20 @@ def _refresh(
+     length = tl.load(lengths + row)
+     pos = tl.load(slots + row).to(tl.int32)
+-    offset = pos % 640
++    offset = pos % BLOCK
+     j = tl.arange(0, TILE)
+     if LOW:
+-        base = tl.load(addresses + 2 * (pos // 640)).to(tl.int32)
+-        dst = base * 640 + offset
+-        logical = j // 5
++        base = tl.load(addresses + 2 * (pos // BLOCK)).to(tl.int32)
++        dst = base * BLOCK + offset
++        logical = j // PARTS
+     else:
+-        base = tl.load(addresses + 2 * (pos // 640) + offset // 320).to(tl.int32)
+-        dst = base * 320 + offset % 320
++        base = tl.load(addresses + 2 * (pos // BLOCK) + offset // (BLOCK // 2)).to(tl.int32)
++        dst = base * (BLOCK // 2) + offset % (BLOCK // 2)
+         logical = j // 2
+     tl.store(loc + i, dst)
+-    valid = (j < cols) & (logical * 640 < length)
++    valid = (j < cols) & (logical * BLOCK < length)
+     page = tl.load(table + row * stride + logical * ratio, valid, other=0).to(tl.int32) // ratio
+     if LOW:
+         unit = tl.load(addresses + 2 * page, valid, other=0).to(tl.int32)
+-        mapped = unit * 5 + j % 5
++        mapped = unit * PARTS + j % PARTS
+     else:
+         mapped = tl.load(addresses + 2 * page + j % 2, valid, other=0).to(tl.int32)
+@@ -46,16 +46,18 @@ def refresh(step, attn, plans, order, indices):
+     slots = attn.slot_mapping
+     addr = step.packed.addresses
+-    kernel = step.packed.kernel_block_size or 640
++    block = getattr(step.packed, "logical_block_size", 640)
++    parts = block // getattr(step.packed, "c8_tile", 128)
++    kernel = step.packed.kernel_block_size or block
+     if (
+-        640 % kernel
++        block % kernel
+         or table.stride(1) != 1
+         or not slots.is_contiguous()
+         or not addr.is_contiguous()
+-        or addr.shape[0] * 640 >= 2**31
++        or addr.shape[0] * block >= 2**31
+     ):
+         raise ValueError("Unsupported packed replay layout")
+     sizes = torch.tensor(attn.seq_lens_list, dtype=torch.int32, device="cpu").to(table.device, non_blocking=True)
+     lengths = {}
+-    ratio = 640 // kernel
++    ratio = block // kernel
+     for low, _, loc, out, _ in plans:
+         width = out.shape[1]
+@@ -63,5 +65,5 @@ def refresh(step, attn, plans, order, indices):
+             not out.is_contiguous()
+             or not loc.is_contiguous()
+-            or width != triton.cdiv(table.shape[1], ratio) * (5 if low else 2)
++            or width != triton.cdiv(table.shape[1], ratio) * (parts if low else 2)
+         ):
+             raise ValueError("Unexpected graph buffers")
+@@ -78,4 +80,6 @@ def refresh(step, attn, plans, order, indices):
+             width,
+             ratio,
++            block,
++            parts,
+             low,
+             triton.next_power_of_2(width),
+diff --git a/vllm_ascend/worker/v2/model_runner.py b/vllm_ascend/worker/v2/model_runner.py
+index 2fe2146..69199a5 100644
+--- a/vllm_ascend/worker/v2/model_runner.py
++++ b/vllm_ascend/worker/v2/model_runner.py
+@@ -1493,4 +1493,6 @@ class NPUModelRunner(GPUModelRunner):
+                     self._packed_kv_addresses, packed_meta, self.kernel_block_sizes[attention_id]
+                 )
++                step.packed.logical_block_size = self.kv_cache_config.kv_cache_groups[attention_id].block_size
++                step.packed.c8_tile = self.ascend_config.mixed_kv_cache_config.nd_c8_tile
+             active_mixed_kv_step.set(step)
+         return batch
