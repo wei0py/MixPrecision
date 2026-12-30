@@ -32,6 +32,11 @@ class MixKVPerfDatasetTest(unittest.TestCase):
         result = summarize(rows)
         self.assertEqual(result["relative"], 2)
         self.assertEqual(result["capacity"], 1000)
+        long_rows = [row | {"tokens": 1024, "ids": [[7] * (4 if row["run"] < 0 else 1024)] * 8}
+                     for row in rows]
+        self.assertEqual(summarize(long_rows)["fused"]["tps"], 4096)
+        with self.assertRaises(ValueError):
+            summarize([r | {"tokens": 512} for r in long_rows])
         compare = runpy.run_path(str(PERF / "check_capacity.py"))["compare"]
         candidate = [row | {"resident": 12, "resident_graphs": 4, "peak_reserved": 1024,
                             "prefill_ms": 23, "decode_ms": 42} for row in rows]
@@ -69,6 +74,33 @@ class MixKVPerfDatasetTest(unittest.TestCase):
                 summarize(rows[:-1] + [rows[-1] | change])
         with self.assertRaises(ValueError):
             summarize(rows[2:])
+
+    def test_paired_quality_detects_regression_without_net_loss(self):
+        check = runpy.run_path(str(PERF / "check_capacity_quality.py"))["summarize"]
+        tasks = [{"id": str(i), "benchmark": "needle", "precision": "bf16" if i % 8 < 2 else "int8",
+                  "bf16": i != 3, "fused": i != 4, "exact": i not in (3, 4)} for i in range(24)]
+        data = {"tasks": tasks, "kind": "retrieval", "length": 16384, "replay": {}}
+        result = check(data)["summary"]["needle"]
+        self.assertEqual((result["bf16"], result["fused"]), (23, 23))
+        self.assertEqual((result["lost"], result["gained"]), (1, 1))
+        with self.assertRaises(ValueError):
+            check(data | {"tasks": tasks[:-1] + [tasks[0]]})
+        with self.assertRaises(ValueError):
+            check(data | {"tasks": tasks[:-1]})
+
+    def test_capacity_needle(self):
+        tokenizer = SimpleNamespace(
+            apply_chat_template=lambda messages, **kw: messages[0]["content"],
+            encode=lambda text, **kw: list(text.encode()),
+        )
+        with patch.object(sys, "path", [str(PERF), *sys.path]):
+            needle = runpy.run_path(str(PERF / "capacity_quality.py"))["needle"]
+        for length in (16384, 32768):
+            for i in range(8):
+                case, ids = needle(tokenizer, length, i)
+                self.assertEqual(len(ids), length)
+                self.assertEqual(bytes(ids).count(case["expected"].encode()), 1)
+                self.assertEqual(needle(tokenizer, length, i), (case, ids))
 
     def test_ray_budget_uses_matching_length_baseline(self):
         driver = runpy.run_path(str(PERF / "ray_budget.py"))

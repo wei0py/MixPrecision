@@ -24,12 +24,17 @@ def summarize(rows):
     options = {
         k: rows[0].get(k, default)
         for k, default in (
+            ("tokens", 96),
+            ("reserve_generation", False),
+            ("compact_static_nd", False),
             ("chunk", length // 2),
             ("interleave", False),
             ("resident", 0),
             ("settle", False),
         )
     }
+    if options["tokens"] not in (96, 512, 1024, 2048):
+        raise ValueError("Unsupported output length")
     for row in rows:
         if any(row.get(k) != rows[0].get(k) for k in options):
             raise ValueError("Changed scheduling or graph settings")
@@ -50,7 +55,9 @@ def summarize(rows):
             ):
                 raise ValueError("Mismatched workload or order")
             ids = row["ids"]
-            if len(ids) != batch or any(len(x) != (4 if run < 0 else 96) for x in ids):
+            if len(ids) != batch or any(
+                len(x) != (4 if run < 0 else options["tokens"]) for x in ids
+            ):
                 raise ValueError("Incomplete generation")
             if not (
                 0 < row["seconds"] < math.inf
@@ -92,11 +99,17 @@ def summarize(rows):
         if "resident_graphs" in rows[0]:
             for key in ("resident_graphs", "peak_reserved", "prefill_ms", "decode_ms"):
                 values[key] = [r[key] for r in series]
+        if "last_first_s" in rows[0]:
+            for key in ("last_first_s", "tail_s"):
+                values[key] = [r[key] for r in series]
         if options["settle"]:
             values["captures"] = [r["capture"] + r["tail_capture"] for r in series]
             if any(values["captures"]) or len(set(values["replay"])) != 1:
                 raise ValueError("Unstable decode graph coverage after warmup")
-        values["tps"] = batch * 96 / median(values["seconds"])
+        values["repeat_exact"] = [
+            sum(x == y for x, y in zip(series[0]["ids"], s["ids"])) for s in series[1:]
+        ]
+        values["tps"] = batch * options["tokens"] / median(values["seconds"])
         report[path] = values
     report["relative"] = report["fused"]["tps"] / report["bf16"]["tps"]
     return report
@@ -121,6 +134,16 @@ def read_log(log):
             raise ValueError("Missing settling pair")
         for i, row in enumerate(warm):
             ref = rows[2 + i]
+            if (
+                row.get("tokens", 96) != ref.get("tokens", 96)
+                or any(
+                    row.get(k, False) != ref.get(k, False)
+                    for k in ("reserve_generation", "compact_static_nd", "eager_only")
+                )
+                or len(row["ids"]) != ref["batch"]
+                or any(len(x) != ref.get("tokens", 96) for x in row["ids"])
+            ):
+                raise ValueError("Incomplete settling generation")
             if row["run"] != -2 - i // 2 or any(
                 row[k] != ref[k]
                 for k in (
@@ -143,15 +166,20 @@ def compare(rows, reference):
     a, b = summarize(rows), summarize(reference)
     for key in (
         "batch",
+        "tokens",
         "length",
         "mib",
-        "capacity",
         "chunk",
         "interleave",
         "eager_only",
     ):
         if a[key] != b[key]:
             raise ValueError(f"Reference differs in {key}")
+    if (
+        a["capacity"] != b["capacity"]
+        and a["compact_static_nd"] == b["compact_static_nd"]
+    ):
+        raise ValueError("Unexpected change in physical capacity")
     for path in ("bf16", "fused"):
         a[path]["exact_vs_reference"] = [
             sum(x == y for x, y in zip(r["ids"], s["ids"]))

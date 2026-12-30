@@ -68,8 +68,14 @@ class CapacityWorker(BudgetWorker):
 def main():
     p = argparse.ArgumentParser()
     p.add_argument("--model", required=True)
+    p.add_argument(
+        "--quality",
+        type=Path,
+        help="Run paired task checks using the harness directory",
+    )
     p.add_argument("--batch", type=int, choices=(8, 16, 24, 32), required=True)
     p.add_argument("--length", type=int, choices=(16384, 32768), required=True)
+    p.add_argument("--tokens", type=int, choices=(96, 512, 1024, 2048), default=96)
     p.add_argument("--mib", type=int, default=13312)
     p.add_argument("--eager", action="store_true", help="Disable both decode graphs")
     p.add_argument(
@@ -77,6 +83,8 @@ def main():
         action="store_true",
         help="Warm two extra full pairs before measurement",
     )
+    p.add_argument("--compact-static-nd", action="store_true")
+    p.add_argument("--reserve-generation", action="store_true")
     p.add_argument("--resident", type=int, default=0)
     p.add_argument("--chunk", type=int)
     p.add_argument("--interleave", action="store_true")
@@ -97,7 +105,7 @@ def main():
         async_scheduling=False,
         enable_prefix_caching=False,
         tensor_parallel_size=1,
-        max_model_len=a.length + 96,
+        max_model_len=a.length + a.tokens,
         block_size=128,
         max_num_seqs=32,
         max_num_batched_tokens=chunk,
@@ -109,6 +117,8 @@ def main():
                 "enabled": True,
                 "trace": False,
                 "packed_pages": True,
+                **({"compact_static_nd": True} if a.compact_static_nd else {}),
+                **({"reserve_generation": True} if a.reserve_generation else {}),
                 "paged_qdq": False,
                 "optimize_decode": True,
                 "fuse_decode_kv": False,
@@ -120,8 +130,16 @@ def main():
     pool = engine.get_tokenizer().encode(
         "\n".join(json.loads(r)["prompt"] for r in records), add_special_tokens=False
     )
+    if a.quality:
+        if a.tokens < 256 or a.eager or a.interleave:
+            p.error(
+                "Quality checks require >=256 token capacity, default order and graph mode"
+            )
+        from capacity_quality import evaluate
+
+        return evaluate(engine, a, pool)
     for run in [-1, -2, -3, 0, 1, 2, 3] if a.settle else range(-1, 4):
-        limit = 4 if run == -1 else 96
+        limit = 4 if run == -1 else a.tokens
         paths = ["bf16", "fused"]
         if (run + a.batch // 8 + a.length // 16384) % 2:
             paths.reverse()
@@ -157,6 +175,9 @@ def main():
                 batch=a.batch,
                 length=a.length,
                 mib=a.mib,
+                tokens=a.tokens,
+                reserve_generation=a.reserve_generation,
+                compact_static_nd=a.compact_static_nd,
                 eager_only=a.eager,
                 resident=a.resident,
                 settle=a.settle,
@@ -165,6 +186,10 @@ def main():
                 path=path,
                 run=run,
                 seconds=elapsed,
+                last_first_s=max(o.metrics.first_token_ts for o in out)
+                - min(o.metrics.queued_ts for o in out),
+                tail_s=max(o.metrics.last_token_ts for o in out)
+                - max(o.metrics.first_token_ts for o in out),
                 late=sum(o.metrics.scheduled_ts >= first for o in out),
                 **timings,
                 **stats,
