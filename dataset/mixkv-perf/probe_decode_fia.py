@@ -122,6 +122,7 @@ def main(b, n, sweep=False):
         for name, params in {
             "bf": (0, False, 320),
             "split_bf": (split, False, 320),
+            "split_bf128": (split, False, 128),
             "mixed": (split, True, 128),
             "int8": (0, True, 128),
             "bf128": (0, False, 128),
@@ -167,5 +168,14 @@ if __name__ == "__main__":
         action="store_true",
         help="Vary FIA group widths with up to five calls per group",
     )
+    parser.add_argument(
+        "--offsets",
+        type=int,
+        nargs="+",
+        choices=(0, 256, 512, 1024),
+        default=[0],
+        help="Extra cached tokens for a fixed-length decode step",
+    )
     a = parser.parse_args()
-    main(a.batch, a.length, a.sweep)
+    for offset in a.offsets:
+        main(a.batch, a.length + offset, a.sweep)
