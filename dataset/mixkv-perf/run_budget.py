@@ -158,12 +158,15 @@ class BudgetWorker:
         split=False,
         fused=False,
         bf16_chunk=False,
+        chunk_graph_size=0,
     ):
         from vllm_ascend.attention.mixed_decode_graph import MixedDecodeGraph
 
         options = {"paged": True, "batch": batch} if paged else {}
         if split or fused:
             options.update(split_fia=split, fused_map=fused)
+        if chunk_graph_size:
+            options["chunk_graph_size"] = chunk_graph_size
         if bf16_chunk:
             options["bf16_chunk"] = True
         self._mixed_graph = MixedDecodeGraph(
@@ -236,6 +239,11 @@ def main():
         help="Save first-token log probabilities for a separate one-token quality run",
     )
     p.add_argument(
+        "--chunk-graph",
+        action="store_true",
+        help="Replay fixed-size dense segments in prefill and mixed steps",
+    )
+    p.add_argument(
         "--bf16-chunk",
         action="store_true",
         help="Use BF16 for the current prefill chunk and retain quantized history",
@@ -270,6 +278,15 @@ def main():
         a.tokens != 1 or a.repeats != 1 or a.first_distribution.exists()
     ):
         p.error("Use a new file, --tokens 1 and --repeats 1 for a distribution probe")
+    if a.chunk_graph and (
+        not a.mixed_graph
+        or not a.paged_graph
+        or a.chunk not in (8192, 16384)
+        or a.chunk >= a.length
+    ):
+        p.error(
+            "--chunk-graph needs paged mixed graph and a full 8K/16K chunk smaller than the input"
+        )
     if a.bf16_chunk and (not a.paged_graph or a.packed_bf16 or a.chunk >= a.length):
         p.error(
             "--bf16-chunk requires a mixed paged worker with chunk smaller than prompt length"
@@ -373,6 +390,7 @@ def main():
                 a.split_fia,
                 a.fused_map,
                 a.bf16_chunk,
+                a.chunk if a.chunk_graph else 0,
             ),
         )
     records = Path(__file__).with_name("mixed-3way.jsonl").read_text().splitlines()
@@ -472,6 +490,7 @@ def main():
                     "split_fia": a.split_fia,
                     "fused_map": a.fused_map,
                     "bf16_chunk": a.bf16_chunk,
+                    "chunk_graph": a.chunk_graph,
                     "distribution_probe": bool(a.first_distribution),
                     "timing": metrics(outputs) if a.metrics else None,
                 }

@@ -128,7 +128,7 @@ class MixKVPerfDatasetTest(unittest.TestCase):
 
     def test_budget_profiles_require_separate_runs(self):
         for flags in (["--event-profile", "--graph"], ["--host-profile", "--event-profile"],
-                      ["--mlp-graph", "--graph"], ["--chunk", "0"], ["--paged-graph"], ["--split-fia"], ["--fused-map"], ["--bf16-chunk"], ["--first-distribution", "probe.npy"]):
+                      ["--mlp-graph", "--graph"], ["--chunk", "0"], ["--paged-graph"], ["--split-fia"], ["--fused-map"], ["--bf16-chunk"], ["--chunk-graph"], ["--first-distribution", "probe.npy"]):
             r = subprocess.run([sys.executable, str(PERF / "run_budget.py"),
                                 "--model", "unused", "--mode", "bf16", *flags],
                                capture_output=True, text=True)
@@ -198,6 +198,15 @@ class MixKVPerfDatasetTest(unittest.TestCase):
         stats[-1]["tail_replay"] = 6
         with self.assertRaisesRegex(ValueError, "both full and tail"):
             tail(stats)
+
+    def test_dense_segments_are_not_full_graphs(self):
+        pieces = runpy.run_path(str(PERF / "check_decode_graph.py"))["steady_pieces"]
+        stats = [dict(piece_capture=32, piece_prefill=i, piece_mixed=3*i, eager=5*i) for i in range(5)]
+        self.assertEqual(pieces(stats), {"prefill": [1]*3, "mixed": [3]*3, "fallback": [1]*3})
+        for key, value in [("piece_capture", 31), ("piece_prefill", 3),
+                           ("piece_mixed", 9), ("eager", 18)]:
+            with self.assertRaises(ValueError):
+                pieces(stats[:-1] + [{**stats[-1], key: value}])
 
     def test_chunk_counter_coverage(self):
         read = runpy.run_path(str(PERF / "check_decode_graph.py"))["read"]

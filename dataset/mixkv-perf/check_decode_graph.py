@@ -26,6 +26,7 @@ def read(path):
                 "split_fia",
                 "fused_map",
                 "bf16_chunk",
+                "chunk_graph",
                 "distribution_probe",
                 "packed_bf16",
                 "audit_state",
@@ -61,7 +62,28 @@ def read(path):
             for a, b in itertools.pairwise(stats[1:])
         ):
             raise ValueError(f"No {counter} in a steady round")
+    if rows[0].get("chunk_graph") and len(rows) >= 5:
+        steady_pieces(stats)
     return rows, stats
+
+
+def steady_pieces(stats):
+    """Count complete dense stacks within non-decode steps, never as full graphs."""
+    if not stats or any(s.get("piece_capture") != 32 for s in stats[1:]):
+        raise ValueError("Incomplete chunk capture before steady rounds")
+    result = {"prefill": [], "mixed": [], "fallback": []}
+    for a, b in itertools.pairwise(stats[1:]):
+        rest = b["eager"] - a["eager"]
+        for kind in ("prefill", "mixed"):
+            delta = b.get("piece_" + kind, 0) - a.get("piece_" + kind, 0)
+            if delta <= 0:
+                raise ValueError(f"No {kind} segments in a steady round")
+            result[kind].append(delta)
+            rest -= delta
+        if rest < 0:
+            raise ValueError("Segment totals exceed non-decode steps")
+        result["fallback"].append(rest)
+    return result
 
 
 def steady_tail(stats):
@@ -117,6 +139,14 @@ def compare(candidate, reference):
             or rows[0].get("packed_bf16") != base[0].get("packed_bf16")
         ):
             raise ValueError("State audit requires the same precision in eager mode")
+        if rows[0].get("chunk_graph"):
+            if (
+                last.get("piece_capture") != 32
+                or min(last.get("piece_prefill", 0), last.get("piece_mixed", 0)) <= 0
+            ):
+                raise ValueError("Missing prefill or mixed chunk coverage")
+            out["piece_prefill"] = last["piece_prefill"]
+            out["piece_mixed"] = last["piece_mixed"]
         checks = 0
         for info, ref in zip(stats, ref_stats, strict=True):
             lengths = info.get("audit_lengths")
@@ -150,6 +180,7 @@ def compare(candidate, reference):
             b["replay"] <= a["replay"] for a, b in itertools.pairwise(ref_stats[1:])
         ):
             raise ValueError("Control graph did not replay in every steady round")
+    pieces = steady_pieces(stats) if rows[0].get("chunk_graph") else None
     rates = [r["tps"] for r in rows[2:]]
     control = [r["tps"] for r in base[2:]]
     return {
@@ -157,10 +188,11 @@ def compare(candidate, reference):
         "exact": exact[2:],
         "steady_replays": counts,
         "steady_tail_replays": tails,
+        "steady_pieces": pieces,
         "paged_graph": rows[0].get("paged_graph", False),
-        "steady_eager": [
-            b["eager"] - a["eager"] for a, b in itertools.pairwise(stats[1:])
-        ]
+        "steady_eager": pieces["fallback"]
+        if pieces
+        else [b["eager"] - a["eager"] for a, b in itertools.pairwise(stats[1:])]
         if "eager" in last
         else None,
         "tps": rates,
