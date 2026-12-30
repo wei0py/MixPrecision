@@ -1,0 +1,14 @@
+diff --git a/vllm_ascend/patch/worker/patch_qwen3_5.py b/vllm_ascend/patch/worker/patch_qwen3_5.py
+index f47c6d9..d0eb86b 100644
+--- a/vllm_ascend/patch/worker/patch_qwen3_5.py
++++ b/vllm_ascend/patch/worker/patch_qwen3_5.py
+@@ -315,4 +315,9 @@ def _qwen3_5_decoder_layer_init_with_dense_sp(
+ ) -> None:
+     _QWEN3_5_LAYER_ORIGINAL_INIT(self, vllm_config, layer_type, prefix=prefix)
++    if (layer_type == "linear_attention" and vllm_config.model_config.enforce_eager
++            and vllm_config.parallel_config.tensor_parallel_size == 1
++            and vllm_config.speculative_config is None and not self.linear_attn.gqa_interleaved_layout):
++        self.linear_attn.use_contiguous_conv_indices = True
++        self.linear_attn.use_packed_gdn = True
+     if not enable_dense_sp(vllm_config) or self.use_attn_reduce_scatter_for_moe:
+         return

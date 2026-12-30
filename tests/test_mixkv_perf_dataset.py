@@ -26,6 +26,20 @@ class MixKVPerfDatasetTest(unittest.TestCase):
         self.assertEqual([r["exact_vs_bf16"] for r in rows], [2, 1, 1, 1] * 2)
         self.assertTrue(all("ids" not in r for r in rows))
 
+    def test_ray_native_pairing(self):
+        driver = runpy.run_path(str(PERF / "ray_budget.py"))
+        self.assertEqual(driver["setup"]("old_packed", "new", "old"), ("packed", "old"))
+        self.assertEqual(driver["setup"]("nd", "new", "old"), ("fixed", "new"))
+        for plan, count in [("split", 8), ("short", 5), ("repeat", 6)]:
+            runs = {(n, m): {"tps": n * (2 if m == "old_fixed" else 1), "ids": [[n]]}
+                    for n, m in driver["cases"](plan)}
+            self.assertEqual(len(runs), count)
+            for row in driver["summarize"](runs):
+                self.assertEqual("relative_tps" in row, plan != "split")
+                if row["variant"] in ("nd", "packed") and plan != "repeat":
+                    self.assertEqual(row["relative_to_previous"], .5 if row["variant"] == "nd" else 1)
+                    self.assertEqual(row["exact_vs_previous"], 1)
+
     def test_budget_worker_removes_hooks(self):
         with patch.object(sys, "path", [str(PERF), *sys.path]):
             worker = runpy.run_path(str(PERF / "run_budget.py"))["BudgetWorker"]()
