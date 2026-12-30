@@ -26,6 +26,33 @@ class MixKVPerfDatasetTest(unittest.TestCase):
         self.assertEqual([r["exact_vs_bf16"] for r in rows], [2, 1, 1, 1] * 2)
         self.assertTrue(all("ids" not in r for r in rows))
 
+    def test_budget_worker_removes_hooks(self):
+        with patch.object(sys, "path", [str(PERF), *sys.path]):
+            worker = runpy.run_path(str(PERF / "run_budget.py"))["BudgetWorker"]()
+        callbacks = []
+        removed = []
+
+        def register(fn, **kwargs):
+            callbacks.append(fn)
+            return SimpleNamespace(remove=lambda: removed.append(fn))
+
+        layer = SimpleNamespace(register_forward_hook=register,
+                               register_forward_pre_hook=register)
+        layer.mlp = layer.self_attn = SimpleNamespace(register_forward_hook=register,
+                                                       register_forward_pre_hook=register)
+        core = SimpleNamespace(layers=[layer])
+        model = SimpleNamespace(language_model=SimpleNamespace(model=core))
+        worker.get_model = lambda: model
+        self.assertEqual(worker.start_budget_probe(), 6)
+        for fn in callbacks:
+            fn(None, (), {"hidden_states": SimpleNamespace(shape=(16, 256))})
+        stats = worker.stop_budget_probe()
+        self.assertEqual(len(stats), 1)
+        self.assertEqual(stats[0]["rows"], 16)
+        self.assertGreaterEqual(stats[0]["stack"], 0)
+        self.assertEqual(callbacks, removed)
+        self.assertFalse(hasattr(model, "_mix_probe"))
+
     def test_budget_mix_and_timing(self):
         with patch.object(sys, "path", [str(PERF), *sys.path]):
             probe = runpy.run_path(str(PERF / "run_budget.py"))

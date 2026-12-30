@@ -44,20 +44,31 @@ def install_probe(model):
     def install(module, name):
         start = 0.0
 
-        def before(*unused):
+        def before(mod, args, kwargs):
             nonlocal start
-            if name == "stack":
-                stats.append({"stack": 0.0, "mlp": 0.0, "linear": 0.0, "full": 0.0})
+            if name == "stack" and module is core.layers[0]:
+                hidden = (
+                    kwargs["hidden_states"] if "hidden_states" in kwargs else args[0]
+                )
+                stats.append(
+                    {
+                        "rows": hidden.shape[0],
+                        "stack": 0.0,
+                        "mlp": 0.0,
+                        "linear": 0.0,
+                        "full": 0.0,
+                    }
+                )
             start = perf_counter()
 
         def after(*unused):
             stats[-1][name] += (perf_counter() - start) * 1000
 
-        handles.append(module.register_forward_pre_hook(before))
+        handles.append(module.register_forward_pre_hook(before, with_kwargs=True))
         handles.append(module.register_forward_hook(after))
 
-    install(core, "stack")
     for layer in core.layers:
+        install(layer, "stack")
         install(layer.mlp, "mlp")
         if hasattr(layer, "linear_attn"):
             install(layer.linear_attn, "linear")
@@ -73,6 +84,14 @@ def remove_probe(model):
         h.remove()
     del model._mix_probe
     return stats
+
+
+class BudgetWorker:
+    def start_budget_probe(self):
+        return install_probe(self.get_model())
+
+    def stop_budget_probe(self):
+        return remove_probe(self.get_model())
 
 
 def main():
@@ -117,7 +136,11 @@ def main():
             "fuse_decode_kv": a.mode == "fixed",
             "downshift_watermark": 0.0,
         }
+    worker = (
+        {"worker_extension_cls": "run_budget.BudgetWorker"} if a.host_profile else {}
+    )
     engine = LLM(
+        **worker,
         model=a.model,
         dtype="bfloat16",
         kv_cache_dtype="auto",
@@ -155,21 +178,23 @@ def main():
         ]
         profile = a.host_profile and run >= 0
         if profile:
-            engine.apply_model(install_probe)
+            engine.collective_rpc("start_budget_probe")
         start = time.perf_counter()
         outputs = engine.generate(prompts, params, use_tqdm=False)
         elapsed = time.perf_counter() - start
         if profile:
-            (stats,) = engine.apply_model(remove_probe)
-            if len(stats) != limit:
+            (stats,) = engine.collective_rpc("stop_budget_probe")
+            steady = [s for s in stats[1:-1] if s["rows"] == a.batch]
+            if not steady:
                 raise RuntimeError(
-                    f"Expected one forward per step, observed {len(stats)}"
+                    f"No full batch steps among {[s['rows'] for s in stats]}"
                 )
+            means = {
+                k: statistics.mean(s[k] for s in steady)
+                for k in ("stack", "mlp", "linear", "full")
+            }
             print(
-                "HOST",
-                json.dumps(
-                    {k: statistics.mean(s[k] for s in stats[1:]) for k in stats[0]}
-                ),
+                "HOST", json.dumps({**means, "steps": len(steady), "total": len(stats)})
             )
         ids = [list(o.outputs[0].token_ids) for o in outputs]
         if len(ids) != a.batch or any(len(row) != limit for row in ids):
