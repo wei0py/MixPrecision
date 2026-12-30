@@ -2,7 +2,7 @@
 
 更新于 2026-12-30 · [项目进度](../进度.md) · [性能对照](../性能对照.md) · [#35 的 910B 记录](2026-12-29_mixkv-rsi-pr32-910B.md)
 
-**暂停中，先看[现版本测试清单](2026-12-29_mixkv-rsi-int8-graph.md#L179)和[后端改动与验收](#后端开发与改后验收)。** 8B 评测工具未推送。本页前半部分保留技术依据与历史结果，排期以下方清单为准。
+**暂停中，先看[现版本测试清单](2026-12-29_mixkv-rsi-int8-graph.md#L179)和[后端改动与验收](#后端开发与改后验收)。** 8B 评测工具已提交 [#53](https://github.com/wei0py/MixPrecision/pull/53)，待合入。本页前半部分保留技术依据与历史结果，排期以下方清单为准。
 
 ## #43 确立了 BF16 图回放基线
 
@@ -180,7 +180,7 @@ B（INT4）保留容量候选与长上下文质量复核。CPU 描述符补丁�
 
 **暂停中。** 下表只列无须修改推理代码就能开展的工作。E 表示评测步骤，B 表示对照组。旧任务编号只用于追溯。沿用[实验版本表](#起点与分工)，按提交检出，不能直接用进度页的通用发行基线替代。
 
-**E0 · 先交付工具。** MixPrecision 本地分支 `codex/qwen3-8b-evaluation` 至 `b9b43fe`，未推送、未提 PR。当前 main 和 #44 均无 `run_kv_eval.py`、`compare_kv.py`。同步 main 后单独提 PR，验证长度预设、超窗拒绝、请求指纹、跨配置拒比、SLO 分母和 #50 逐题兼容性。远端可复现后再分发 8B 矩阵。真实多轮回放仍缺入口和数据。
+**E0 · 工具已提交，待合入。** [#53](https://github.com/wei0py/MixPrecision/pull/53) 基于 main `9d41adf`，分支 `codex/qwen3-8b-evaluation`，提交 [`9479296`](https://github.com/wei0py/MixPrecision/commit/9479296c6e1f354ceb5e8da062754cdbaa912bfa)。合入前从该提交取用，当前 #44 仅引用工具。[评测指南](https://github.com/wei0py/MixPrecision/blob/9479296c6e1f354ceb5e8da062754cdbaa912bfa/docs/kv-evaluation.md) · [压测](https://github.com/wei0py/MixPrecision/blob/9479296c6e1f354ceb5e8da062754cdbaa912bfa/dataset/mixkv-perf/run_kv_eval.py) · [比较](https://github.com/wei0py/MixPrecision/blob/9479296c6e1f354ceb5e8da062754cdbaa912bfa/dataset/mixkv-perf/compare_kv.py)。53 项测试复跑通过，#50 串行结果复算一致。8B 实机未测，真实多轮回放仍缺入口和数据。
 
 ### 现版本测试清单
 
