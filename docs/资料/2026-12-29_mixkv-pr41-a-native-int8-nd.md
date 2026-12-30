@@ -7,7 +7,7 @@
 | 仓库 | 分支 | 提交 | 状态 |
 | --- | --- | --- | --- |
 | vLLM | `mixkv/v0.35.0-int4` | `08bdd9040dae60bc38b6ff925f0237a8b7ba62f3` | 未修改 |
-| vLLM-Ascend | `goal/pr41-a-int8-nd-direct` | `062ec4a`（含 `7e3a396`） | 基于 `cdeffbd`，尚未推送远端（本地分支） |
+| vLLM-Ascend | `goal/pr41-a-int8-nd-direct` | `062ec4a`（含 `7e3a396`） | 基于 `cdeffbd`，已推送远端 |
 
 ## 实现要点
 
@@ -45,5 +45,6 @@
 ## 已知限制与下一步
 
 - 单轮成对结果已满足 TTFT/TPOT 与吞吐门槛，但仍需多轮交替复验以排除约 5% 的系统波动。
+- 远端分支：`origin/goal/pr41-a-int8-nd-direct`（vLLM-Ascend `062ec4a`，MixPrecision 本报告分支）。
 - 原生 INT8 ND 页目前为每层独立 sidecar，未复用 BF16 缓存池的容量，不把容量收益计入 A 线结果；共享页池留给 D1。
 - 混合格式回退的驻留转换路径只在单元逻辑中覆盖，尚未在长上下文混合切换上做专项压测。
