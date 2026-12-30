@@ -159,6 +159,7 @@ def main():
     p.add_argument("--teacher", action="store_true")
     p.add_argument("--nd-tile", type=int, choices=(128, 256, 512))
     p.add_argument("--weight-nz", action="store_true")
+    p.add_argument("--async-nd", action="store_true")
     p.add_argument("--capture-map", action="store_true")
     p.add_argument("--trace-dir", type=Path)
     p.add_argument("--probe-state", action="store_true")
@@ -191,6 +192,8 @@ def main():
         or a.eager
     ):
         p.error("State pressure probe needs a separate 32K/32/3072 graph run")
+    if a.async_nd and not (a.unpad_gdn and a.reserve_generation):
+        p.error("Async ND requires --unpad-gdn and --reserve-generation")
     if a.state_ids and not (a.unpad_gdn and a.reserve_generation):
         p.error("Extra state IDs require --unpad-gdn and --reserve-generation")
     if a.balance_order < 0 or (a.balance_order and a.batch % (4 * a.balance_order)):
@@ -214,7 +217,7 @@ def main():
         dtype="bfloat16",
         kv_cache_dtype="auto",
         enforce_eager=True,
-        async_scheduling=False,
+        async_scheduling=a.async_nd,
         enable_prefix_caching=False,
         tensor_parallel_size=1,
         max_model_len=a.length + a.tokens,
@@ -230,6 +233,7 @@ def main():
                 "enabled": True,
                 "trace": False,
                 "packed_pages": True,
+                **({"nd_async": True} if a.async_nd else {}),
                 **({"nd_state_ids": True} if a.state_ids else {}),
                 **({"nd_unpad_gdn": True} if a.unpad_gdn else {}),
                 **({"nd_c8_tile": a.nd_tile} if a.nd_tile else {}),
@@ -342,6 +346,7 @@ def main():
                 state_ids=a.state_ids,
                 weight_nz=a.weight_nz,
                 capture_map=a.capture_map,
+                async_nd=a.async_nd,
                 eager_only=a.eager,
                 resident=a.resident,
                 min_steps=a.min_steps,
@@ -380,6 +385,7 @@ def main():
                                 "steps": 6,
                                 "weight_nz": a.weight_nz,
                                 "capture_map": a.capture_map,
+                                "async_nd": a.async_nd,
                                 "replay": stats["replay"],
                             }
                         ),

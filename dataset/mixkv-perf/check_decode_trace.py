@@ -9,7 +9,31 @@ from decimal import Decimal
 from pathlib import Path
 
 
-def summarize(rows, mixed, *, batch=8):
+def phase_times(events, next_step):
+    """Split one interval at sampler, post-update and next-input device markers."""
+
+    def one(prefix):
+        found = [(t, d) for t, d, name in events if name.startswith(prefix)]
+        if len(found) != 1:
+            raise ValueError(f"Expected one {prefix} marker")
+        return found[0]
+
+    sample, _ = one("_categorical_sample_kernel")
+    post, duration = one("_scatter_num_accepted_kernel")
+    prepare, _ = one("aclnnArange_")
+    embedding, _ = one("aclnnEmbedding_")
+    if not events[0][0] <= sample <= post < prepare <= embedding < next_step:
+        raise ValueError("Out-of-order step markers")
+    return {
+        "before_sample": float(sample - events[0][0]),
+        "sample_and_post": float(post - sample) + duration,
+        "post_to_prepare": float(prepare - post) - duration,
+        "prepare_to_embedding": float(embedding - prepare),
+        "embedding_to_next": float(next_step - embedding),
+    }
+
+
+def summarize(rows, mixed, *, batch=8, phases=False):
     """Use the first GDN convolution of each replay as the step boundary."""
     events = [
         (
@@ -44,6 +68,7 @@ def summarize(rows, mixed, *, batch=8):
         steps.append(
             {
                 "interval": elapsed,
+                **(phase_times(tasks, events[end][0]) if phases else {}),
                 "kernels": sum(d for _, d, _ in tasks),
                 "matmul": sum(matmul),
                 "attention": sum(
@@ -60,7 +85,7 @@ def summarize(rows, mixed, *, batch=8):
     return {key: [round(r[key], 3) for r in steps] for key in steps[0]}
 
 
-def check(directory, log):
+def check(directory, log, *, phases=False):
     info = {}
     pairs = {}
     for line in log.read_text().splitlines():
@@ -77,6 +102,7 @@ def check(directory, log):
             raise ValueError("Unexpected profile window")
         meta.setdefault("capture_map", False)
         meta.setdefault("weight_nz", False)
+        meta.setdefault("async_nd", False)
         if pairs and info != meta:
             raise ValueError("Different workloads")
         info = meta
@@ -85,7 +111,7 @@ def check(directory, log):
             raise ValueError("Use a fresh trace directory for each run")
         with files[0].open(newline="") as f:
             pairs[path] = summarize(
-                csv.DictReader(f), path == "fused", batch=meta["batch"]
+                csv.DictReader(f), path == "fused", batch=meta["batch"], phases=phases
             )
     if len(pairs) != 2:
         raise ValueError("Expected two checked windows")
@@ -96,5 +122,8 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("directory", type=Path)
     parser.add_argument("log", type=Path)
+    parser.add_argument("--phases", action="store_true")
     args = parser.parse_args()
-    print(json.dumps(check(args.directory, args.log), allow_nan=False))
+    print(
+        json.dumps(check(args.directory, args.log, phases=args.phases), allow_nan=False)
+    )

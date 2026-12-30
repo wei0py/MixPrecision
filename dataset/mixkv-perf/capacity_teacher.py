@@ -124,6 +124,7 @@ def evaluate(engine, a, pool):
                         "state_ids": a.state_ids,
                         "weight_nz": a.weight_nz,
                         "capture_map": a.capture_map,
+                        "async_nd": a.async_nd,
                         "unpad_gdn": a.unpad_gdn,
                         "mib": a.mib,
                         "resident": a.resident,

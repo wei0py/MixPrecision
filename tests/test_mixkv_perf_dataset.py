@@ -16,6 +16,19 @@ PERF = ROOT / "dataset" / "mixkv-perf"
 
 
 class MixKVPerfDatasetTest(unittest.TestCase):
+    def test_decode_trace_phases(self):
+        phase_times = runpy.run_path(str(PERF / "check_decode_trace.py"))["phase_times"]
+        steps = [(0, 1, "CausalConv1d"), (10, 1, "_categorical_sample_kernel"),
+                 (13, 2, "_scatter_num_accepted_kernel"), (18, 1, "aclnnArange_A"),
+                 (22, 1, "aclnnEmbedding_B")]
+        times = phase_times(steps, 26)
+        self.assertEqual(times["sample_and_post"], 5)
+        self.assertEqual(times["post_to_prepare"], 3)
+        self.assertEqual(sum(times.values()), 26)
+        for broken in (steps[:-1], steps + steps[-1:], steps[:3] + [(23, 1, "aclnnArange_A"), steps[-1]]):
+            with self.assertRaises(ValueError):
+                phase_times(broken, 26)
+
     def test_decode_trace_window(self):
         summarize = runpy.run_path(str(PERF / "check_decode_trace.py"))["summarize"]
         for mixed in (False, True):
@@ -101,6 +114,12 @@ class MixKVPerfDatasetTest(unittest.TestCase):
         wide = [r | {"nd_tile": 512, "logical_block": 1024, "actual_tile": 512,
                      "compact_static_nd": True, "unpad_gdn": True} for r in rows]
         self.assertEqual(summarize(wide)["nd_tile"], 512)
+        with self.assertRaises(ValueError):
+            summarize([r | {"async_nd": True} for r in wide])
+        asynchronous = [r | {"async_nd": True, "reserve_generation": True} for r in wide]
+        self.assertTrue(summarize(asynchronous)["async_nd"])
+        with self.assertRaises(ValueError):
+            summarize(asynchronous[:-1] + [asynchronous[-1] | {"async_nd": False}])
         for change in ({"actual_tile": 128}, {"logical_block": 640}, {"compact_static_nd": False}):
             with self.assertRaisesRegex(ValueError, "geometry"):
                 summarize([r | change for r in wide])

@@ -40,13 +40,14 @@ def summarize(rows):
             ("state_ids", False),
             ("weight_nz", False),
             ("capture_map", False),
+            ("async_nd", False),
             ("physical_units", capacity),
             ("resident", 0),
             ("min_steps", 1),
             ("settle", False),
         )
     }
-    if extra and not (
+    if (extra or options["async_nd"]) and not (
         options["unpad_gdn"]
         and options["reserve_generation"]
         and options["compact_static_nd"]
@@ -188,6 +189,7 @@ def read_log(log):
                         "balance_order",
                         "weight_nz",
                         "capture_map",
+                        "async_nd",
                     )
                 )
                 or len(row["ids"]) != ref["batch"]

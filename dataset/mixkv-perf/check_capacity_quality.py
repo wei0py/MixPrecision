@@ -41,6 +41,7 @@ def summarize(record):
         "state_ids": record.get("state_ids", False),
         "weight_nz": record.get("weight_nz", False),
         "capture_map": record.get("capture_map", False),
+        "async_nd": record.get("async_nd", False),
         "unpad_gdn": record.get("unpad_gdn", False),
         "compact_static_nd": record.get("compact_static_nd", False),
         "reserve_generation": record.get("reserve_generation", False),
@@ -69,6 +70,7 @@ def check(path):
             "state_ids",
             "weight_nz",
             "capture_map",
+            "async_nd",
             "unpad_gdn",
             "compact_static_nd",
         )
