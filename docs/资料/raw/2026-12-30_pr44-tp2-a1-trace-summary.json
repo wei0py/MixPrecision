@@ -1,0 +1,370 @@
+{
+  "candidate": {
+    "filter": "corr-",
+    "forwards_compared": 1008,
+    "rank_mismatches": 0,
+    "counts": {
+      "int8_native_prefill_8layers": 30,
+      "int8_native_decode_8layers_8fia": 459,
+      "bf16_graph_replayed_decode": 429,
+      "mixed_precision_decode_legacy": 64
+    },
+    "samples": {
+      "int8_native_decode": {
+        "requests": [
+          "cmpl-corr-pure-int8-416-0-b526a9b4"
+        ],
+        "decode": [
+          "cmpl-corr-pure-int8-416-0-b526a9b4"
+        ],
+        "formats": {
+          "cmpl-corr-pure-int8-416-0-b526a9b4": [
+            "int8",
+            false
+          ]
+        },
+        "attention_layers": 8,
+        "executed_formats": {
+          "int8": 8
+        },
+        "fia_calls": 8,
+        "graph_replayed": false,
+        "graph_fallback_reason": "mixed_formats",
+        "native_c8_layers": 8,
+        "native_c8_decode_layers": 8,
+        "native_c8_history_gathers": 0,
+        "native_c8_migrated_layers": 0,
+        "native_c8_migration_bytes": 0,
+        "native_c8_direct_coverage": 1.0,
+        "fused_kv_layers": 0,
+        "verified_fused_kv_layers": 0,
+        "native_c8_fallback_reasons": {},
+        "tp_rank": 0
+      },
+      "bf16_graph_replay": {
+        "requests": [
+          "cmpl-corr-pure-bf16-416-0-aa055c12"
+        ],
+        "decode": [
+          "cmpl-corr-pure-bf16-416-0-aa055c12"
+        ],
+        "formats": {
+          "cmpl-corr-pure-bf16-416-0-aa055c12": [
+            "bf16",
+            false
+          ]
+        },
+        "attention_layers": 8,
+        "executed_formats": {
+          "bf16": 8
+        },
+        "fia_calls": 8,
+        "graph_replayed": true,
+        "graph_fallback_reason": null,
+        "native_c8_layers": 0,
+        "native_c8_decode_layers": 0,
+        "native_c8_history_gathers": 0,
+        "native_c8_migrated_layers": 0,
+        "native_c8_migration_bytes": 0,
+        "native_c8_direct_coverage": 0.0,
+        "fused_kv_layers": 0,
+        "verified_fused_kv_layers": 0,
+        "native_c8_fallback_reasons": {},
+        "tp_rank": 0
+      },
+      "mixed_decode": {
+        "requests": [
+          "cmpl-corr-mixed-int8-500-0-a00c5e0a",
+          "cmpl-corr-mixed-bf16-320-0-a3c623b5",
+          "cmpl-corr-mixed-int8-400-0-91e2fb4d",
+          "cmpl-corr-mixed-bf16-450-0-bbb29a88"
+        ],
+        "decode": [
+          "cmpl-corr-mixed-int8-500-0-a00c5e0a"
+        ],
+        "formats": {
+          "cmpl-corr-mixed-int8-500-0-a00c5e0a": [
+            "int8",
+            false
+          ],
+          "cmpl-corr-mixed-bf16-320-0-a3c623b5": [
+            "bf16",
+            false
+          ],
+          "cmpl-corr-mixed-bf16-450-0-bbb29a88": [
+            "bf16",
+            false
+          ],
+          "cmpl-corr-mixed-int8-400-0-91e2fb4d": [
+            "int8",
+            false
+          ]
+        },
+        "attention_layers": 8,
+        "executed_formats": {
+          "bf16": 8,
+          "int8": 8
+        },
+        "fia_calls": 16,
+        "graph_replayed": false,
+        "graph_fallback_reason": "prefill",
+        "native_c8_layers": 0,
+        "native_c8_decode_layers": 0,
+        "native_c8_history_gathers": 0,
+        "native_c8_migrated_layers": 8,
+        "native_c8_migration_bytes": 4160000,
+        "native_c8_direct_coverage": 0.0,
+        "fused_kv_layers": 0,
+        "verified_fused_kv_layers": 0,
+        "native_c8_fallback_reasons": {
+          "native_migrate_mixed_batch_without_split": 1
+        },
+        "tp_rank": 0
+      }
+    }
+  },
+  "failure_recovery": {
+    "forwards_compared": 101,
+    "rank_mismatches": 0,
+    "injected_warning_lines": 2,
+    "warning_one_per_rank": true
+  },
+  "missing_calibration": {
+    "forwards_compared": 8,
+    "rank_mismatches": 0,
+    "by_rank": {
+      "0": [
+        {
+          "id": 5,
+          "native_c8_layers": 0,
+          "native_c8_decode_layers": 0,
+          "fallbacks": {
+            "fixed_calibration_file_missing": 1
+          },
+          "decisions": {
+            "cmpl-miss-int8-0-8e1f79c2": "legacy"
+          },
+          "reasons": {
+            "cmpl-miss-int8-0-8e1f79c2": "fixed_calibration_file_missing"
+          },
+          "graph_replayed": false,
+          "graph_fallback_reason": "prefill"
+        },
+        {
+          "id": 6,
+          "native_c8_layers": 0,
+          "native_c8_decode_layers": 0,
+          "fallbacks": {},
+          "decisions": {
+            "cmpl-miss-int8-0-8e1f79c2": "legacy"
+          },
+          "reasons": {
+            "cmpl-miss-int8-0-8e1f79c2": "resident_legacy"
+          },
+          "graph_replayed": false,
+          "graph_fallback_reason": "mixed_formats"
+        },
+        {
+          "id": 7,
+          "native_c8_layers": 0,
+          "native_c8_decode_layers": 0,
+          "fallbacks": {},
+          "decisions": {
+            "cmpl-miss-int8-0-8e1f79c2": "legacy"
+          },
+          "reasons": {
+            "cmpl-miss-int8-0-8e1f79c2": "resident_legacy"
+          },
+          "graph_replayed": false,
+          "graph_fallback_reason": "mixed_formats"
+        },
+        {
+          "id": 8,
+          "native_c8_layers": 0,
+          "native_c8_decode_layers": 0,
+          "fallbacks": {},
+          "decisions": {
+            "cmpl-miss-int8-0-8e1f79c2": "legacy"
+          },
+          "reasons": {
+            "cmpl-miss-int8-0-8e1f79c2": "resident_legacy"
+          },
+          "graph_replayed": false,
+          "graph_fallback_reason": "mixed_formats"
+        },
+        {
+          "id": 9,
+          "native_c8_layers": 0,
+          "native_c8_decode_layers": 0,
+          "fallbacks": {},
+          "decisions": {
+            "cmpl-miss-int8-0-8e1f79c2": "legacy"
+          },
+          "reasons": {
+            "cmpl-miss-int8-0-8e1f79c2": "resident_legacy"
+          },
+          "graph_replayed": false,
+          "graph_fallback_reason": "mixed_formats"
+        },
+        {
+          "id": 10,
+          "native_c8_layers": 0,
+          "native_c8_decode_layers": 0,
+          "fallbacks": {},
+          "decisions": {
+            "cmpl-miss-int8-0-8e1f79c2": "legacy"
+          },
+          "reasons": {
+            "cmpl-miss-int8-0-8e1f79c2": "resident_legacy"
+          },
+          "graph_replayed": false,
+          "graph_fallback_reason": "mixed_formats"
+        },
+        {
+          "id": 11,
+          "native_c8_layers": 0,
+          "native_c8_decode_layers": 0,
+          "fallbacks": {},
+          "decisions": {
+            "cmpl-miss-int8-0-8e1f79c2": "legacy"
+          },
+          "reasons": {
+            "cmpl-miss-int8-0-8e1f79c2": "resident_legacy"
+          },
+          "graph_replayed": false,
+          "graph_fallback_reason": "mixed_formats"
+        },
+        {
+          "id": 12,
+          "native_c8_layers": 0,
+          "native_c8_decode_layers": 0,
+          "fallbacks": {},
+          "decisions": {
+            "cmpl-miss-int8-0-8e1f79c2": "legacy"
+          },
+          "reasons": {
+            "cmpl-miss-int8-0-8e1f79c2": "resident_legacy"
+          },
+          "graph_replayed": false,
+          "graph_fallback_reason": "mixed_formats"
+        }
+      ],
+      "1": [
+        {
+          "id": 5,
+          "native_c8_layers": 0,
+          "native_c8_decode_layers": 0,
+          "fallbacks": {
+            "fixed_calibration_file_missing": 1
+          },
+          "decisions": {
+            "cmpl-miss-int8-0-8e1f79c2": "legacy"
+          },
+          "reasons": {
+            "cmpl-miss-int8-0-8e1f79c2": "fixed_calibration_file_missing"
+          },
+          "graph_replayed": false,
+          "graph_fallback_reason": "prefill"
+        },
+        {
+          "id": 6,
+          "native_c8_layers": 0,
+          "native_c8_decode_layers": 0,
+          "fallbacks": {},
+          "decisions": {
+            "cmpl-miss-int8-0-8e1f79c2": "legacy"
+          },
+          "reasons": {
+            "cmpl-miss-int8-0-8e1f79c2": "resident_legacy"
+          },
+          "graph_replayed": false,
+          "graph_fallback_reason": "mixed_formats"
+        },
+        {
+          "id": 7,
+          "native_c8_layers": 0,
+          "native_c8_decode_layers": 0,
+          "fallbacks": {},
+          "decisions": {
+            "cmpl-miss-int8-0-8e1f79c2": "legacy"
+          },
+          "reasons": {
+            "cmpl-miss-int8-0-8e1f79c2": "resident_legacy"
+          },
+          "graph_replayed": false,
+          "graph_fallback_reason": "mixed_formats"
+        },
+        {
+          "id": 8,
+          "native_c8_layers": 0,
+          "native_c8_decode_layers": 0,
+          "fallbacks": {},
+          "decisions": {
+            "cmpl-miss-int8-0-8e1f79c2": "legacy"
+          },
+          "reasons": {
+            "cmpl-miss-int8-0-8e1f79c2": "resident_legacy"
+          },
+          "graph_replayed": false,
+          "graph_fallback_reason": "mixed_formats"
+        },
+        {
+          "id": 9,
+          "native_c8_layers": 0,
+          "native_c8_decode_layers": 0,
+          "fallbacks": {},
+          "decisions": {
+            "cmpl-miss-int8-0-8e1f79c2": "legacy"
+          },
+          "reasons": {
+            "cmpl-miss-int8-0-8e1f79c2": "resident_legacy"
+          },
+          "graph_replayed": false,
+          "graph_fallback_reason": "mixed_formats"
+        },
+        {
+          "id": 10,
+          "native_c8_layers": 0,
+          "native_c8_decode_layers": 0,
+          "fallbacks": {},
+          "decisions": {
+            "cmpl-miss-int8-0-8e1f79c2": "legacy"
+          },
+          "reasons": {
+            "cmpl-miss-int8-0-8e1f79c2": "resident_legacy"
+          },
+          "graph_replayed": false,
+          "graph_fallback_reason": "mixed_formats"
+        },
+        {
+          "id": 11,
+          "native_c8_layers": 0,
+          "native_c8_decode_layers": 0,
+          "fallbacks": {},
+          "decisions": {
+            "cmpl-miss-int8-0-8e1f79c2": "legacy"
+          },
+          "reasons": {
+            "cmpl-miss-int8-0-8e1f79c2": "resident_legacy"
+          },
+          "graph_replayed": false,
+          "graph_fallback_reason": "mixed_formats"
+        },
+        {
+          "id": 12,
+          "native_c8_layers": 0,
+          "native_c8_decode_layers": 0,
+          "fallbacks": {},
+          "decisions": {
+            "cmpl-miss-int8-0-8e1f79c2": "legacy"
+          },
+          "reasons": {
+            "cmpl-miss-int8-0-8e1f79c2": "resident_legacy"
+          },
+          "graph_replayed": false,
+          "graph_fallback_reason": "mixed_formats"
+        }
+      ]
+    }
+  }
+}
