@@ -128,7 +128,7 @@ class MixKVPerfDatasetTest(unittest.TestCase):
 
     def test_budget_profiles_require_separate_runs(self):
         for flags in (["--event-profile", "--graph"], ["--host-profile", "--event-profile"],
-                      ["--mlp-graph", "--graph"], ["--chunk", "0"], ["--paged-graph"]):
+                      ["--mlp-graph", "--graph"], ["--chunk", "0"], ["--paged-graph"], ["--split-fia"], ["--fused-map"]):
             r = subprocess.run([sys.executable, str(PERF / "run_budget.py"),
                                 "--model", "unused", "--mode", "bf16", *flags],
                                capture_output=True, text=True)
@@ -168,6 +168,22 @@ class MixKVPerfDatasetTest(unittest.TestCase):
             write(eager, False, audit=True, corrupt=True)
             with self.assertRaises(ValueError):
                 check(graph, eager)
+
+    def test_decode_variants_need_counters_in_every_steady_round(self):
+        read = runpy.run_path(str(PERF / "check_decode_graph.py"))["read"]
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "run"
+            for flag, counter in (("split_fia", "extra_calls"), ("fused_map", "map_updates")):
+                lines = []
+                for i in range(-1, 4):
+                    row = {"run": i, "batch": 1, "tokens": 1, "mixed_graph": True, "ids": [[0]], flag: True}
+                    lines.extend(["RESULT " + json.dumps(row), "MIXGRAPH " + json.dumps({counter: i + 1})])
+                log.write_text("\n".join(lines))
+                self.assertEqual(len(read(log)[0]), 5)
+                lines[-1] = lines[-3]
+                log.write_text("\n".join(lines))
+                with self.assertRaisesRegex(ValueError, counter):
+                    read(log)
 
     def test_steady_tail_requires_warm_graphs_and_both_replay_types(self):
         tail = runpy.run_path(str(PERF / "check_decode_graph.py"))["steady_tail"]

@@ -142,10 +142,14 @@ def mlp_replay(forward, batch, counters):
 
 
 class BudgetWorker:
-    def install_mixed_graph(self, enabled, audit, all_bf16, paged, batch):
+    def install_mixed_graph(
+        self, enabled, audit, all_bf16, paged, batch, split=False, fused=False
+    ):
         from vllm_ascend.attention.mixed_decode_graph import MixedDecodeGraph
 
         options = {"paged": True, "batch": batch} if paged else {}
+        if split or fused:
+            options.update(split_fia=split, fused_map=fused)
         self._mixed_graph = MixedDecodeGraph(
             self.get_model(), enabled, audit, all_bf16, **options
         )
@@ -211,6 +215,16 @@ def main():
         help="Capture fixed mixed decode inside the eager runner",
     )
     p.add_argument(
+        "--split-fia",
+        action="store_true",
+        help="Split selected FIA decode groups in paged graphs",
+    )
+    p.add_argument(
+        "--fused-map",
+        action="store_true",
+        help="Refresh paged graph addresses using Triton",
+    )
+    p.add_argument(
         "--audit-state",
         action="store_true",
         help="Fingerprint active KV and GDN rows after each eligible step. Exclude these runs from timing.",
@@ -226,6 +240,8 @@ def main():
         help="Use the cross-page FIA probe for mixed graph or state audit",
     )
     a = p.parse_args()
+    if (a.split_fia or a.fused_map) and not (a.paged_graph and a.mixed_graph):
+        p.error("FIA experiments need --mixed-graph --paged-graph")
     if a.paged_graph and not (a.mixed_graph or a.audit_state):
         p.error("--paged-graph requires --mixed-graph or --audit-state")
     if a.packed_bf16 and (a.mode != "packed" or a.interleave):
@@ -309,7 +325,15 @@ def main():
     if mixed_probe:
         engine.collective_rpc(
             "install_mixed_graph",
-            args=(a.mixed_graph, a.audit_state, a.packed_bf16, a.paged_graph, a.batch),
+            args=(
+                a.mixed_graph,
+                a.audit_state,
+                a.packed_bf16,
+                a.paged_graph,
+                a.batch,
+                a.split_fia,
+                a.fused_map,
+            ),
         )
     records = Path(__file__).with_name("mixed-3way.jsonl").read_text().splitlines()
     pool = engine.get_tokenizer().encode(
@@ -388,6 +412,8 @@ def main():
                     "audit_state": a.audit_state,
                     "packed_bf16": a.packed_bf16,
                     "paged_graph": a.paged_graph,
+                    "split_fia": a.split_fia,
+                    "fused_map": a.fused_map,
                     "timing": metrics(outputs) if a.metrics else None,
                 }
             ),

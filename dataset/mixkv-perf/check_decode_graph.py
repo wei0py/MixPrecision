@@ -23,6 +23,8 @@ def read(path):
             for k in (
                 "mixed_graph",
                 "paged_graph",
+                "split_fia",
+                "fused_map",
                 "packed_bf16",
                 "audit_state",
                 "mode",
@@ -35,6 +37,14 @@ def read(path):
         rows
     ):
         raise ValueError("Incomplete graph counters")
+    for flag, counter in (("fused_map", "map_updates"), ("split_fia", "extra_calls")):
+        if not rows[0].get(flag) or rows[0].get("audit_state"):
+            continue
+        if not stats or any(
+            b.get(counter, 0) <= a.get(counter, 0)
+            for a, b in itertools.pairwise(stats[1:])
+        ):
+            raise ValueError(f"No {counter} in a steady round")
     return rows, stats
 
 
