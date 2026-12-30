@@ -75,6 +75,11 @@ class MixKVPerfDatasetTest(unittest.TestCase):
         self.assertEqual(mixed["preemptions"], 0)
         self.assertEqual(mixed["exact_vs_bf16"], [4, 4, 4])
         self.assertNotIn("ids", mixed)
+        for option in ("chunk", "graph_requested", "mlp_graph", "interleave"):
+            batches[320, "packed"][2][option] = 1
+            with self.assertRaises(ValueError):
+                list(driver["steady_summary"](batches))
+            del batches[320, "packed"][2][option]
         batches[320, "packed"][2]["mib"] = 16
         with self.assertRaises(ValueError):
             list(driver["steady_summary"](batches))
@@ -105,6 +110,29 @@ class MixKVPerfDatasetTest(unittest.TestCase):
         self.assertGreaterEqual(stats[0]["stack"], 0)
         self.assertEqual(callbacks, removed)
         self.assertFalse(hasattr(model, "_mix_probe"))
+
+    def test_budget_event_profile_resolves_after_synchronization(self):
+        with patch.object(sys, "path", [str(PERF), *sys.path]):
+            probe = runpy.run_path(str(PERF / "run_budget.py"))
+        calls = []
+        def elapsed(end):
+            self.assertEqual(calls, ["sync"])
+            return end
+
+        step = {"full": 0, "events": [("full", SimpleNamespace(elapsed_time=elapsed), 1.25)]}
+        model = SimpleNamespace(_mix_probe=([step], []))
+        npu = SimpleNamespace(synchronize=lambda: calls.append("sync"))
+        with patch.dict(sys.modules, {"torch": SimpleNamespace(npu=npu)}):
+            self.assertEqual(probe["remove_probe"](model), [{"full": 1.25}])
+        self.assertFalse(hasattr(model, "_mix_probe"))
+
+    def test_budget_profiles_require_separate_runs(self):
+        for flags in (["--event-profile", "--graph"], ["--host-profile", "--event-profile"],
+                      ["--mlp-graph", "--graph"], ["--chunk", "0"]):
+            r = subprocess.run([sys.executable, str(PERF / "run_budget.py"),
+                                "--model", "unused", "--mode", "bf16", *flags],
+                               capture_output=True, text=True)
+            self.assertEqual(r.returncode, 2, r.stderr)
 
     def test_budget_mix_and_timing(self):
         with patch.object(sys, "path", [str(PERF), *sys.path]):

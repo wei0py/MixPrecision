@@ -33,9 +33,12 @@ def metrics(outputs):
     }
 
 
-def install_probe(model):
+def install_probe(model, events=False):
     """Time CPU calls for the language stack. Do not synchronize the device."""
     from time import perf_counter
+
+    if events:
+        import torch
 
     core = model.language_model.model
     stats = []
@@ -59,10 +62,19 @@ def install_probe(model):
                         "full": 0.0,
                     }
                 )
-            start = perf_counter()
+            if events:
+                start = torch.npu.Event(enable_timing=True)
+                start.record()
+            else:
+                start = perf_counter()
 
         def after(*unused):
-            stats[-1][name] += (perf_counter() - start) * 1000
+            if events:
+                end = torch.npu.Event(enable_timing=True)
+                end.record()
+                stats[-1].setdefault("events", []).append((name, start, end))
+            else:
+                stats[-1][name] += (perf_counter() - start) * 1000
 
         handles.append(module.register_forward_pre_hook(before, with_kwargs=True))
         handles.append(module.register_forward_hook(after))
@@ -82,13 +94,69 @@ def remove_probe(model):
     stats, handles = model._mix_probe
     for h in handles:
         h.remove()
+    if stats and "events" in stats[0]:
+        import torch
+
+        torch.npu.synchronize()
+        for step in stats:
+            for name, start, end in step.pop("events"):
+                step[name] += start.elapsed_time(end)
     del model._mix_probe
     return stats
 
 
+def mlp_replay(forward, batch, counters):
+    """Only capture the stateless dense MLP. Keep KV and state updates eager."""
+    import torch
+
+    graph = None
+    source = output = None
+    warm = 0
+
+    def apply(x):
+        nonlocal source, output, graph, warm
+        if x.ndim != 2 or x.shape[0] != batch:
+            return forward(x)
+        if warm < 2:
+            warm += 1
+            return forward(x)
+        if graph is None:
+            source = x.clone()
+            graph = torch.npu.NPUGraph()
+            with torch.npu.graph(graph):
+                output = forward(source)
+            counters["captures"] += 1
+        elif (
+            x.shape != source.shape
+            or x.dtype != source.dtype
+            or x.device != source.device
+        ):
+            return forward(x)
+        else:
+            source.copy_(x)
+        graph.replay()
+        counters["replays"] += 1
+        return output.clone()
+
+    return apply
+
+
 class BudgetWorker:
-    def start_budget_probe(self):
-        return install_probe(self.get_model())
+    def install_mlp_replay(self, batch):
+        from vllm.model_executor.models.qwen3_moe import Qwen3MoeMLP
+
+        layers = self.get_model().language_model.model.layers
+        if not all(isinstance(layer.mlp, Qwen3MoeMLP) for layer in layers):
+            raise ValueError("Only Qwen dense MLPs supported")
+        self._mlp_counts = {"captures": 0, "replays": 0, "layers": len(layers)}
+        for layer in layers:
+            layer.mlp.forward = mlp_replay(layer.mlp.forward, batch, self._mlp_counts)
+
+    def mlp_counts(self):
+        return self._mlp_counts
+
+    def start_budget_probe(self, events=False):
+        return install_probe(self.get_model(), events)
 
     def stop_budget_probe(self):
         return remove_probe(self.get_model())
@@ -103,6 +171,12 @@ def main():
     p.add_argument("--mib", type=int, default=8192)
     p.add_argument("--repeats", type=int, default=3)
     p.add_argument("--tokens", type=int, default=64)
+    p.add_argument("--chunk", type=int, default=8192)
+    p.add_argument(
+        "--graph",
+        action="store_true",
+        help="Request decode graph capture for the specified batch",
+    )
     p.add_argument("--metrics", action="store_true")
     p.add_argument("--interleave", action="store_true")
     p.add_argument(
@@ -110,12 +184,27 @@ def main():
         action="store_true",
         help="Time module calls during short decode",
     )
+    p.add_argument(
+        "--event-profile",
+        action="store_true",
+        help="Record NPU stream intervals for short decode",
+    )
+    p.add_argument(
+        "--mlp-graph",
+        action="store_true",
+        help="Replay dense Qwen MLPs only, keeping the model eager",
+    )
     a = p.parse_args()
-    if a.host_profile and (a.length != 320 or a.batch != 16 or a.tokens < 3):
-        p.error(
-            "Host profiling expects 16 requests of length 320 and at least 3 outputs"
-        )
-    if min(a.length, a.batch, a.mib, a.repeats, a.tokens) < 1 or a.batch % 4:
+    if a.mlp_graph and (a.graph or a.host_profile or a.event_profile):
+        p.error("Run the MLP graph trial separately")
+    if a.event_profile and a.host_profile:
+        p.error("Use one profiler per process")
+    profiling = a.event_profile or a.host_profile
+    if a.graph and profiling:
+        p.error("Layer hooks require eager mode")
+    if profiling and (a.length != 320 or a.batch != 16 or a.tokens < 3):
+        p.error("Profiling expects 16 requests of length 320 and at least 3 outputs")
+    if min(a.length, a.batch, a.mib, a.repeats, a.tokens, a.chunk) < 1 or a.batch % 4:
         p.error("Positive arguments and a batch divisible by four required")
     from vllm import LLM, SamplingParams
 
@@ -137,26 +226,40 @@ def main():
             "downshift_watermark": 0.0,
         }
     worker = (
-        {"worker_extension_cls": "run_budget.BudgetWorker"} if a.host_profile else {}
+        {"worker_extension_cls": "run_budget.BudgetWorker"}
+        if profiling or a.mlp_graph
+        else {}
     )
     engine = LLM(
         **worker,
         model=a.model,
         dtype="bfloat16",
         kv_cache_dtype="auto",
-        enforce_eager=True,
+        enforce_eager=not a.graph,
+        **(
+            {
+                "compilation_config": {
+                    "cudagraph_mode": "FULL_DECODE_ONLY",
+                    "cudagraph_capture_sizes": [a.batch],
+                }
+            }
+            if a.graph
+            else {}
+        ),
         async_scheduling=False,
         enable_prefix_caching=False,
         tensor_parallel_size=1,
         max_model_len=max(2048, a.length + a.tokens),
         block_size=128,
         max_num_seqs=a.batch,
-        max_num_batched_tokens=8192,
+        max_num_batched_tokens=a.chunk,
         enable_chunked_prefill=True,
         kv_cache_memory_bytes=a.mib << 20,
         disable_log_stats=not a.metrics,
         additional_config=config,
     )
+    if a.mlp_graph:
+        engine.collective_rpc("install_mlp_replay", args=(a.batch,))
     records = Path(__file__).with_name("mixed-3way.jsonl").read_text().splitlines()
     pool = engine.get_tokenizer().encode(
         "\n".join(json.loads(r)["prompt"] for r in records), add_special_tokens=False
@@ -176,9 +279,9 @@ def main():
             )
             for i in range(a.batch)
         ]
-        profile = a.host_profile and run >= 0
+        profile = profiling and run >= 0
         if profile:
-            engine.collective_rpc("start_budget_probe")
+            engine.collective_rpc("start_budget_probe", args=(a.event_profile,))
         start = time.perf_counter()
         outputs = engine.generate(prompts, params, use_tqdm=False)
         elapsed = time.perf_counter() - start
@@ -194,8 +297,14 @@ def main():
                 for k in ("stack", "mlp", "linear", "full")
             }
             print(
-                "HOST", json.dumps({**means, "steps": len(steady), "total": len(stats)})
+                "EVENT" if a.event_profile else "HOST",
+                json.dumps({**means, "steps": len(steady), "total": len(stats)}),
             )
+        if a.mlp_graph:
+            (counts,) = engine.collective_rpc("mlp_counts")
+            print("MLP", json.dumps(counts), flush=True)
+            if run >= 0 and counts["captures"] != counts["layers"]:
+                raise RuntimeError("Not all dense MLPs were captured")
         ids = [list(o.outputs[0].token_ids) for o in outputs]
         if len(ids) != a.batch or any(len(row) != limit for row in ids):
             raise RuntimeError("Incomplete generation")
@@ -214,6 +323,9 @@ def main():
                     "tps": a.batch * limit / elapsed,
                     "ids": ids,
                     "interleave": a.interleave,
+                    "chunk": a.chunk,
+                    "graph_requested": a.graph,
+                    "mlp_graph": a.mlp_graph,
                     "timing": metrics(outputs) if a.metrics else None,
                 }
             ),

@@ -74,6 +74,8 @@ def run_case(
     mib,
     tokens,
     repeats,
+    chunk=8192,
+    mlp_graph=False,
 ):
     import ray
 
@@ -96,7 +98,11 @@ def run_case(
         str(tokens),
         "--repeats",
         str(repeats),
+        "--chunk",
+        str(chunk),
     ]
+    if mlp_graph:
+        args.append("--mlp-graph")
     command = """
     source "$1" || exit 1
     export ASCEND_RT_VISIBLE_DEVICES="$2" HF_HUB_OFFLINE=1 MIXKV_ROW_IO=1
@@ -119,6 +125,8 @@ def run_case(
     if [r["run"] for r in rows] != list(range(-1, repeats)) or any(
         r["nd"] != bool(root)
         or r["mode"] != engine_mode
+        or r["chunk"] != chunk
+        or r["mlp_graph"] != mlp_graph
         or r["batch"] != batch
         or r["mib"] != mib
         or r["length"] != length
@@ -163,6 +171,18 @@ def steady_summary(batches):
                 or ref["run"] != i
                 or row["length"] != length
                 or any(row[k] != ref[k] for k in ("length", "batch", "tokens", "mib"))
+                or any(
+                    row.get(k) != base[0].get(k)
+                    for k in (
+                        "batch",
+                        "tokens",
+                        "mib",
+                        "chunk",
+                        "mlp_graph",
+                        "graph_requested",
+                        "interleave",
+                    )
+                )
                 or len(row["ids"]) != row["batch"]
             ):
                 raise ValueError("Mismatched workloads or round order")
@@ -174,6 +194,11 @@ def steady_summary(batches):
         ]
         yield {
             **{k: kept[0][k] for k in ("length", "batch", "tokens", "mib")},
+            **{
+                k: kept[0][k]
+                for k in ("chunk", "mlp_graph", "graph_requested", "interleave")
+                if k in kept[0]
+            },
             "variant": variant,
             "samples": len(kept),
             "median_tps": statistics.median(rates),
@@ -219,6 +244,8 @@ def main():
         type=Path,
         help="Native control checkout for split, short or fuse",
     )
+    p.add_argument("--chunk", type=int, default=8192)
+    p.add_argument("--mlp-graph", action="store_true")
     p.add_argument("--batch", type=int, default=16)
     p.add_argument("--mib", type=int, help="KV budget per engine in MiB")
     p.add_argument(
@@ -227,8 +254,10 @@ def main():
         help="Full batches after warmup. Steady plans also exclude the first full batch from results.",
     )
     a = p.parse_args()
+    if a.chunk < a.batch:
+        p.error("Chunk budget must cover a full decode batch")
     if a.plan in ("split", "short", "fuse") and not a.previous_root:
-        p.error("--previous-root is required for split and short")
+        p.error("--previous-root is required for split, short and fuse")
     try:
         settings = workload(a.plan, a.batch, a.mib, a.repeats)
     except ValueError as error:
@@ -252,7 +281,10 @@ def main():
             Path(__file__).with_name("run_budget.py"),
         )
     ]
-    runs = {key: job.remote(*key, *paths, previous, *settings) for key in cases(a.plan)}
+    runs = {
+        key: job.remote(*key, *paths, previous, *settings, a.chunk, a.mlp_graph)
+        for key in cases(a.plan)
+    }
     batches = ray.get(list(runs.values()))
     if a.plan in STEADY:
         for row in steady_summary(dict(zip(runs, batches, strict=True))):
