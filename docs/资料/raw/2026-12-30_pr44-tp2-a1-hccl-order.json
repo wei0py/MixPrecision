@@ -1,0 +1,221 @@
+{
+  "scope": "TP2 one-rank-only migration failure injection (layers.19, rank 1) during native INT8 -> legacy migration triggered by adding BF16 request; profiler captured injection run only",
+  "trace": {
+    "records": 138,
+    "forwards_compared": 69,
+    "rank_mismatches": 0,
+    "forwards_by_run": {
+      "other": 4,
+      "inj2": 32,
+      "ctrl2": 33
+    }
+  },
+  "warnings": {
+    "injected_failure_rank1": 1,
+    "peer_abort_rank0": 1,
+    "injected_line": "ING 12-30 15:51:00 [model_runner.py:1067] Mixed KV layout conversion failed; requesting recompute for ('cmpl-inj2-bf16-0-83077233', 'cmpl-inj2-int8-0-9d73f41f'): injected mid-layer migration failure at language_model.model.layers.19.self_attn.attn on tp_rank 1",
+    "peer_line": "pid=2473718) WARNING 12-30 15:51:00 [model_runner.py:1067] Mixed KV layout conversion failed; requesting recompute for ('cmpl-inj2-bf16-0-83077233', 'cmpl-inj2-int8-0-9d73f41f'): Peer TP rank failed native INT8 migration; aborting whole batch before attention."
+  },
+  "hccl": {
+    "per_rank": {
+      "0": {
+        "hcom_events": 2156,
+        "hcom_allReduce": 2124,
+        "hcom_allGather": 32,
+        "canonical_sequence_sha256": "ab2f45afd1b6bd061fccca66236312d01e2aa5274d9b14c9f871b7f9093c1f5b",
+        "count1_fp32_allreduces": [
+          {
+            "index": 205,
+            "name": "hcom_allReduce__503_205_1",
+            "data_type": "FP32",
+            "count": 1,
+            "dur_us": 18.02
+          },
+          {
+            "index": 214,
+            "name": "hcom_allReduce__503_214_1",
+            "data_type": "FP32",
+            "count": 1,
+            "dur_us": 18.54
+          },
+          {
+            "index": 223,
+            "name": "hcom_allReduce__503_223_1",
+            "data_type": "FP32",
+            "count": 1,
+            "dur_us": 173.98
+          },
+          {
+            "index": 232,
+            "name": "hcom_allReduce__503_232_1",
+            "data_type": "FP32",
+            "count": 1,
+            "dur_us": 4179.16
+          },
+          {
+            "index": 241,
+            "name": "hcom_allReduce__503_241_1",
+            "data_type": "FP32",
+            "count": 1,
+            "dur_us": 17.84
+          }
+        ],
+        "count1_total": 5
+      },
+      "1": {
+        "hcom_events": 2156,
+        "hcom_allReduce": 2124,
+        "hcom_allGather": 32,
+        "canonical_sequence_sha256": "ab2f45afd1b6bd061fccca66236312d01e2aa5274d9b14c9f871b7f9093c1f5b",
+        "count1_fp32_allreduces": [
+          {
+            "index": 205,
+            "name": "hcom_allReduce__503_205_1",
+            "data_type": "FP32",
+            "count": 1,
+            "dur_us": 13638.98
+          },
+          {
+            "index": 214,
+            "name": "hcom_allReduce__503_214_1",
+            "data_type": "FP32",
+            "count": 1,
+            "dur_us": 2127.18
+          },
+          {
+            "index": 223,
+            "name": "hcom_allReduce__503_223_1",
+            "data_type": "FP32",
+            "count": 1,
+            "dur_us": 16.1
+          },
+          {
+            "index": 232,
+            "name": "hcom_allReduce__503_232_1",
+            "data_type": "FP32",
+            "count": 1,
+            "dur_us": 16.76
+          },
+          {
+            "index": 241,
+            "name": "hcom_allReduce__503_241_1",
+            "data_type": "FP32",
+            "count": 1,
+            "dur_us": 33678.84
+          }
+        ],
+        "count1_total": 5
+      }
+    },
+    "canonical_sequence_equal": true,
+    "exact_event_name_sequence_equal": true,
+    "sequence_length": 2156,
+    "count1_fp32_allreduce_count": 5
+  },
+  "results": {
+    "control": {
+      "int8": [
+        4310,
+        279,
+        7189,
+        321,
+        460,
+        279,
+        1534,
+        2552,
+        13,
+        220,
+        4310,
+        279,
+        7189,
+        321,
+        460,
+        279,
+        1534,
+        2552,
+        13,
+        220,
+        4310,
+        279,
+        7189,
+        321,
+        460,
+        279,
+        1534,
+        2552,
+        13,
+        220,
+        4310,
+        279
+      ],
+      "bf16": [
+        4310,
+        279,
+        7189,
+        321,
+        460,
+        279,
+        1534,
+        2552
+      ],
+      "elapsed": [
+        12.651,
+        3.385
+      ]
+    },
+    "injection": {
+      "int8": [
+        4310,
+        279,
+        7189,
+        321,
+        460,
+        279,
+        1534,
+        2552,
+        13,
+        220,
+        4310,
+        279,
+        7189,
+        321,
+        460,
+        279,
+        1534,
+        2552,
+        13,
+        220,
+        4310,
+        279,
+        7189,
+        321,
+        460,
+        279,
+        1534,
+        2552,
+        13,
+        220,
+        4310,
+        279
+      ],
+      "bf16": [
+        4310,
+        279,
+        7189,
+        321,
+        460,
+        279,
+        1534,
+        2552
+      ],
+      "elapsed": [
+        12.976,
+        4.514
+      ]
+    },
+    "match": {
+      "int8": true,
+      "bf16": true
+    }
+  }
+}
