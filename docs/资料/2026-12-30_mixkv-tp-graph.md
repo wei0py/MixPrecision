@@ -22,7 +22,7 @@
 | 4 | 6 / 1 | 4 GiB | 2 GiB | 6 GiB |
 | 8 | 3 / 1 | 4 GiB | 2 GiB | 6 GiB |
 
-[官方 BF16 权重元数据](https://huggingface.co/api/models/Qwen/Qwen3.5-27B/revision/81a287ca484a5e71148f5beb7f367bb5286d70f9)约 51.75 GiB，理想均分到 TP2 为每卡 25.87 GiB。若完整权重常驻，叠加上述 BF16 KV 已约 33.87 GiB，超出每卡 32 GiB 的示例预算。即使纯 INT8 页降至约 29.87 GiB，也必须实测剩余空间是否足够。TP4 的理想权重加 BF16 KV 约 16.94 GiB，适合作为长请求起点。TP8 能继续分摊部分权重，KV 不再随卡数减半，还要承担额外通信。实际按最紧张的 rank 定容量。
+[官方 BF16 权重元数据](https://huggingface.co/api/models/Qwen/Qwen3.5-27B/revision/81a287ca484a5e71148f5beb7f367bb5286d70f9)约 51.75 GiB，理想均分到 TP2 为每卡 25.87 GiB。若完整权重常驻，叠加上述 BF16 KV 已约 33.87 GiB，超出每卡 32 GiB 的示例预算。即使纯 INT8 页降至约 29.87 GiB，也必须实测剩余空间是否足够。TP4 的理想权重加 BF16 KV 约 16.94 GiB，适合作为长请求起点。TP8 能继续分摊部分权重，KV 不再随卡数减半，还要承担额外通信。实际按最紧张的 rank 定容量。D1 共享页池和 TP2/4/8 预算计算器见 [D1 报告](2026-12-30_mixkv-d1-shared-page-pool-27b.md)；其中 D1 稳态 INT8 页为 BF16 载荷的一半，但 prefill 峰值和回退预留仍需计入。
 
 ## 实施顺序
 
