@@ -14,6 +14,12 @@ PERF = ROOT / "dataset" / "mixkv-perf"
 
 
 class MixKVPerfDatasetTest(unittest.TestCase):
+    def test_short_sweep_and_original_schedule(self):
+        workloads = runpy.run_path(str(PERF / "run_context_bench.py"))["workloads"]
+        self.assertEqual(workloads(None), [(320, n, n, 3) for n in (4, 16, 32, 64)])
+        for length in (16384, 32768):
+            self.assertEqual(workloads(length), [(320, 16, 16, 1), (length, 2, 16, 1)])
+
     def test_context_windows_repeat_tokens_and_shift_each_request(self):
         prompts_for = runpy.run_path(str(PERF / "run_context_bench.py"))["prompts_for"]
         pool = list(range(100))
