@@ -1,0 +1,163 @@
+{
+  "calibration_layers": [
+    "language_model.model.layers.11.self_attn.attn",
+    "language_model.model.layers.15.self_attn.attn",
+    "language_model.model.layers.19.self_attn.attn",
+    "language_model.model.layers.23.self_attn.attn",
+    "language_model.model.layers.27.self_attn.attn",
+    "language_model.model.layers.3.self_attn.attn",
+    "language_model.model.layers.31.self_attn.attn",
+    "language_model.model.layers.7.self_attn.attn"
+  ],
+  "holdout": {
+    "layers": {
+      "language_model.model.layers.11.self_attn.attn": {
+        "k_scale": {
+          "channels": 1024,
+          "max_scale_ratio": 1.2636363506317139,
+          "mean_scale_ratio": 0.886051595211029,
+          "saturated_channels": 2,
+          "saturation_rate": 0.001953125
+        },
+        "v_scale": {
+          "channels": 1024,
+          "max_scale_ratio": 1.9349592924118042,
+          "mean_scale_ratio": 0.949830949306488,
+          "saturated_channels": 32,
+          "saturation_rate": 0.03125
+        }
+      },
+      "language_model.model.layers.15.self_attn.attn": {
+        "k_scale": {
+          "channels": 1024,
+          "max_scale_ratio": 1.2517482042312622,
+          "mean_scale_ratio": 0.8648321628570557,
+          "saturated_channels": 1,
+          "saturation_rate": 0.0009765625
+        },
+        "v_scale": {
+          "channels": 1024,
+          "max_scale_ratio": 1.6551724672317505,
+          "mean_scale_ratio": 0.9098500609397888,
+          "saturated_channels": 14,
+          "saturation_rate": 0.013671875
+        }
+      },
+      "language_model.model.layers.19.self_attn.attn": {
+        "k_scale": {
+          "channels": 1024,
+          "max_scale_ratio": 1.2599999904632568,
+          "mean_scale_ratio": 0.8541730046272278,
+          "saturated_channels": 1,
+          "saturation_rate": 0.0009765625
+        },
+        "v_scale": {
+          "channels": 1024,
+          "max_scale_ratio": 2.4905660152435303,
+          "mean_scale_ratio": 0.9199554324150085,
+          "saturated_channels": 28,
+          "saturation_rate": 0.02734375
+        }
+      },
+      "language_model.model.layers.23.self_attn.attn": {
+        "k_scale": {
+          "channels": 1024,
+          "max_scale_ratio": 1.5375722646713257,
+          "mean_scale_ratio": 0.8685895800590515,
+          "saturated_channels": 4,
+          "saturation_rate": 0.00390625
+        },
+        "v_scale": {
+          "channels": 1024,
+          "max_scale_ratio": 3.4189188480377197,
+          "mean_scale_ratio": 0.927541971206665,
+          "saturated_channels": 26,
+          "saturation_rate": 0.025390625
+        }
+      },
+      "language_model.model.layers.27.self_attn.attn": {
+        "k_scale": {
+          "channels": 1024,
+          "max_scale_ratio": 1.3707865476608276,
+          "mean_scale_ratio": 0.8789306282997131,
+          "saturated_channels": 3,
+          "saturation_rate": 0.0029296875
+        },
+        "v_scale": {
+          "channels": 1024,
+          "max_scale_ratio": 4.247619152069092,
+          "mean_scale_ratio": 0.9444129467010498,
+          "saturated_channels": 35,
+          "saturation_rate": 0.0341796875
+        }
+      },
+      "language_model.model.layers.3.self_attn.attn": {
+        "k_scale": {
+          "channels": 1024,
+          "max_scale_ratio": 1.503875970840454,
+          "mean_scale_ratio": 0.9369279146194458,
+          "saturated_channels": 23,
+          "saturation_rate": 0.0224609375
+        },
+        "v_scale": {
+          "channels": 1024,
+          "max_scale_ratio": 2.6108787059783936,
+          "mean_scale_ratio": 0.9850069284439087,
+          "saturated_channels": 36,
+          "saturation_rate": 0.03515625
+        }
+      },
+      "language_model.model.layers.31.self_attn.attn": {
+        "k_scale": {
+          "channels": 1024,
+          "max_scale_ratio": 1.3108108043670654,
+          "mean_scale_ratio": 0.8949987292289734,
+          "saturated_channels": 3,
+          "saturation_rate": 0.0029296875
+        },
+        "v_scale": {
+          "channels": 1024,
+          "max_scale_ratio": 2.644444465637207,
+          "mean_scale_ratio": 0.9398815631866455,
+          "saturated_channels": 23,
+          "saturation_rate": 0.0224609375
+        }
+      },
+      "language_model.model.layers.7.self_attn.attn": {
+        "k_scale": {
+          "channels": 1024,
+          "max_scale_ratio": 1.5932203531265259,
+          "mean_scale_ratio": 0.9276909828186035,
+          "saturated_channels": 14,
+          "saturation_rate": 0.013671875
+        },
+        "v_scale": {
+          "channels": 1024,
+          "max_scale_ratio": 1.8860759735107422,
+          "mean_scale_ratio": 0.9792837500572205,
+          "saturated_channels": 40,
+          "saturation_rate": 0.0390625
+        }
+      }
+    },
+    "max_saturation_rate": 0.0390625,
+    "saturation": {}
+  },
+  "layers": [
+    "language_model.model.layers.11.self_attn.attn",
+    "language_model.model.layers.15.self_attn.attn",
+    "language_model.model.layers.19.self_attn.attn",
+    "language_model.model.layers.23.self_attn.attn",
+    "language_model.model.layers.27.self_attn.attn",
+    "language_model.model.layers.3.self_attn.attn",
+    "language_model.model.layers.31.self_attn.attn",
+    "language_model.model.layers.7.self_attn.attn"
+  ],
+  "model_snapshot": {
+    "config_sha256": "ddc63e1c717afa86c865bb5e01313d89d72bb53b97ad4a8a03ba8510c0621670",
+    "model_name": "Qwen3.5-4B"
+  },
+  "ok": true,
+  "reason": null,
+  "sha256": "03fdc090c649a68dfb75c7ed9c9cf252cf16680fd77379c5a58a43329f1479cd"
+}
