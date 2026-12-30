@@ -67,6 +67,21 @@ class CapacityWorker(BudgetWorker):
     def trace_done(self):
         return self._trace_done
 
+    def calibration_peak(self):
+        implementations = [
+            layer.self_attn.attn.impl
+            for layer in self._mixed_graph.layers
+            if hasattr(layer, "self_attn")
+        ]
+        if len(implementations) != 8 or not all(
+            hasattr(impl, "_nd_scale") for impl in implementations
+        ):
+            raise RuntimeError("Expected eight calibrated ND attention layers")
+        peaks = {getattr(impl, "_nd_peak", 110) for impl in implementations}
+        if len(peaks) != 1:
+            raise RuntimeError("Inconsistent layer calibration")
+        return peaks.pop()
+
     def start_teacher(self, prompts, targets):
         from capacity_teacher import install
 
@@ -180,6 +195,9 @@ def main():
         help="Warm two extra full pairs before measurement",
     )
     p.add_argument("--teacher", action="store_true")
+    p.add_argument("--long-quality", action="store_true")
+    p.add_argument("--protect-tools", action="store_true")
+    p.add_argument("--quality-steady", action="store_true")
     p.add_argument("--nd-tile", type=int, choices=(128, 256, 512))
     p.add_argument("--weight-nz", action="store_true")
     p.add_argument("--async-nd", action="store_true")
@@ -196,6 +214,7 @@ def main():
     p.add_argument("--min-steps", type=int, default=1)
     p.add_argument("--resident", type=int, default=0)
     p.add_argument("--chunk", type=int)
+    p.add_argument("--align-prefill", action="store_true")
     p.add_argument(
         "--balance-order",
         type=int,
@@ -206,6 +225,16 @@ def main():
     )
     p.add_argument("--interleave", action="store_true")
     a = p.parse_args()
+    if a.quality_steady and (
+        not a.long_quality or not a.protect_tools or a.balance_order or a.settle
+    ):
+        p.error(
+            "Steady task checks require --long-quality --protect-tools and original queue order"
+        )
+    if a.protect_tools and not a.quality:
+        p.error("--protect-tools requires --quality")
+    if a.long_quality and not a.quality:
+        p.error("--long-quality requires --quality")
     if a.direct_fia and (a.eager or not a.compact_static_nd):
         p.error("Direct FIA requires compact ND graphs")
     if (a.trace_rows or a.trace_skip != 12) and not a.trace_dir:
@@ -243,6 +272,8 @@ def main():
     if a.resident < 0 or (a.eager and a.resident):
         p.error("Require nonnegative graph limit and compatible mode")
     chunk = a.chunk if a.chunk is not None else a.length // 2
+    if a.align_prefill and (not a.async_nd or chunk != a.length // 2 + 32):
+        p.error("Aligned prefill requires async ND and --chunk length/2 + 32")
     if not 32 <= chunk < a.length:
         p.error("Require a chunk between 32 and length - 1")
     from vllm import LLM, SamplingParams
@@ -269,6 +300,7 @@ def main():
                 "enabled": True,
                 "trace": False,
                 "packed_pages": True,
+                **({"nd_align_prefill": True} if a.align_prefill else {}),
                 **({"nd_async": True} if a.async_nd else {}),
                 **({"nd_state_ids": True} if a.state_ids else {}),
                 **({"nd_unpad_gdn": True} if a.unpad_gdn else {}),
@@ -405,6 +437,7 @@ def main():
                 capture_map=a.capture_map,
                 direct_fia=a.direct_fia,
                 async_nd=a.async_nd,
+                align_prefill=a.align_prefill,
                 eager_only=a.eager,
                 resident=a.resident,
                 min_steps=a.min_steps,
@@ -447,6 +480,8 @@ def main():
                                 "capture_map": a.capture_map,
                                 "direct_fia": a.direct_fia,
                                 "async_nd": a.async_nd,
+                                "align_prefill": a.align_prefill,
+                                "chunk": chunk,
                                 "replay": stats["replay"],
                             }
                         ),

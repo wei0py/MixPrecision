@@ -3,6 +3,7 @@
 import json
 import random
 import sys
+import time
 
 from capacity_order import generate_ordered
 from run_budget import precision, prompts_for
@@ -16,6 +17,31 @@ def chat_ids(tokenizer, text):
         enable_thinking=False,
     )
     return tokenizer.encode(rendered, add_special_tokens=False)
+
+
+def extended_ids(tokenizer, text, n, background):
+    """Keep the task at the end of one exact-length chat turn."""
+    marker = "<BACKGROUND_LOG>"
+    msg = (
+        "Unrelated archive (ignore for the task):\n"
+        + marker
+        + "\nEnd of archive.\n\n"
+        + text
+    )
+    rendered = tokenizer.apply_chat_template(
+        [{"role": "user", "content": msg}],
+        tokenize=False,
+        add_generation_prompt=True,
+        enable_thinking=False,
+    )
+    left, right = [
+        tokenizer.encode(part, add_special_tokens=False)
+        for part in rendered.split(marker)
+    ]
+    room = n - len(left) - len(right)
+    if not 0 < room <= len(background):
+        raise ValueError("Cannot fit complete task and archive in the context")
+    return left + background[:room] + right
 
 
 def needle(tokenizer, n, index):
@@ -50,6 +76,13 @@ def needle(tokenizer, n, index):
     }, ids
 
 
+def quality_modes(items, batch, protect_tools):
+    """Route only from tool declarations before generation, without scoring data."""
+    if protect_tools:
+        return ["bf16" if row.get("tools") else "int8" for row, _ in items]
+    return [precision(i, batch) for i in range(len(items))]
+
+
 def evaluate(engine, a, pool):
     from vllm import SamplingParams
 
@@ -58,7 +91,7 @@ def evaluate(engine, a, pool):
 
     tok = engine.get_tokenizer()
 
-    def run(path, prompts, warm=False):
+    def run(path, prompts, warm=False, modes=None, timing=None):
         engine.collective_rpc(
             "select_capacity",
             args=(
@@ -77,14 +110,14 @@ def evaluate(engine, a, pool):
                 max_tokens=4 if warm else 256,
                 ignore_eos=warm,
                 extra_args={
-                    "kv_cache_precision": "bf16"
-                    if path == "bf16"
-                    else precision(i, a.batch)
+                    "kv_cache_precision": "bf16" if path == "bf16" else modes[i]
                 },
             )
             for i in range(len(prompts))
         ]
+        start = time.perf_counter()
         out = generate_ordered(engine, prompts, params, a.balance_order)
+        elapsed = time.perf_counter() - start
         (stats,) = engine.collective_rpc("capacity_stats")
         if stats["address_rows"] - 1 - stats["physical_units"] != 96 * a.state_ids:
             raise RuntimeError("Unexpected GDN ID capacity")
@@ -95,9 +128,27 @@ def evaluate(engine, a, pool):
             raise RuntimeError("Requested ND layout not active")
         if len(out) != len(prompts) or not all(o.finished for o in out):
             raise RuntimeError("Incomplete quality batch")
+        if timing is not None:
+            from run_budget import metrics
+
+            timing["seconds"] += elapsed
+            timing["capture"] += stats["capture"] + stats["tail_capture"]
+            timing["replay"] += stats["replay"]
+            timing["preemptions"] += metrics(out)["preemptions"]
+            timing["ids"].extend(tuple(o.outputs[0].token_ids) for o in out)
         return [o.outputs[0].text for o in out], stats["replay"]
 
     run("bf16", prompts_for(pool, a.length, a.batch), True)
+    (peak,) = (
+        engine.collective_rpc("calibration_peak") if a.compact_static_nd else (None,)
+    )
+    background = None
+    if a.long_quality:
+        archive = "".join(
+            f"Station {i:04d}: temperature {12 + i % 19} degrees, wind {i % 17} km/h.\n"
+            for i in range(4096)
+        )
+        background = tok.encode(archive, add_special_tokens=False)
     cases = []
     for name in (
         "ruler-niah",
@@ -109,9 +160,17 @@ def evaluate(engine, a, pool):
             row = json.loads(line)
             if row.get("sandbox"):
                 raise ValueError("Offline tasks only")
-            cases.append((row, chat_ids(tok, row["prompt"])))
+            text = row["prompt"]
+            ids = (
+                chat_ids(tok, text)
+                if background is None
+                else extended_ids(tok, text, a.length, background)
+            )
+            cases.append((row, ids))
     if len(cases) != 28:
         raise ValueError("Expected the 28-task offline suite")
+    if a.quality_steady:
+        return measure_tasks(a, cases, run, score_item, peak)
     for kind, items in (
         ("offline", cases),
         ("retrieval", [needle(tok, a.length, i) for i in range(max(a.batch, 24))]),
@@ -123,11 +182,14 @@ def evaluate(engine, a, pool):
             # Pad only the final partial batch. Exclude padding when scoring.
             padded = group + items[: a.batch - len(group)]
             prompts = [{"prompt_token_ids": ids} for _, ids in padded]
+            modes = quality_modes(
+                padded, a.batch, a.protect_tools and kind == "offline"
+            )
             outputs = {}
             for path in (
                 ("bf16", "fused") if start % (2 * a.batch) == 0 else ("fused", "bf16")
             ):
-                outputs[path], count = run(path, prompts)
+                outputs[path], count = run(path, prompts, modes=modes)
                 replays[path] += count
             for i, (row, _) in enumerate(group):
                 base, new = outputs["bf16"][i], outputs["fused"][i]
@@ -135,7 +197,7 @@ def evaluate(engine, a, pool):
                     {
                         "benchmark": row["benchmark"],
                         "id": row["id"],
-                        "precision": precision(i, a.batch),
+                        "precision": modes[i],
                         "bf16": score_item(row, base)["ok"],
                         "fused": score_item(row, new)["ok"],
                         "exact": base == new,
@@ -157,12 +219,112 @@ def evaluate(engine, a, pool):
                     "capture_map": a.capture_map,
                     "direct_fia": a.direct_fia,
                     "async_nd": a.async_nd,
+                    "align_prefill": a.align_prefill,
+                    "chunk": a.chunk if a.chunk is not None else a.length // 2,
                     "unpad_gdn": a.unpad_gdn,
                     "min_steps": a.min_steps,
                     "kind": kind,
+                    "long_quality": a.long_quality,
+                    "protect_tools": a.protect_tools,
+                    "calibration_peak": peak,
+                    "prompt_range": [
+                        min(len(ids) for _, ids in items),
+                        max(len(ids) for _, ids in items),
+                    ],
                     "replay": replays,
                     "tasks": results,
                 }
             ),
             flush=True,
         )
+
+
+def measure_tasks(a, cases, run, score_item, peak):
+    """Time complete unpadded suites. Score outside the generation interval."""
+    if len({row["id"] for row, _ in cases}) != 28 or any(
+        len(ids) != a.length for _, ids in cases
+    ):
+        raise ValueError("Expected 28 distinct exact-length tasks")
+    modes = quality_modes(cases, a.batch, True)
+    paths = ("bf16", "fused")
+    stable = {path: [] for path in paths}
+    reference = {}
+    scores = {}
+    for turn in range(6):
+        for path in (
+            paths if (turn + a.batch // 8 + a.length // 16384) % 2 == 0 else paths[::-1]
+        ):
+            timing = dict(seconds=0.0, capture=0, replay=0, preemptions=0, ids=[])
+            outputs = []
+            for start in range(0, len(cases), a.batch):
+                prompts = [
+                    {"prompt_token_ids": ids}
+                    for _, ids in cases[start : start + a.batch]
+                ]
+                text, _ = run(
+                    path, prompts, modes=modes[start : start + a.batch], timing=timing
+                )
+                outputs.extend(text)
+            if turn < 3:
+                continue
+            ids = timing.pop("ids")
+            if (
+                len(ids) != len(cases)
+                or not all(ids)
+                or timing["capture"]
+                or timing["preemptions"]
+            ):
+                raise RuntimeError("Incomplete or unstable task generation")
+            if path in reference and (
+                ids != reference[path] or timing["replay"] != stable[path][0]["replay"]
+            ):
+                raise RuntimeError("Unstable task output or graph coverage")
+            reference[path] = ids
+            scores[path] = [
+                score_item(row, text)["ok"]
+                for (row, _), text in zip(cases, outputs, strict=True)
+            ]
+            stable[path].append(timing)
+    tasks = [
+        dict(
+            benchmark=row["benchmark"],
+            precision=modes[i],
+            bf16=scores["bf16"][i],
+            fused=scores["fused"][i],
+            exact=reference["bf16"][i] == reference["fused"][i],
+        )
+        for i, (row, _) in enumerate(cases)
+    ]
+    report = {
+        k: getattr(a, k)
+        for k in (
+            "length",
+            "batch",
+            "resident",
+            "min_steps",
+            "mib",
+            "tokens",
+            "nd_tile",
+            "capture_map",
+            "async_nd",
+            "direct_fia",
+            "align_prefill",
+            "protect_tools",
+            "long_quality",
+            "unpad_gdn",
+            "compact_static_nd",
+            "reserve_generation",
+        )
+    }
+    report.update(
+        chunk=a.chunk or a.length // 2,
+        calibration_peak=peak,
+        steady=stable,
+        prompt_range=[
+            min(len(ids) for _, ids in cases),
+            max(len(ids) for _, ids in cases),
+        ],
+        counts={k: sum(map(len, v)) for k, v in reference.items()},
+        tasks=tasks,
+    )
+    print("TASK_TIME", json.dumps(report, allow_nan=False), flush=True)

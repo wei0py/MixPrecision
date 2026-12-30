@@ -42,12 +42,17 @@ def summarize(rows):
             ("capture_map", False),
             ("direct_fia", False),
             ("async_nd", False),
+            ("align_prefill", False),
             ("physical_units", capacity),
             ("resident", 0),
             ("min_steps", 1),
             ("settle", False),
         )
     }
+    if options["align_prefill"] and (
+        not options["async_nd"] or options["chunk"] != length // 2 + 32
+    ):
+        raise ValueError("Invalid aligned prefill budget")
     if (extra or options["async_nd"]) and not (
         options["unpad_gdn"]
         and options["reserve_generation"]
@@ -192,6 +197,7 @@ def read_log(log):
                         "capture_map",
                         "direct_fia",
                         "async_nd",
+                        "align_prefill",
                     )
                 )
                 or len(row["ids"]) != ref["batch"]

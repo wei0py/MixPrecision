@@ -2,11 +2,21 @@
 
 import argparse
 import json
+import math
+from statistics import median
 from pathlib import Path
 
 
-def summarize(record):
+def summarize(record, *, steady=False):
     rows = record["tasks"]
+    if record.get("calibration_peak") not in (None, 96, 110, 120):
+        raise ValueError("Unexpected calibration peak")
+    if (
+        record.get("long_quality")
+        and (not steady or "prompt_range" in record)
+        and record.get("prompt_range") != [record["length"]] * 2
+    ):
+        raise ValueError("Expected exact-length quality prompts")
     batch = record.get("batch", 8)
     if batch not in (8, 16, 24, 32) or record["kind"] not in ("offline", "retrieval"):
         raise ValueError("Unknown batch or task type")
@@ -14,7 +24,10 @@ def summarize(record):
     if len(rows) != expected or len({r["id"] for r in rows}) != expected:
         raise ValueError("Missing or duplicate task")
     for i, r in enumerate(rows):
-        if r["precision"] != ("bf16" if i % batch < batch // 4 else "int8"):
+        high = i % batch < batch // 4
+        if record.get("protect_tools") and record["kind"] == "offline":
+            high = r["benchmark"] in ("bfcl-offline", "tau2-retail-offline")
+        if r["precision"] != ("bf16" if high else "int8"):
             raise ValueError("Unexpected KV assignment")
         if any(type(r[k]) is not bool for k in ("bf16", "fused", "exact")):
             raise ValueError("Incomplete scoring")
@@ -32,6 +45,10 @@ def summarize(record):
         }
     return {
         "length": record["length"],
+        "calibration_peak": record.get("calibration_peak"),
+        "protect_tools": record.get("protect_tools", False),
+        "long_quality": record.get("long_quality", False),
+        "prompt_range": record.get("prompt_range"),
         "batch": batch,
         "kind": record["kind"],
         "resident": record.get("resident", 12),
@@ -42,6 +59,8 @@ def summarize(record):
         "weight_nz": record.get("weight_nz", False),
         "capture_map": record.get("capture_map", False),
         "direct_fia": record.get("direct_fia", False),
+        "chunk": record.get("chunk", record["length"] // 2),
+        "align_prefill": record.get("align_prefill", False),
         "async_nd": record.get("async_nd", False),
         "unpad_gdn": record.get("unpad_gdn", False),
         "compact_static_nd": record.get("compact_static_nd", False),
@@ -62,6 +81,9 @@ def check(path):
         results[0][k] != results[1][k]
         for k in (
             "length",
+            "long_quality",
+            "protect_tools",
+            "calibration_peak",
             "batch",
             "resident",
             "reserve_generation",
@@ -73,6 +95,8 @@ def check(path):
             "capture_map",
             "direct_fia",
             "async_nd",
+            "chunk",
+            "align_prefill",
             "unpad_gdn",
             "compact_static_nd",
         )
@@ -81,9 +105,76 @@ def check(path):
     return results
 
 
+def task_summary(record):
+    """Check three measured pairs and export only aggregate quality and time."""
+    if not record["protect_tools"] or not record["long_quality"]:
+        raise ValueError("Expected the protected long task suite")
+    paths = ("bf16", "fused")
+    replay = {}
+    seconds = {}
+    for path in paths:
+        series = record["steady"][path]
+        if (
+            len(series) != 3
+            or len({s["replay"] for s in series}) != 1
+            or any(
+                s["capture"]
+                or s["preemptions"]
+                or s["replay"] < 0
+                or not 0 < s["seconds"] < math.inf
+                for s in series
+            )
+        ):
+            raise ValueError("Unstable task measurements")
+        replay[path] = series[0]["replay"]
+        seconds[path] = median(s["seconds"] for s in series)
+        if not 28 <= record["counts"][path] <= 28 * 256:
+            raise ValueError("Invalid generated token count")
+    rows = [dict(row, id=i) for i, row in enumerate(record["tasks"])]
+    result = summarize(
+        dict(
+            record,
+            kind="offline",
+            tasks=rows,
+            replay=replay,
+        ),
+        steady=True,
+    )
+    if {k: v["completed"] for k, v in result["summary"].items()} != {
+        "bfcl-offline": 8,
+        "tau2-retail-offline": 8,
+        "ruler-niah": 6,
+        "longbench-offline": 6,
+    }:
+        raise ValueError("Unexpected suite composition")
+    result.update(
+        kind="task_time",
+        mib=record["mib"],
+        tokens=record["tokens"],
+        counts=record["counts"],
+        steady=record["steady"],
+        seconds=seconds,
+        relative=seconds["bf16"] / seconds["fused"],
+    )
+    return result
+
+
+def check_tasks(path):
+    rows = [
+        json.loads(l.split(" ", 1)[1])
+        for l in path.read_text().splitlines()
+        if l.startswith("TASK_TIME ")
+    ]
+    if len(rows) != 1:
+        raise ValueError("Expected one complete task measurement")
+    return task_summary(rows[0])
+
+
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("logs", nargs="+", type=Path)
-    for log in p.parse_args().logs:
-        for result in check(log):
+    p.add_argument("--steady", action="store_true")
+    args = p.parse_args()
+    for log in args.logs:
+        for result in [check_tasks(log)] if args.steady else check(log):
             print(json.dumps(result))

@@ -143,6 +143,7 @@ def evaluate(engine, a, pool):
                         "capture_map": a.capture_map,
                         "direct_fia": a.direct_fia,
                         "async_nd": a.async_nd,
+                        "align_prefill": a.align_prefill,
                         "unpad_gdn": a.unpad_gdn,
                         "mib": a.mib,
                         "resident": a.resident,

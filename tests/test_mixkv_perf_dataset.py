@@ -142,6 +142,10 @@ class MixKVPerfDatasetTest(unittest.TestCase):
             summarize([r | {"async_nd": True} for r in wide])
         asynchronous = [r | {"async_nd": True, "reserve_generation": True} for r in wide]
         self.assertTrue(summarize(asynchronous)["async_nd"])
+        with self.assertRaisesRegex(ValueError, "aligned prefill"):
+            summarize([r | {"align_prefill": True} for r in asynchronous])
+        aligned = [r | {"align_prefill": True, "chunk": 8224} for r in asynchronous]
+        self.assertEqual(summarize(aligned)["chunk"], 8224)
         with self.assertRaises(ValueError):
             summarize(asynchronous[:-1] + [asynchronous[-1] | {"direct_fia": True}])
         with self.assertRaises(ValueError):
@@ -210,6 +214,64 @@ class MixKVPerfDatasetTest(unittest.TestCase):
             check(data | {"tasks": tasks[:-1] + [tasks[0]]})
         with self.assertRaises(ValueError):
             check(data | {"tasks": tasks[:-1]})
+
+    def test_steady_task_timing(self):
+        check = runpy.run_path(str(PERF / "check_capacity_quality.py"))["task_summary"]
+        tasks = [{"benchmark": name, "bf16": True, "fused": True, "exact": True,
+                  "precision": "int8" if n == 6 else "bf16"}
+                 for name,n in (("ruler-niah",6),("longbench-offline",6),
+                                ("bfcl-offline",8),("tau2-retail-offline",8)) for _ in range(n)]
+        stable = {path: [dict(seconds=v*scale, capture=0, preemptions=0, replay=5)
+                         for v in (1,3,2)] for path,scale in (("bf16",2),("fused",1))}
+        record = dict(protect_tools=True, long_quality=True, length=16384, batch=8,
+                      prompt_range=[16384]*2, tokens=2048, mib=13312, steady=stable,
+                      counts={"bf16": 280, "fused": 280}, tasks=tasks)
+        self.assertEqual(check(record)["relative"], 2)
+        self.assertNotIn("tasks", check(record))
+        for field in ("capture", "preemptions", "replay"):
+            stable["bf16"][0][field] += 1
+            with self.assertRaises(ValueError):
+                check(record)
+            stable["bf16"][0][field] -= 1
+
+    def test_tool_routing_and_scoring(self):
+        with patch.object(sys, "path", [str(PERF), *sys.path]):
+            route = runpy.run_path(str(PERF / "capacity_quality.py"))["quality_modes"]
+        check = runpy.run_path(str(PERF / "check_capacity_quality.py"))["summarize"]
+        inputs = [({}, None)] * 12 + [({"tools": ["tool"]}, None)] * 16
+        modes = route(inputs, 8, True)
+        self.assertEqual(modes, ["int8"] * 12 + ["bf16"] * 16)
+        self.assertEqual(route(inputs[:8], 8, False), ["bf16"] * 2 + ["int8"] * 6)
+        tasks = [{"id": str(i), "benchmark": "bfcl-offline" if i >= 12 else "ruler-niah",
+                  "precision": mode, "bf16": True, "fused": True, "exact": True}
+                 for i, mode in enumerate(modes)]
+        record = {"kind": "offline", "protect_tools": True, "length": 32768,
+                  "tasks": tasks, "replay": {}, "calibration_peak": 110}
+        self.assertEqual(check(record)["summary"]["bfcl-offline"]["int8"], 0)
+        with self.assertRaisesRegex(ValueError, "calibration"):
+            check(record | {"calibration_peak": 0})
+        tasks[-1]["precision"] = "int8"
+        with self.assertRaisesRegex(ValueError, "assignment"):
+            check(record)
+
+    def test_long_quality_preserves_task(self):
+        tokenizer = SimpleNamespace(
+            apply_chat_template=lambda messages, **kw: messages[0]["content"] + "<answer>",
+            encode=lambda text, **kw: list(text.encode()),
+        )
+        with patch.object(sys, "path", [str(PERF), *sys.path]):
+            extend = runpy.run_path(str(PERF / "capacity_quality.py"))["extended_ids"]
+        for n in (16384, 32768):
+            tokens = extend(tokenizer, "Original question", n, [65] * n)
+            self.assertEqual(len(tokens), n)
+            self.assertTrue(bytes(tokens).endswith(b"Original question<answer>"))
+        with self.assertRaises(ValueError):
+            extend(tokenizer, "Original question", 8, [65] * 50)
+        with self.assertRaises(ValueError):
+            extend(tokenizer, "Original question", 2048, [])
+        check = runpy.run_path(str(PERF / "check_capacity_quality.py"))["summarize"]
+        with self.assertRaisesRegex(ValueError, "exact-length"):
+            check({"length": 16384, "tasks": [], "long_quality": True, "prompt_range": [42, 16384]})
 
     def test_capacity_needle(self):
         tokenizer = SimpleNamespace(

@@ -1,0 +1,84 @@
+diff --git a/docs/source/user_guide/configuration/additional_config.md b/docs/source/user_guide/configuration/additional_config.md
+index 8bee007..7f6dc85 100644
+--- a/docs/source/user_guide/configuration/additional_config.md
++++ b/docs/source/user_guide/configuration/additional_config.md
+@@ -99,4 +99,5 @@ transfer or offload. Recurrent GDN state uses the original cache layout.
+ | `nd_c8_tile` | `128` | INT8 rows per attention tile. Compact static ND with 1024 rows also supports 256 and 512. |
+ | `nd_unpad_gdn` | `false` | Remove attention alignment padding from separate compact GDN slots. Requires compact static ND, fixed memory, TP1 and three unsharded recurrent groups without prefix sharing or speculation. |
++| `nd_align_prefill` | `false` | Offline async ND experiment. Set max scheduled tokens to the intended prompt chunk plus max sequences. The scheduler adds one slot per active decoder to the prompt budget within that limit. |
+ | `nd_async` | `false` | Experimental offline scheduler for fixed BF16 or INT8 requests with compact GDN. Requires async scheduling at depth 2, unpadded states and generation reservation. Automatic downshifts are unsupported. |
+ | `packed_int4` | `false` | Split the packed pool into smaller units so BF16, INT8 and INT4 pages use four, two and one unit respectively. Requires `packed_pages`. |
+diff --git a/tests/ut/attention/test_packed_mixed_kv.py b/tests/ut/attention/test_packed_mixed_kv.py
+index cd54b1f..9e58d50 100644
+--- a/tests/ut/attention/test_packed_mixed_kv.py
++++ b/tests/ut/attention/test_packed_mixed_kv.py
+@@ -330,2 +330,29 @@ def test_async_mixed_requires_fixed_precision_and_reserved_states(monkeypatch):
+             scheduler.add_request(req)
+     assert len(received) == 2
++
++
++def test_async_prefill_budget_restored(monkeypatch):
++    from vllm.v1.core.sched.scheduler import Scheduler
++
++    from vllm_ascend.ascend_config import MixedKVCacheConfig
++    from vllm_ascend.core.mixed_kv_scheduler import AsyncMixedKVScheduler
++
++    with pytest.raises(ValueError, match="requires async ND"):
++        MixedKVCacheConfig(nd_align_prefill=True)
++    scheduler = object.__new__(AsyncMixedKVScheduler)
++    scheduler.mixed_kv = SimpleNamespace(nd_align_prefill=True)
++    scheduler.kv_cache_manager = None
++    scheduler.scheduler_config = SimpleNamespace(max_num_seqs=32)
++    scheduler.max_num_scheduled_tokens = 8224
++    scheduler.running = [SimpleNamespace(is_prefill_chunk=p, done=d) for p, d in
++                         [(True, False), (False, False), (False, True)]]
++    scheduler._needs_no_more_steps = lambda r: r.done
++
++    def probe(self, throttle):
++        assert self.max_num_scheduled_tokens == 8193
++        raise RuntimeError("test stop")
++
++    monkeypatch.setattr(Scheduler, "schedule", probe)
++    with pytest.raises(RuntimeError, match="test stop"):
++        scheduler.schedule()
++    assert scheduler.max_num_scheduled_tokens == 8224
+diff --git a/vllm_ascend/ascend_config.py b/vllm_ascend/ascend_config.py
+index 37552c4..8cdbbf0 100644
+--- a/vllm_ascend/ascend_config.py
++++ b/vllm_ascend/ascend_config.py
+@@ -681,7 +681,10 @@ class MixedKVCacheConfig:
+     nd_unpad_gdn: bool = False
+     nd_async: bool = False
++    nd_align_prefill: bool = False
+
+     @model_validator(mode="after")
+     def _validate_decode_paths(self):
++        if self.nd_align_prefill and not self.nd_async:
++            raise ValueError("Aligned ND prefill requires async ND.")
+         if self.nd_async and not (self.nd_unpad_gdn and self.reserve_generation):
+             raise ValueError("Async ND requires unpadded compact GDN and generation reservation.")
+diff --git a/vllm_ascend/core/mixed_kv_scheduler.py b/vllm_ascend/core/mixed_kv_scheduler.py
+index 3957e04..1420716 100644
+--- a/vllm_ascend/core/mixed_kv_scheduler.py
++++ b/vllm_ascend/core/mixed_kv_scheduler.py
+@@ -114,5 +114,19 @@ class MixedKVScheduler(Scheduler):
+         if packed:
+             self._reclaim_packed_pages(manager)
+-        output = super().schedule(throttle_prefills)
++        if getattr(self.mixed_kv, "nd_align_prefill", False):
++            # Leave one input slot per possible decoder. Reclaim only the slots
++            # needed by active decoders, keeping the prompt budget constant.
++            limit = self.max_num_scheduled_tokens
++            slots = self.scheduler_config.max_num_seqs
++            if limit <= slots:
++                raise ValueError("Aligned ND prefill needs a positive prompt budget.")
++            active = sum(not r.is_prefill_chunk and not self._needs_no_more_steps(r) for r in self.running)
++            self.max_num_scheduled_tokens = limit - slots + min(active, slots)
++            try:
++                output = super().schedule(throttle_prefills)
++            finally:
++                self.max_num_scheduled_tokens = limit
++        else:
++            output = super().schedule(throttle_prefills)
+         if packed:
+             manager.downshifted_requests.difference_update(output.finished_req_ids)
