@@ -62,3 +62,18 @@ python dataset/harness/run_pi_harness.py \
 `run_pi_harness.py` 用 `pi --print --no-tools --offline` 跑同一套无沙箱题。Pi 非零退出、超时或空输出记 `completed=false`、`ok=false`，并保留部分 stdout / stderr。`--precision-override auto` 走 `/auto/v1`。完成数与成功数分开统计。INT4 需要配套 vLLM `08bdd90` 与 vLLM-Ascend `47d1bbb`，且 `mixed_kv_cache_config.enabled=true`。
 
 本地 24 题仍走原来的 Agent 入口，不要用 `run_offline_eval.py` 评 `file_lookup` 的工具副作用。
+
+## 本地 24 题全 BF16 基线入口
+
+`run_local_agent_baseline.py` 用固定规则跑 `dataset/agent-baseline.jsonl`：固定温度 0、关闭思考、`max_tokens=128`、固定系统提示；只有 `file_lookup` 暴露 `read_file` 工具，工具题最多两轮模型调用，其余一轮；传输/超时/429/5xx/坏 JSON 每轮请求最多重试一次（等待 1 秒）；答案按 Unicode NFKC 去空白后精确匹配，工具题还要求 `read_file` 结果包含目标校验码。脚本逐题保存每轮上下文长度、模型/工具/重试/端到端耗时，并可从 worker trace 统计 decode 批次与图回放。它不改动既有离线客户端、Pi harness 或评分规则。
+
+```bash
+python dataset/harness/run_local_agent_baseline.py \
+  --dataset dataset/agent-baseline.jsonl \
+  --base-url http://127.0.0.1:8000 \
+  --model "$MODEL_DIR" \
+  --concurrency 1 \
+  --output /tmp/local24-bf16.json
+```
+
+加 `--trace-log` 指向服务日志时，同时写入每轮 decode 批次、图回放与回退统计；`--concurrency 4` 或 `8` 可用于采集并发 decode 批次分布，此时端到端耗时包含排队，不用于串行逐题基线。
