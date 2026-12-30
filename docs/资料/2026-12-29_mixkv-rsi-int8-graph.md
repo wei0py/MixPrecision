@@ -180,7 +180,7 @@ B（INT4）保留容量候选与长上下文质量复核。CPU 描述符补丁�
 
 **暂停中。** 下表只列无须修改推理代码就能开展的工作。E 表示评测步骤，B 表示对照组。旧任务编号只用于追溯。沿用[实验版本表](#起点与分工)，按提交检出，不能直接用进度页的通用发行基线替代。
 
-**E0 · 工具已提交，待合入。** [#53](https://github.com/wei0py/MixPrecision/pull/53) 基于 main `9d41adf`，分支 `codex/qwen3-8b-evaluation`，提交 [`9479296`](https://github.com/wei0py/MixPrecision/commit/9479296c6e1f354ceb5e8da062754cdbaa912bfa)。合入前从该提交取用，当前 #44 仅引用工具。[评测指南](https://github.com/wei0py/MixPrecision/blob/9479296c6e1f354ceb5e8da062754cdbaa912bfa/docs/kv-evaluation.md) · [压测](https://github.com/wei0py/MixPrecision/blob/9479296c6e1f354ceb5e8da062754cdbaa912bfa/dataset/mixkv-perf/run_kv_eval.py) · [比较](https://github.com/wei0py/MixPrecision/blob/9479296c6e1f354ceb5e8da062754cdbaa912bfa/dataset/mixkv-perf/compare_kv.py)。53 项测试复跑通过，#50 串行结果复算一致。8B 实机未测，真实多轮回放仍缺入口和数据。
+**E0 · 工具已提交，待合入。** 原 #53 提交 [`9479296`](https://github.com/wei0py/MixPrecision/commit/9479296c6e1f354ceb5e8da062754cdbaa912bfa) 把新脚本放进 `dataset/mixkv-perf`。现行入口改为独立包 `dataset/mixkv-eval`，原 `mixkv-perf` fixture 与脚本保持不变。用 `dataset/run_eval.py --suite legacy` 跑老测试，`--suite kv-eval` 跑新版测试。[评测指南](../kv-evaluation.md) · [压测](../../dataset/mixkv-eval/run_kv_eval.py) · [比较](../../dataset/mixkv-eval/compare_kv.py)。8B 实机未测，真实多轮回放仍缺入口和数据。
 
 ### 现版本测试清单
 
