@@ -128,7 +128,7 @@ class MixKVPerfDatasetTest(unittest.TestCase):
 
     def test_budget_profiles_require_separate_runs(self):
         for flags in (["--event-profile", "--graph"], ["--host-profile", "--event-profile"],
-                      ["--mlp-graph", "--graph"], ["--chunk", "0"]):
+                      ["--mlp-graph", "--graph"], ["--chunk", "0"], ["--paged-graph"]):
             r = subprocess.run([sys.executable, str(PERF / "run_budget.py"),
                                 "--model", "unused", "--mode", "bf16", *flags],
                                capture_output=True, text=True)
@@ -138,22 +138,30 @@ class MixKVPerfDatasetTest(unittest.TestCase):
         check = runpy.run_path(str(PERF / "check_decode_graph.py"))["compare"]
         with tempfile.TemporaryDirectory() as tmp:
             graph, eager = [Path(tmp) / name for name in ("graph", "eager")]
-            def write(path, capture, audit=False, corrupt=False):
+            def write(path, capture, audit=False, corrupt=False, paged=False, stalled=False):
                 with path.open("w") as f:
                     for i in range(-1, 4):
                         state = dict.fromkeys(["conv", "ssm", "key", "value"], "same")
                         if corrupt and i == 2:
                             state["key"] = "changed"
-                        print("MIXGRAPH", json.dumps({"capture": int(capture), "replay": i + 2 if capture else 0,
+                        print("MIXGRAPH", json.dumps({"capture": int(capture), "replay": (min(i, 2) if stalled else i) + 2 if capture else 0, "eager": 3 * (i + 2),
                               "eligible": i + 2, "checks": [state] if audit else []}), file=f)
                         print("RESULT", json.dumps({"run": i, "batch": 1, "length": 320, "tokens": 1,
                               "mib": 8192, "chunk": 8192, "mode": "packed", "ids": [[i]],
-                              "tps": 1000 if i < 1 else i, "mixed_graph": capture, "audit_state": audit}), file=f)
+                              "tps": 1000 if i < 1 else i, "paged_graph": paged, "mixed_graph": capture, "audit_state": audit}), file=f)
             write(graph, True)
             write(eager, False)
             result = check(graph, eager)
             self.assertEqual(result["steady_replays"], [1, 1, 1])
             self.assertEqual(result["tps"], [1, 2, 3])
+            self.assertEqual(result["steady_eager"], [3, 3, 3])
+            write(graph, True, paged=True)
+            write(eager, True, paged=True, stalled=True)
+            with self.assertRaisesRegex(ValueError, "Control graph"):
+                check(graph, eager)
+            write(eager, True)
+            with self.assertRaisesRegex(ValueError, "Different graph"):
+                check(graph, eager)
             write(graph, True, audit=True)
             write(eager, False, audit=True)
             self.assertEqual(check(graph, eager)["verified_steps"], 5)

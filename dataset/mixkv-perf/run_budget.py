@@ -142,10 +142,13 @@ def mlp_replay(forward, batch, counters):
 
 
 class BudgetWorker:
-    def install_mixed_graph(self, enabled, audit, all_bf16):
+    def install_mixed_graph(self, enabled, audit, all_bf16, paged, batch):
         from vllm_ascend.attention.mixed_decode_graph import MixedDecodeGraph
 
-        self._mixed_graph = MixedDecodeGraph(self.get_model(), enabled, audit, all_bf16)
+        options = {"paged": True, "batch": batch} if paged else {}
+        self._mixed_graph = MixedDecodeGraph(
+            self.get_model(), enabled, audit, all_bf16, **options
+        )
 
     def mixed_graph_stats(self):
         return self._mixed_graph.stats()
@@ -217,7 +220,14 @@ def main():
         action="store_true",
         help="Request all BF16 rows on the packed backend as a matched control",
     )
+    p.add_argument(
+        "--paged-graph",
+        action="store_true",
+        help="Use the cross-page FIA probe for mixed graph or state audit",
+    )
     a = p.parse_args()
+    if a.paged_graph and not (a.mixed_graph or a.audit_state):
+        p.error("--paged-graph requires --mixed-graph or --audit-state")
     if a.packed_bf16 and (a.mode != "packed" or a.interleave):
         p.error("Packed BF16 requires packed mode without interleaving")
     mixed_probe = a.mixed_graph or a.audit_state
@@ -298,7 +308,8 @@ def main():
         engine.collective_rpc("install_mlp_replay", args=(a.batch,))
     if mixed_probe:
         engine.collective_rpc(
-            "install_mixed_graph", args=(a.mixed_graph, a.audit_state, a.packed_bf16)
+            "install_mixed_graph",
+            args=(a.mixed_graph, a.audit_state, a.packed_bf16, a.paged_graph, a.batch),
         )
     records = Path(__file__).with_name("mixed-3way.jsonl").read_text().splitlines()
     pool = engine.get_tokenizer().encode(
@@ -376,6 +387,7 @@ def main():
                     "mixed_graph": a.mixed_graph,
                     "audit_state": a.audit_state,
                     "packed_bf16": a.packed_bf16,
+                    "paged_graph": a.paged_graph,
                     "timing": metrics(outputs) if a.metrics else None,
                 }
             ),

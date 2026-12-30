@@ -18,6 +18,17 @@ def read(path):
     if not rows or [r["run"] for r in rows] != list(range(-1, len(rows) - 1)):
         raise ValueError(f"Invalid round order in {path.name}")
     for r in rows:
+        if any(
+            r.get(k) != rows[0].get(k)
+            for k in (
+                "mixed_graph",
+                "paged_graph",
+                "packed_bf16",
+                "audit_state",
+                "mode",
+            )
+        ):
+            raise ValueError("Graph or precision settings changed within a process")
         if len(r["ids"]) != r["batch"] or any(len(x) != r["tokens"] for x in r["ids"]):
             raise ValueError("Incomplete generation")
     if (rows[0].get("mixed_graph") or rows[0].get("audit_state")) and len(stats) != len(
@@ -58,11 +69,17 @@ def compare(candidate, reference):
         if (
             base[0].get("mixed_graph")
             or base[0]["mode"] != "packed"
+            or rows[0].get("paged_graph") != base[0].get("paged_graph")
             or rows[0].get("packed_bf16") != base[0].get("packed_bf16")
         ):
             raise ValueError("State audit requires the same precision in eager mode")
         checks = 0
         for info, ref in zip(stats, ref_stats, strict=True):
+            lengths = info.get("audit_lengths")
+            if lengths != ref.get("audit_lengths") or (
+                lengths is not None and len(lengths) != len(info["checks"])
+            ):
+                raise ValueError("Different sequence lengths during state audit")
             if info["checks"] != ref["checks"] or any(
                 set(step) != {"key", "value", "conv", "ssm"} for step in info["checks"]
             ):
@@ -80,12 +97,25 @@ def compare(candidate, reference):
     counts = [b["replay"] - a["replay"] for a, b in itertools.pairwise(stats[1:])]
     if min(counts) <= 0:
         raise ValueError("A steady round did not use the graph")
+    if base[0].get("mixed_graph"):
+        if rows[0].get("paged_graph") != base[0].get("paged_graph"):
+            raise ValueError("Different graph implementations")
+        if ref_stats[-1]["capture"] != 1 or any(
+            b["replay"] <= a["replay"] for a, b in itertools.pairwise(ref_stats[1:])
+        ):
+            raise ValueError("Control graph did not replay in every steady round")
     rates = [r["tps"] for r in rows[2:]]
     control = [r["tps"] for r in base[2:]]
     return {
         **out,
         "exact": exact[2:],
         "steady_replays": counts,
+        "paged_graph": rows[0].get("paged_graph", False),
+        "steady_eager": [
+            b["eager"] - a["eager"] for a, b in itertools.pairwise(stats[1:])
+        ]
+        if "eager" in last
+        else None,
         "tps": rates,
         "control_tps": control,
         "relative": statistics.median(rates) / statistics.median(control),
