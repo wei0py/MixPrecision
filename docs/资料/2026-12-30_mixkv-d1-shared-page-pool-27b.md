@@ -7,8 +7,8 @@
 | 仓库 | 分支 | 提交 | 状态 |
 | --- | --- | --- | --- |
 | vLLM | `mixkv/v0.35.0-int4` | `08bdd9040dae60bc38b6ff925f0237a8b7ba62f3` | 未修改 |
-| vLLM-Ascend | `goal/pr44-d1-shared-page-pool` | `1ca8239`（基于 `02e457e`） | 本地提交，未推送 |
-| MixPrecision | `goal/pr44-d1-27b-budget` | 本报告所在分支 | 本地提交，未推送 |
+| vLLM-Ascend | `goal/pr44-d1-shared-page-pool` | `1ca8239`（基于 `02e457e`） | 已推送远端 |
+| MixPrecision | `goal/pr44-d1-27b-budget` | 本报告所在分支 | 已推送远端 |
 
 ## D1 共享页池实现
 
