@@ -1,0 +1,80 @@
+{
+  "summary": {
+    "dataset": "MixPrecision/dataset/harness/ruler-niah.jsonl",
+    "count": 6,
+    "completed": 6,
+    "ok": 6,
+    "failed": 0,
+    "completion_rate": 1.0,
+    "success_rate": 1.0,
+    "by_precision": {
+      "int8": {
+        "count": 6,
+        "completed": 6,
+        "ok": 6
+      }
+    }
+  },
+  "results": [
+    {
+      "id": "ruler-niah-01",
+      "ok": true,
+      "score": "exact",
+      "output": "K7F2MX",
+      "http_ok": true,
+      "completed": true,
+      "seconds": 0.215996,
+      "kv_cache_precision": "int8"
+    },
+    {
+      "id": "ruler-niah-02",
+      "ok": true,
+      "score": "exact",
+      "output": "Q91LTT",
+      "http_ok": true,
+      "completed": true,
+      "seconds": 0.208476,
+      "kv_cache_precision": "int8"
+    },
+    {
+      "id": "ruler-niah-03",
+      "ok": true,
+      "score": "exact",
+      "output": "Z3B8CC",
+      "http_ok": true,
+      "completed": true,
+      "seconds": 0.20887,
+      "kv_cache_precision": "int8"
+    },
+    {
+      "id": "ruler-niah-04",
+      "ok": true,
+      "score": "exact",
+      "output": "H55N0P",
+      "http_ok": true,
+      "completed": true,
+      "seconds": 0.222125,
+      "kv_cache_precision": "int8"
+    },
+    {
+      "id": "ruler-niah-05",
+      "ok": true,
+      "score": "exact",
+      "output": "W2D9AA",
+      "http_ok": true,
+      "completed": true,
+      "seconds": 0.199388,
+      "kv_cache_precision": "int8"
+    },
+    {
+      "id": "ruler-niah-06",
+      "ok": true,
+      "score": "exact",
+      "output": "U8C1RR",
+      "http_ok": true,
+      "completed": true,
+      "seconds": 0.194414,
+      "kv_cache_precision": "int8"
+    }
+  ]
+}

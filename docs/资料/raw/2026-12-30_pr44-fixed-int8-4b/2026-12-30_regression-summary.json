@@ -1,0 +1,88 @@
+{
+  "note": "existing regression/diagnostic suites, not an independent holdout set",
+  "offline": {
+    "bfcl-offline": {
+      "B0": {
+        "completed": 8,
+        "ok": 5,
+        "count": 8,
+        "completion_rate": 1.0,
+        "success_rate": 0.625
+      },
+      "I2": {
+        "completed": 8,
+        "ok": 5,
+        "count": 8,
+        "completion_rate": 1.0,
+        "success_rate": 0.625
+      },
+      "ok_diff_ids": []
+    },
+    "longbench-offline": {
+      "B0": {
+        "completed": 6,
+        "ok": 6,
+        "count": 6,
+        "completion_rate": 1.0,
+        "success_rate": 1.0
+      },
+      "I2": {
+        "completed": 6,
+        "ok": 6,
+        "count": 6,
+        "completion_rate": 1.0,
+        "success_rate": 1.0
+      },
+      "ok_diff_ids": []
+    },
+    "ruler-niah": {
+      "B0": {
+        "completed": 6,
+        "ok": 6,
+        "count": 6,
+        "completion_rate": 1.0,
+        "success_rate": 1.0
+      },
+      "I2": {
+        "completed": 6,
+        "ok": 6,
+        "count": 6,
+        "completion_rate": 1.0,
+        "success_rate": 1.0
+      },
+      "ok_diff_ids": []
+    },
+    "tau2-retail-offline": {
+      "B0": {
+        "completed": 8,
+        "ok": 4,
+        "count": 8,
+        "completion_rate": 1.0,
+        "success_rate": 0.5
+      },
+      "I2": {
+        "completed": 8,
+        "ok": 4,
+        "count": 8,
+        "completion_rate": 1.0,
+        "success_rate": 0.5
+      },
+      "ok_diff_ids": []
+    }
+  },
+  "local24": {
+    "B0": {
+      "count": 24,
+      "completed": 18,
+      "task_success": 9,
+      "success_rate": 0.375
+    },
+    "I2": {
+      "count": 24,
+      "completed": 18,
+      "task_success": 9,
+      "success_rate": 0.375
+    },
+    "task_success_diff_ids": []
+  }
+}
