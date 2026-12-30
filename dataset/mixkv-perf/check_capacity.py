@@ -40,6 +40,7 @@ def summarize(rows):
             ("state_ids", False),
             ("weight_nz", False),
             ("capture_map", False),
+            ("direct_fia", False),
             ("async_nd", False),
             ("physical_units", capacity),
             ("resident", 0),
@@ -189,6 +190,7 @@ def read_log(log):
                         "balance_order",
                         "weight_nz",
                         "capture_map",
+                        "direct_fia",
                         "async_nd",
                     )
                 )

@@ -33,8 +33,18 @@ def phase_times(events, next_step):
     }
 
 
-def summarize(rows, mixed, *, batch=8, phases=False):
+def summarize(rows, mixed, *, batch=8, phases=False, width=None, int8=None):
     """Use the first GDN convolution of each replay as the step boundary."""
+    width = batch if width is None else width
+    if int8 is None:
+        int8 = batch * 3 // 4 if mixed else 0
+    if not 1 <= width <= batch or not 0 <= int8 <= width or (not mixed and int8):
+        raise ValueError("Invalid active rows")
+    if mixed and (int8 > batch * 3 // 4 or width - int8 > batch // 4):
+        raise ValueError("Active rows exceed assigned precision counts")
+    groups = (
+        int(width > int8) + int(int8 > 0) + int(width == batch and int8 in (18, 24))
+    )
     events = [
         (
             Decimal(row["Start Time(us)"].strip()),
@@ -54,8 +64,9 @@ def summarize(rows, mixed, *, batch=8, phases=False):
     # Ignore the first interval after starting the profiler. The final step is partial.
     for start, end in itertools.pairwise(boundaries[1:]):
         tasks = events[start:end]
-        expected = 8 if not mixed else (24 if batch >= 24 else 16)
-        if sum(name == "FusedInferAttentionScore" for _, _, name in tasks) != expected:
+        expected = groups * 8
+        fia = [d for _, d, name in tasks if name == "FusedInferAttentionScore"]
+        if len(fia) != expected:
             raise ValueError("Incomplete attention coverage")
         if sum(name == "_categorical_sample_kernel" for _, _, name in tasks) != 1:
             raise ValueError("Expected exactly one sampling step")
@@ -71,9 +82,10 @@ def summarize(rows, mixed, *, batch=8, phases=False):
                 **(phase_times(tasks, events[end][0]) if phases else {}),
                 "kernels": sum(d for _, d, _ in tasks),
                 "matmul": sum(matmul),
-                "attention": sum(
-                    d for _, d, name in tasks if name == "FusedInferAttentionScore"
-                ),
+                "attention": sum(fia),
+                "attention_bf16": sum(fia[::groups]) if width > int8 else 0,
+                "attention_int8": sum(fia)
+                - (sum(fia[::groups]) if width > int8 else 0),
                 "map": sum(d for _, d, name in tasks if name == "_refresh"),
                 "gdn": sum(
                     d
@@ -85,36 +97,60 @@ def summarize(rows, mixed, *, batch=8, phases=False):
     return {key: [round(r[key], 3) for r in steps] for key in steps[0]}
 
 
-def check(directory, log, *, phases=False):
+def check(directory, log, *, phases=False, copies=False):
     info = {}
     pairs = {}
+    windows = {}
+    counts = {}
     for line in log.read_text().splitlines():
         if not line.startswith("WINDOW "):
             continue
         meta = json.loads(line[7:])
         path = meta.pop("path")
+        if "skip" in meta:
+            if not 0 <= meta["skip"] < meta["tokens"] - 6:
+                raise ValueError("Invalid trace offset")
+            windows[path] = {k: meta.pop(k) for k in ("rows", "int8", "replay")}
+        window = windows.get(path, {})
         if (
             path in pairs
             or path not in ("bf16", "fused")
             or meta["steps"] != 6
-            or meta["replay"] < 18
+            or window.get("replay", meta.get("replay", 0)) < (6 if window else 18)
         ):
             raise ValueError("Unexpected profile window")
         meta.setdefault("capture_map", False)
         meta.setdefault("weight_nz", False)
         meta.setdefault("async_nd", False)
+        meta.setdefault("direct_fia", False)
         if pairs and info != meta:
             raise ValueError("Different workloads")
         info = meta
         files = list((directory / path).rglob("kernel_details.csv"))
         if len(files) != 1:
             raise ValueError("Use a fresh trace directory for each run")
+        if copies:
+            with files[0].with_name("task_time.csv").open(newline="") as f:
+                counts[path] = sum(
+                    r["kernel_type"] == "MEMCPY_ASYNC" for r in csv.DictReader(f)
+                )
+            if not counts[path]:
+                raise ValueError("Missing async copy tasks")
         with files[0].open(newline="") as f:
             pairs[path] = summarize(
-                csv.DictReader(f), path == "fused", batch=meta["batch"], phases=phases
+                csv.DictReader(f),
+                path == "fused",
+                batch=meta["batch"],
+                phases=phases,
+                width=window.get("rows"),
+                int8=window.get("int8"),
             )
     if len(pairs) != 2:
         raise ValueError("Expected two checked windows")
+    if counts:
+        info["copies"] = counts
+    if windows:
+        info["windows"] = windows
     return {**info, **pairs}
 
 
@@ -123,7 +159,11 @@ if __name__ == "__main__":
     parser.add_argument("directory", type=Path)
     parser.add_argument("log", type=Path)
     parser.add_argument("--phases", action="store_true")
+    parser.add_argument("--copies", action="store_true")
     args = parser.parse_args()
     print(
-        json.dumps(check(args.directory, args.log, phases=args.phases), allow_nan=False)
+        json.dumps(
+            check(args.directory, args.log, phases=args.phases, copies=args.copies),
+            allow_nan=False,
+        )
     )

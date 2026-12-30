@@ -10,7 +10,7 @@ from run_budget import BudgetWorker, metrics, precision, prompts_for
 
 
 class CapacityWorker(BudgetWorker):
-    def trace_replays(self, directory, batch):
+    def trace_replays(self, directory, batch, skip):
         """Profile six complete steady decode steps, outside throughput measurements."""
         import torch
         from torch_npu import profiler
@@ -24,10 +24,11 @@ class CapacityWorker(BudgetWorker):
             on_trace_ready=profiler.tensorboard_trace_handler(directory),
         )
         seen = 0
-        self._trace_done = False
+        previous = None
+        self._trace_done = None
 
         def traced(*args, **kwargs):
-            nonlocal seen
+            nonlocal seen, previous
             step = active_mixed_kv_step.get()
             if (
                 self._trace_done
@@ -35,21 +36,30 @@ class CapacityWorker(BudgetWorker):
                 or len(step.request_ids) != batch
                 or step.request_ids != step.decode_request_ids
             ):
-                if 12 < seen < 18:
+                if skip < seen < skip + 6:
                     raise RuntimeError("Interrupted decode window")
+                seen = 0
                 return forward(*args, **kwargs)
-            if seen == 12:
+            if previous != step.request_ids:
+                if skip < seen < skip + 6:
+                    raise RuntimeError("Decode batch changed during profiling")
+                previous = step.request_ids
+                seen = 0
+            if seen == skip:
                 torch.npu.synchronize()
                 trace.start()
             before = graph.counts["replay"]
             out = forward(*args, **kwargs)
-            if graph.counts["replay"] != before + 1:
+            if seen >= skip and graph.counts["replay"] != before + 1:
                 raise RuntimeError("Expected an established decode graph")
             seen += 1
-            if seen == 18:
+            if seen == skip + 6:
                 torch.npu.synchronize()
                 trace.stop()
-                self._trace_done = True
+                self._trace_done = {
+                    "rows": batch,
+                    "int8": sum(step.formats[r][0] == "int8" for r in step.request_ids),
+                }
             return out
 
         model.forward = traced
@@ -60,17 +70,30 @@ class CapacityWorker(BudgetWorker):
     def start_teacher(self, prompts, targets):
         from capacity_teacher import install
 
-        self._finish_teacher = install(self.model_runner, prompts, targets)
+        self._finish_teacher = install(
+            self.model_runner, prompts, targets, check_schedule=True
+        )
 
     def finish_teacher(self):
         return self._finish_teacher()
 
     def select_capacity(
-        self, path, batch, eager, resident, min_steps=1, capture_map=False
+        self,
+        path,
+        batch,
+        eager,
+        resident,
+        min_steps=1,
+        capture_map=False,
+        direct_fia=False,
     ):
         from vllm_ascend.attention.mixed_kv import active_mixed_kv_step
 
         self.select_budget_path(path, batch, batch >= 24)
+        if direct_fia:
+            if not hasattr(self._mixed_graph, "direct_fia"):
+                raise RuntimeError("Missing direct FIA patch")
+            self._mixed_graph.direct_fia = True
         if capture_map:
             if not hasattr(self._mixed_graph, "capture_map"):
                 raise RuntimeError("Missing graph map patch")
@@ -161,7 +184,10 @@ def main():
     p.add_argument("--weight-nz", action="store_true")
     p.add_argument("--async-nd", action="store_true")
     p.add_argument("--capture-map", action="store_true")
+    p.add_argument("--direct-fia", action="store_true")
     p.add_argument("--trace-dir", type=Path)
+    p.add_argument("--trace-skip", type=int, default=12)
+    p.add_argument("--trace-rows", type=int, nargs=2, metavar=("BF16", "MIXED"))
     p.add_argument("--probe-state", action="store_true")
     p.add_argument("--state-ids", action="store_true")
     p.add_argument("--unpad-gdn", action="store_true")
@@ -180,6 +206,16 @@ def main():
     )
     p.add_argument("--interleave", action="store_true")
     a = p.parse_args()
+    if a.direct_fia and (a.eager or not a.compact_static_nd):
+        p.error("Direct FIA requires compact ND graphs")
+    if (a.trace_rows or a.trace_skip != 12) and not a.trace_dir:
+        p.error("Window selection requires --trace-dir")
+    if (
+        a.trace_skip < 0
+        or a.trace_skip + 6 >= a.tokens
+        or (a.trace_rows and not all(1 <= x <= a.batch for x in a.trace_rows))
+    ):
+        p.error("Invalid trace window or row counts")
     if a.trace_dir and (a.quality or a.teacher or a.probe_state or a.settle or a.eager):
         p.error("Decode profiling needs a separate graph run")
     if a.probe_state and (
@@ -254,7 +290,15 @@ def main():
         # Isolate the twenty INT8 requests left after the first mixed wave.
         engine.collective_rpc(
             "select_capacity",
-            args=("fused", a.batch, False, a.resident, a.min_steps, a.capture_map),
+            args=(
+                "fused",
+                a.batch,
+                False,
+                a.resident,
+                a.min_steps,
+                a.capture_map,
+                a.direct_fia,
+            ),
         )
         params = SamplingParams(
             temperature=0,
@@ -299,7 +343,15 @@ def main():
         for path in paths:
             engine.collective_rpc(
                 "select_capacity",
-                args=(path, a.batch, a.eager, a.resident, a.min_steps, a.capture_map),
+                args=(
+                    path,
+                    a.batch,
+                    a.eager,
+                    a.resident,
+                    a.min_steps,
+                    a.capture_map,
+                    a.direct_fia,
+                ),
             )
             prompts = prompts_for(pool, a.length, a.batch)
             params = [
@@ -318,7 +370,12 @@ def main():
             ]
             if a.trace_dir and run == 1:
                 engine.collective_rpc(
-                    "trace_replays", args=(str(a.trace_dir.resolve() / path), a.batch)
+                    "trace_replays",
+                    args=(
+                        str(a.trace_dir.resolve() / path),
+                        a.trace_rows[int(path == "fused")] if a.trace_rows else a.batch,
+                        a.trace_skip,
+                    ),
                 )
             start = time.perf_counter()
             out = generate_ordered(engine, prompts, params, a.balance_order)
@@ -346,6 +403,7 @@ def main():
                 state_ids=a.state_ids,
                 weight_nz=a.weight_nz,
                 capture_map=a.capture_map,
+                direct_fia=a.direct_fia,
                 async_nd=a.async_nd,
                 eager_only=a.eager,
                 resident=a.resident,
@@ -370,10 +428,8 @@ def main():
                 if run == 0:
                     trace_reference[path] = ids
                 if run == 1:
-                    if (
-                        not all(engine.collective_rpc("trace_done"))
-                        or ids != trace_reference[path]
-                    ):
+                    (window,) = engine.collective_rpc("trace_done")
+                    if not window or ids != trace_reference[path]:
                         raise RuntimeError("Missing trace or changed greedy IDs")
                     print(
                         "WINDOW",
@@ -383,8 +439,13 @@ def main():
                                 "batch": a.batch,
                                 "path": path,
                                 "steps": 6,
+                                "skip": a.trace_skip,
+                                "tokens": a.tokens,
+                                "balance_order": a.balance_order,
+                                **window,
                                 "weight_nz": a.weight_nz,
                                 "capture_map": a.capture_map,
+                                "direct_fia": a.direct_fia,
                                 "async_nd": a.async_nd,
                                 "replay": stats["replay"],
                             }

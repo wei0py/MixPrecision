@@ -43,6 +43,17 @@ class MixKVPerfDatasetTest(unittest.TestCase):
             result = summarize(events, mixed)
             self.assertEqual(result["attention"], [16 if mixed else 8] * 4)
             self.assertEqual(result["interval"], [100] * 4)
+            self.assertEqual(result["attention_bf16"], [8] * 4)
+            self.assertEqual(result["attention_int8"], [8 if mixed else 0] * 4)
+            if mixed:
+                result = summarize(events, True, batch=32, width=16, int8=12)
+                self.assertEqual(result["attention"], [16] * 4)
+                with self.assertRaises(ValueError):
+                    summarize(events, True, batch=32, width=16, int8=7)
+            else:
+                result = summarize(events, True, batch=24, width=9, int8=9)
+                self.assertEqual(result["attention_int8"], [8] * 4)
+                self.assertEqual(result["attention_bf16"], [0] * 4)
             with self.assertRaises(ValueError):
                 summarize(events, not mixed)
             with self.assertRaises(ValueError):
@@ -95,6 +106,19 @@ class MixKVPerfDatasetTest(unittest.TestCase):
             self.assertEqual(finish(), [0, 1])
             self.assertIs(runner.sample, sample)
 
+            def fingerprint(cut):
+                finish = install(runner, prompts, [[3], [4]], check_schedule=True)
+                for start, size in ((0,cut),(cut,64-cut)):
+                    batch.num_computed_tokens_np = [start, start]
+                    batch.query_start_loc_np = [0, size, size * 2]
+                    runner.sample(None, batch, None)
+                diff, schedule = finish()
+                self.assertEqual(diff, [0, 1])
+                return schedule
+
+            self.assertEqual(fingerprint(32), fingerprint(32))
+            self.assertNotEqual(fingerprint(32), fingerprint(31))
+
     def test_capacity_steady_pairs(self):
         summarize = runpy.run_path(str(PERF / "check_capacity.py"))["summarize"]
         rows = []
@@ -118,6 +142,8 @@ class MixKVPerfDatasetTest(unittest.TestCase):
             summarize([r | {"async_nd": True} for r in wide])
         asynchronous = [r | {"async_nd": True, "reserve_generation": True} for r in wide]
         self.assertTrue(summarize(asynchronous)["async_nd"])
+        with self.assertRaises(ValueError):
+            summarize(asynchronous[:-1] + [asynchronous[-1] | {"direct_fia": True}])
         with self.assertRaises(ValueError):
             summarize(asynchronous[:-1] + [asynchronous[-1] | {"async_nd": False}])
         for change in ({"actual_tile": 128}, {"logical_block": 640}, {"compact_static_nd": False}):

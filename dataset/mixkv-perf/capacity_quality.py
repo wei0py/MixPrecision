@@ -61,7 +61,15 @@ def evaluate(engine, a, pool):
     def run(path, prompts, warm=False):
         engine.collective_rpc(
             "select_capacity",
-            args=(path, a.batch, False, a.resident, a.min_steps, a.capture_map),
+            args=(
+                path,
+                a.batch,
+                False,
+                a.resident,
+                a.min_steps,
+                a.capture_map,
+                a.direct_fia,
+            ),
         )
         params = [
             SamplingParams(
@@ -147,6 +155,7 @@ def evaluate(engine, a, pool):
                     "state_ids": a.state_ids,
                     "weight_nz": a.weight_nz,
                     "capture_map": a.capture_map,
+                    "direct_fia": a.direct_fia,
                     "async_nd": a.async_nd,
                     "unpad_gdn": a.unpad_gdn,
                     "min_steps": a.min_steps,

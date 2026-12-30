@@ -1,12 +1,13 @@
 """Offline-only greedy agreement at identical BF16 prefixes. Never used for timing."""
 
+import hashlib
 import json
 
 from capacity_order import generate_ordered
 from run_budget import precision, prompts_for
 
 
-def install(runner, prompts, targets):
+def install(runner, prompts, targets, *, check_schedule=False):
     import torch
 
     original = runner.sample
@@ -18,6 +19,7 @@ def install(runner, prompts, targets):
     owners = {}
     seen = [0] * len(prompts)
     differences = [0] * len(prompts)
+    schedule = hashlib.sha256()
 
     def sample(hidden_states, input_batch, grammar_output):
         result = original(hidden_states, input_batch, grammar_output)
@@ -26,6 +28,7 @@ def install(runner, prompts, targets):
             raise RuntimeError("Expected one sampled token per row")
         actual = tokens[:, 0].tolist()
         forced = actual.copy()
+        shape = []
         for i, request in enumerate(input_batch.req_ids):
             if request not in owners:
                 slot = int(input_batch.idx_mapping_np[i])
@@ -40,6 +43,8 @@ def install(runner, prompts, targets):
                 )
                 - n
             )
+            if check_schedule:
+                shape.append((row, int(input_batch.num_computed_tokens_np[i]), pos))
             if pos < 0:
                 continue
             if pos != seen[row] or pos >= steps:
@@ -47,6 +52,8 @@ def install(runner, prompts, targets):
             forced[i] = targets[row][pos]
             differences[row] += int(actual[i] != forced[i])
             seen[row] += 1
+        if check_schedule:
+            schedule.update(json.dumps(shape).encode())
         tokens.copy_(
             torch.tensor(forced, dtype=tokens.dtype, device=tokens.device)[:, None]
         )
@@ -56,7 +63,7 @@ def install(runner, prompts, targets):
         runner.sample = original
         if seen != [steps] * len(prompts) or len(owners) != len(prompts):
             raise RuntimeError("Incomplete prefix coverage")
-        return differences
+        return (differences, schedule.hexdigest()) if check_schedule else differences
 
     runner.sample = sample
     return finish
@@ -75,7 +82,15 @@ def evaluate(engine, a, pool):
     ):
         engine.collective_rpc(
             "select_capacity",
-            args=(path, a.batch, False, a.resident, a.min_steps, a.capture_map),
+            args=(
+                path,
+                a.batch,
+                False,
+                a.resident,
+                a.min_steps,
+                a.capture_map,
+                a.direct_fia,
+            ),
         )
         if target is not None:
             engine.collective_rpc(
@@ -100,7 +115,9 @@ def evaluate(engine, a, pool):
         if len(ids) != a.batch or any(len(row) != steps for row in ids):
             raise RuntimeError("Incomplete teacher batch")
         if target is not None:
-            (diff,) = engine.collective_rpc("finish_teacher")
+            ((diff, schedule),) = engine.collective_rpc("finish_teacher")
+            if path == "bf16":
+                reference_schedule = schedule
             (stats,) = engine.collective_rpc("capacity_stats")
             if stats["address_rows"] - 1 - stats["physical_units"] != 96 * a.state_ids:
                 raise RuntimeError("Unexpected GDN ID capacity")
@@ -124,12 +141,16 @@ def evaluate(engine, a, pool):
                         "state_ids": a.state_ids,
                         "weight_nz": a.weight_nz,
                         "capture_map": a.capture_map,
+                        "direct_fia": a.direct_fia,
                         "async_nd": a.async_nd,
                         "unpad_gdn": a.unpad_gdn,
                         "mib": a.mib,
                         "resident": a.resident,
                         "min_steps": a.min_steps,
                         "changed": diff,
+                        "matched_schedule": schedule == reference_schedule,
+                        "active": stats["active"],
+                        "chunk": a.chunk if a.chunk is not None else a.length // 2,
                         "replay": stats["replay"],
                     }
                 ),
