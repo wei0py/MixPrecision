@@ -4,6 +4,7 @@ import json
 import random
 import sys
 
+from capacity_order import generate_ordered
 from run_budget import precision, prompts_for
 
 
@@ -74,8 +75,10 @@ def evaluate(engine, a, pool):
             )
             for i in range(len(prompts))
         ]
-        out = engine.generate(prompts, params, use_tqdm=False)
+        out = generate_ordered(engine, prompts, params, a.balance_order)
         (stats,) = engine.collective_rpc("capacity_stats")
+        if stats["address_rows"] - 1 - stats["physical_units"] != 96 * a.state_ids:
+            raise RuntimeError("Unexpected GDN ID capacity")
         if a.nd_tile and (stats["logical_block"], stats["actual_tile"]) != (
             1024,
             a.nd_tile,
@@ -139,6 +142,8 @@ def evaluate(engine, a, pool):
                     "compact_static_nd": a.compact_static_nd,
                     "resident": a.resident,
                     "nd_tile": a.nd_tile,
+                    "balance_order": a.balance_order,
+                    "state_ids": a.state_ids,
                     "unpad_gdn": a.unpad_gdn,
                     "min_steps": a.min_steps,
                     "kind": kind,

@@ -2,6 +2,7 @@
 
 import json
 
+from capacity_order import generate_ordered
 from run_budget import precision, prompts_for
 
 
@@ -93,13 +94,15 @@ def evaluate(engine, a, pool):
             )
             for i in range(a.batch)
         ]
-        out = engine.generate(prompts, params, use_tqdm=False)
+        out = generate_ordered(engine, prompts, params, a.balance_order)
         ids = [list(o.outputs[0].token_ids) for o in out]
         if len(ids) != a.batch or any(len(row) != steps for row in ids):
             raise RuntimeError("Incomplete teacher batch")
         if target is not None:
             (diff,) = engine.collective_rpc("finish_teacher")
             (stats,) = engine.collective_rpc("capacity_stats")
+            if stats["address_rows"] - 1 - stats["physical_units"] != 96 * a.state_ids:
+                raise RuntimeError("Unexpected GDN ID capacity")
             if a.nd_tile and (stats["logical_block"], stats["actual_tile"]) != (
                 1024,
                 a.nd_tile,
@@ -116,6 +119,8 @@ def evaluate(engine, a, pool):
                         "batch": a.batch,
                         "tokens": steps,
                         "nd_tile": a.nd_tile,
+                        "balance_order": a.balance_order,
+                        "state_ids": a.state_ids,
                         "unpad_gdn": a.unpad_gdn,
                         "mib": a.mib,
                         "resident": a.resident,

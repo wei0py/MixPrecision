@@ -16,6 +16,26 @@ PERF = ROOT / "dataset" / "mixkv-perf"
 
 
 class MixKVPerfDatasetTest(unittest.TestCase):
+    def test_balanced_order_preserves_assignment_and_outputs(self):
+        mod = runpy.run_path(str(PERF / "capacity_order.py"))
+        with self.assertRaises(ValueError):
+            mod["balanced_order"](6)
+        with self.assertRaises(ValueError):
+            mod["balanced_order"](24, 4)
+        self.assertEqual(mod["balanced_order"](32, 4),
+                         [*range(4), *range(8, 20), *range(4, 8), *range(20, 32)])
+        for n in (8, 16, 24, 32):
+            prompts = list(range(n))
+            params = ["bf16"] * (n // 4) + ["int8"] * (n * 3 // 4)
+
+            def generate(rows, modes, use_tqdm):
+                self.assertEqual(modes, ["bf16", "int8", "int8", "int8"] * (n // 4))
+                self.assertEqual(modes, [params[i] for i in rows])
+                return rows
+
+            engine = SimpleNamespace(generate=generate)
+            self.assertEqual(mod["generate_ordered"](engine, prompts, params, True), prompts)
+
     def test_teacher_reorders_and_skips_prefill(self):
         import numpy as np
 
@@ -34,7 +54,7 @@ class MixKVPerfDatasetTest(unittest.TestCase):
                                 query_start_loc_np=[0, 32, 64], num_computed_tokens_np=[0, 0])
         mock = SimpleNamespace(precision=None, prompts_for=None)
         torch = SimpleNamespace(tensor=lambda x, **kwargs: np.asarray(x))
-        with patch.dict(sys.modules, {"run_budget": mock, "torch": torch}):
+        with patch.object(sys, "path", [str(PERF), *sys.path]), patch.dict(sys.modules, {"run_budget": mock, "torch": torch}):
             install = runpy.run_path(str(PERF / "capacity_teacher.py"))["install"]
             finish = install(runner, prompts, [[3], [4]])
             self.assertEqual(runner.sample(None, batch, None)[0].sampled_token_ids.tolist(), [[2], [3]])
@@ -65,6 +85,11 @@ class MixKVPerfDatasetTest(unittest.TestCase):
         for change in ({"actual_tile": 128}, {"logical_block": 640}, {"compact_static_nd": False}):
             with self.assertRaisesRegex(ValueError, "geometry"):
                 summarize([r | change for r in wide])
+        state_rows = [r | {"state_ids": True, "physical_units": 1000, "address_rows": 1097,
+                           "reserve_generation": True} for r in wide]
+        self.assertEqual(summarize(state_rows)["capacity"], 1000)
+        with self.assertRaisesRegex(ValueError, "logical and physical"):
+            summarize([r | {"physical_units": 1096} for r in state_rows])
         long_rows = [row | {"tokens": 1024, "ids": [[7] * (4 if row["run"] < 0 else 1024)] * 8}
                      for row in rows]
         self.assertEqual(summarize(long_rows)["fused"]["tps"], 4096)
@@ -97,7 +122,8 @@ class MixKVPerfDatasetTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             summarize(settled[:-1] + [settled[-1] | {"tail_capture": 1}])
         self.assertEqual(result["exact"], [8, 8, 8])
-        self.assertNotIn("ids", json.dumps(result))
+        self.assertIs(result["state_ids"], False)
+        self.assertNotIn("ids", json.dumps({k: v for k, v in result.items() if k != "state_ids"}))
         with self.assertRaises(ValueError):
             summarize([row | {"eager_only": True} for row in rows])
         eager = summarize([row | {"eager_only": True, "replay": 0} for row in rows])

@@ -15,7 +15,10 @@ def summarize(rows):
         return tuple(row[key] for key in ("length", "batch", "mib", "address_rows"))
 
     length, batch, mib, addresses = config(rows[0])
-    capacity = addresses - 1
+    capacity = rows[0].get("physical_units", addresses - 1)
+    extra = rows[0].get("state_ids", False)
+    if type(extra) is not bool or addresses - 1 - capacity != 96 * extra:
+        raise ValueError("Inconsistent logical and physical capacity")
     eager = rows[0].get("eager_only", False)
     if any(
         r.get("eager_only", False) != eager or (eager and r["replay"]) for r in rows
@@ -33,11 +36,25 @@ def summarize(rows):
             ("compact_static_nd", False),
             ("chunk", length // 2),
             ("interleave", False),
+            ("balance_order", False),
+            ("state_ids", False),
+            ("physical_units", capacity),
             ("resident", 0),
             ("min_steps", 1),
             ("settle", False),
         )
     }
+    if extra and not (
+        options["unpad_gdn"]
+        and options["reserve_generation"]
+        and options["compact_static_nd"]
+    ):
+        raise ValueError("Expected compact GDN and generation reservation")
+    width = options["balance_order"]
+    if not isinstance(width, int) or width < 0 or (width and batch % (4 * width)):
+        raise ValueError("Invalid number of BF16 rows per group")
+    if options["balance_order"] and options["interleave"]:
+        raise ValueError("Changed precision assignments during queue balancing")
     if options["tokens"] not in (96, 512, 1024, 2048, 3072):
         raise ValueError("Unsupported output length")
     if options["nd_tile"] is not None and (
@@ -151,11 +168,23 @@ def read_log(log):
                 or row.get("tokens", 96) != ref.get("tokens", 96)
                 or any(
                     row.get(k) != ref.get(k)
-                    for k in ("nd_tile", "logical_block", "actual_tile", "unpad_gdn")
+                    for k in (
+                        "nd_tile",
+                        "logical_block",
+                        "actual_tile",
+                        "unpad_gdn",
+                        "state_ids",
+                        "physical_units",
+                    )
                 )
                 or any(
                     row.get(k, False) != ref.get(k, False)
-                    for k in ("reserve_generation", "compact_static_nd", "eager_only")
+                    for k in (
+                        "reserve_generation",
+                        "compact_static_nd",
+                        "eager_only",
+                        "balance_order",
+                    )
                 )
                 or len(row["ids"]) != ref["batch"]
                 or any(len(x) != ref.get("tokens", 96) for x in row["ids"])

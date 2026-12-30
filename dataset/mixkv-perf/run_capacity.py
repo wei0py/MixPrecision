@@ -5,6 +5,7 @@ import json
 import time
 from pathlib import Path
 
+from capacity_order import generate_ordered
 from run_budget import BudgetWorker, metrics, precision, prompts_for
 
 
@@ -48,6 +49,9 @@ class CapacityWorker(BudgetWorker):
                 peaks["units"] = max(peaks["units"], packed.used_units)
                 peaks["pages"] = max(peaks["pages"], packed.used_pages)
                 peaks["address_rows"] = packed.addresses.shape[0]
+                peaks["physical_units"] = (
+                    self.model_runner.kv_cache_config.num_blocks - 1
+                )
                 peaks["logical_block"] = getattr(packed, "logical_block_size", 640)
                 peaks["actual_tile"] = getattr(packed, "c8_tile", 128)
             return forward(*args, **kwargs)
@@ -89,7 +93,9 @@ def main():
     )
     p.add_argument("--batch", type=int, choices=(8, 16, 24, 32), required=True)
     p.add_argument("--length", type=int, choices=(16384, 32768), required=True)
-    p.add_argument("--tokens", type=int, choices=(96, 512, 1024, 2048, 3072), default=96)
+    p.add_argument(
+        "--tokens", type=int, choices=(96, 512, 1024, 2048, 3072), default=96
+    )
     p.add_argument("--mib", type=int, default=13312)
     p.add_argument("--eager", action="store_true", help="Disable both decode graphs")
     p.add_argument(
@@ -99,14 +105,40 @@ def main():
     )
     p.add_argument("--teacher", action="store_true")
     p.add_argument("--nd-tile", type=int, choices=(128, 256, 512))
+    p.add_argument("--probe-state", action="store_true")
+    p.add_argument("--state-ids", action="store_true")
     p.add_argument("--unpad-gdn", action="store_true")
     p.add_argument("--compact-static-nd", action="store_true")
     p.add_argument("--reserve-generation", action="store_true")
     p.add_argument("--min-steps", type=int, default=1)
     p.add_argument("--resident", type=int, default=0)
     p.add_argument("--chunk", type=int)
+    p.add_argument(
+        "--balance-order",
+        type=int,
+        nargs="?",
+        const=1,
+        default=0,
+        help="BF16 requests per group of one-quarter BF16 and three-quarters INT8",
+    )
     p.add_argument("--interleave", action="store_true")
     a = p.parse_args()
+    if a.probe_state and (
+        (a.length, a.batch, a.tokens) != (32768, 32, 3072)
+        or a.quality
+        or a.teacher
+        or a.balance_order
+        or a.interleave
+        or a.settle
+        or a.eager
+    ):
+        p.error("State pressure probe needs a separate 32K/32/3072 graph run")
+    if a.state_ids and not (a.unpad_gdn and a.reserve_generation):
+        p.error("Extra state IDs require --unpad-gdn and --reserve-generation")
+    if a.balance_order < 0 or (a.balance_order and a.batch % (4 * a.balance_order)):
+        p.error("Required a whole number of balanced groups")
+    if a.balance_order and a.interleave:
+        p.error("Queue balancing must preserve the original KV assignments")
     if (a.nd_tile or a.unpad_gdn) and not a.compact_static_nd:
         p.error("ND layout options require --compact-static-nd")
     if a.min_steps < 1 or (a.min_steps > 1 and not a.resident):
@@ -139,6 +171,7 @@ def main():
                 "enabled": True,
                 "trace": False,
                 "packed_pages": True,
+                **({"nd_state_ids": True} if a.state_ids else {}),
                 **({"nd_unpad_gdn": True} if a.unpad_gdn else {}),
                 **({"nd_c8_tile": a.nd_tile} if a.nd_tile else {}),
                 **({"compact_static_nd": True} if a.compact_static_nd else {}),
@@ -154,16 +187,40 @@ def main():
     pool = engine.get_tokenizer().encode(
         "\n".join(json.loads(r)["prompt"] for r in records), add_special_tokens=False
     )
+    if a.probe_state:
+        # Isolate the twenty INT8 requests left after the first mixed wave.
+        engine.collective_rpc(
+            "select_capacity", args=("fused", a.batch, False, a.resident, a.min_steps)
+        )
+        params = SamplingParams(
+            temperature=0,
+            max_tokens=a.tokens,
+            min_tokens=a.tokens,
+            ignore_eos=True,
+            extra_args={"kv_cache_precision": "int8"},
+        )
+        out = engine.generate(prompts_for(pool, a.length, 20), params, use_tqdm=False)
+        if len(out) != 20 or any(len(o.outputs[0].token_ids) != a.tokens for o in out):
+            raise RuntimeError("Incomplete state pressure probe")
+        (stats,) = engine.collective_rpc("capacity_stats")
+        print(
+            "STATE",
+            json.dumps({**stats, "preemptions": metrics(out)["preemptions"]}),
+            flush=True,
+        )
+        return
     if a.teacher:
         if a.eager or a.interleave or a.quality or a.settle:
-            p.error("Teacher checks require a dedicated graph run in default order")
+            p.error(
+                "Teacher checks require a dedicated graph run with original precision assignments"
+            )
         from capacity_teacher import evaluate
 
         return evaluate(engine, a, pool)
     if a.quality:
         if a.tokens < 256 or a.eager or a.interleave:
             p.error(
-                "Quality checks require >=256 token capacity, default order and graph mode"
+                "Quality checks require >=256 token capacity, original precision assignments and graph mode"
             )
         from capacity_quality import evaluate
 
@@ -194,7 +251,7 @@ def main():
                 for i in range(a.batch)
             ]
             start = time.perf_counter()
-            out = engine.generate(prompts, params, use_tqdm=False)
+            out = generate_ordered(engine, prompts, params, a.balance_order)
             elapsed = time.perf_counter() - start
             ids = [list(o.outputs[0].token_ids) for o in out]
             if len(ids) != a.batch or any(len(x) != limit for x in ids):
@@ -216,12 +273,14 @@ def main():
                 compact_static_nd=a.compact_static_nd,
                 nd_tile=a.nd_tile,
                 unpad_gdn=a.unpad_gdn,
+                state_ids=a.state_ids,
                 eager_only=a.eager,
                 resident=a.resident,
                 min_steps=a.min_steps,
                 settle=a.settle,
                 chunk=chunk,
                 interleave=a.interleave,
+                balance_order=a.balance_order,
                 path=path,
                 run=run,
                 seconds=elapsed,
