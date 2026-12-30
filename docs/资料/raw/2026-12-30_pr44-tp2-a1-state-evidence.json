@@ -1,0 +1,436 @@
+{
+  "scope": "TP2 graph (FULL_DECODE_ONLY) vs same-TP same-calibration --enforce-eager eager reference",
+  "valid_token_definition": "positions [0, num_computed_tokens) from each request block table (640-token logical block -> five 128-token kernel pages)",
+  "cases": {
+    "bound-127-int8": {
+      "0": {
+        "requests": [
+          "st-bound-127-int8"
+        ],
+        "block_tables_and_computed_tokens_exact": true,
+        "gdn_state": {
+          "tensors_compared": 48,
+          "bitwise_exact_all": true,
+          "max_abs_diff": 0.0
+        },
+        "attention_kv_valid_tokens": {
+          "tensors_compared": 16,
+          "valid_tokens_per_request": 150,
+          "raw_bytes_exact_all": true,
+          "nan_bf16_words_in_int8_legacy_view": 0
+        },
+        "native_c8_pages": {
+          "authoritative": true,
+          "tensors": 16,
+          "valid_tokens_per_layer": 150,
+          "int8_pages_byte_exact_all": true,
+          "scales_exact_all": true,
+          "fixed_scales_exact_all": true
+        }
+      },
+      "1": {
+        "requests": [
+          "st-bound-127-int8"
+        ],
+        "block_tables_and_computed_tokens_exact": true,
+        "gdn_state": {
+          "tensors_compared": 48,
+          "bitwise_exact_all": true,
+          "max_abs_diff": 0.0
+        },
+        "attention_kv_valid_tokens": {
+          "tensors_compared": 16,
+          "valid_tokens_per_request": 150,
+          "raw_bytes_exact_all": true,
+          "nan_bf16_words_in_int8_legacy_view": 0
+        },
+        "native_c8_pages": {
+          "authoritative": true,
+          "tensors": 16,
+          "valid_tokens_per_layer": 150,
+          "int8_pages_byte_exact_all": true,
+          "scales_exact_all": true,
+          "fixed_scales_exact_all": true
+        }
+      }
+    },
+    "bound-128-bf16": {
+      "0": {
+        "requests": [
+          "st-bound-128-bf16"
+        ],
+        "block_tables_and_computed_tokens_exact": true,
+        "gdn_state": {
+          "tensors_compared": 48,
+          "bitwise_exact_all": true,
+          "max_abs_diff": 0.0
+        },
+        "attention_kv_valid_tokens": {
+          "tensors_compared": 16,
+          "valid_tokens_per_request": 151,
+          "raw_bytes_exact_all": true,
+          "nan_bf16_words_in_int8_legacy_view": 0
+        },
+        "native_c8_pages": {
+          "authoritative": false,
+          "reason": "native sidecar not authoritative for these requests (BF16 legacy or mixed batch forced legacy with split_mixed_layout=false)"
+        }
+      },
+      "1": {
+        "requests": [
+          "st-bound-128-bf16"
+        ],
+        "block_tables_and_computed_tokens_exact": true,
+        "gdn_state": {
+          "tensors_compared": 48,
+          "bitwise_exact_all": true,
+          "max_abs_diff": 0.0
+        },
+        "attention_kv_valid_tokens": {
+          "tensors_compared": 16,
+          "valid_tokens_per_request": 151,
+          "raw_bytes_exact_all": true,
+          "nan_bf16_words_in_int8_legacy_view": 0
+        },
+        "native_c8_pages": {
+          "authoritative": false,
+          "reason": "native sidecar not authoritative for these requests (BF16 legacy or mixed batch forced legacy with split_mixed_layout=false)"
+        }
+      }
+    },
+    "bound-129-int8": {
+      "0": {
+        "requests": [
+          "st-bound-129-int8"
+        ],
+        "block_tables_and_computed_tokens_exact": true,
+        "gdn_state": {
+          "tensors_compared": 48,
+          "bitwise_exact_all": true,
+          "max_abs_diff": 0.0
+        },
+        "attention_kv_valid_tokens": {
+          "tensors_compared": 16,
+          "valid_tokens_per_request": 152,
+          "raw_bytes_exact_all": true,
+          "nan_bf16_words_in_int8_legacy_view": 0
+        },
+        "native_c8_pages": {
+          "authoritative": true,
+          "tensors": 16,
+          "valid_tokens_per_layer": 152,
+          "int8_pages_byte_exact_all": true,
+          "scales_exact_all": true,
+          "fixed_scales_exact_all": true
+        }
+      },
+      "1": {
+        "requests": [
+          "st-bound-129-int8"
+        ],
+        "block_tables_and_computed_tokens_exact": true,
+        "gdn_state": {
+          "tensors_compared": 48,
+          "bitwise_exact_all": true,
+          "max_abs_diff": 0.0
+        },
+        "attention_kv_valid_tokens": {
+          "tensors_compared": 16,
+          "valid_tokens_per_request": 152,
+          "raw_bytes_exact_all": true,
+          "nan_bf16_words_in_int8_legacy_view": 0
+        },
+        "native_c8_pages": {
+          "authoritative": true,
+          "tensors": 16,
+          "valid_tokens_per_layer": 152,
+          "int8_pages_byte_exact_all": true,
+          "scales_exact_all": true,
+          "fixed_scales_exact_all": true
+        }
+      }
+    },
+    "bound-639-int8": {
+      "0": {
+        "requests": [
+          "st-bound-639-int8"
+        ],
+        "block_tables_and_computed_tokens_exact": true,
+        "gdn_state": {
+          "tensors_compared": 48,
+          "bitwise_exact_all": true,
+          "max_abs_diff": 0.0
+        },
+        "attention_kv_valid_tokens": {
+          "tensors_compared": 16,
+          "valid_tokens_per_request": 662,
+          "raw_bytes_exact_all": true,
+          "nan_bf16_words_in_int8_legacy_view": 0
+        },
+        "native_c8_pages": {
+          "authoritative": true,
+          "tensors": 16,
+          "valid_tokens_per_layer": 662,
+          "int8_pages_byte_exact_all": true,
+          "scales_exact_all": true,
+          "fixed_scales_exact_all": true
+        }
+      },
+      "1": {
+        "requests": [
+          "st-bound-639-int8"
+        ],
+        "block_tables_and_computed_tokens_exact": true,
+        "gdn_state": {
+          "tensors_compared": 48,
+          "bitwise_exact_all": true,
+          "max_abs_diff": 0.0
+        },
+        "attention_kv_valid_tokens": {
+          "tensors_compared": 16,
+          "valid_tokens_per_request": 662,
+          "raw_bytes_exact_all": true,
+          "nan_bf16_words_in_int8_legacy_view": 0
+        },
+        "native_c8_pages": {
+          "authoritative": true,
+          "tensors": 16,
+          "valid_tokens_per_layer": 662,
+          "int8_pages_byte_exact_all": true,
+          "scales_exact_all": true,
+          "fixed_scales_exact_all": true
+        }
+      }
+    },
+    "bound-640-bf16": {
+      "0": {
+        "requests": [
+          "st-bound-640-bf16"
+        ],
+        "block_tables_and_computed_tokens_exact": true,
+        "gdn_state": {
+          "tensors_compared": 48,
+          "bitwise_exact_all": true,
+          "max_abs_diff": 0.0
+        },
+        "attention_kv_valid_tokens": {
+          "tensors_compared": 16,
+          "valid_tokens_per_request": 663,
+          "raw_bytes_exact_all": true,
+          "nan_bf16_words_in_int8_legacy_view": 0
+        },
+        "native_c8_pages": {
+          "authoritative": false,
+          "reason": "native sidecar not authoritative for these requests (BF16 legacy or mixed batch forced legacy with split_mixed_layout=false)"
+        }
+      },
+      "1": {
+        "requests": [
+          "st-bound-640-bf16"
+        ],
+        "block_tables_and_computed_tokens_exact": true,
+        "gdn_state": {
+          "tensors_compared": 48,
+          "bitwise_exact_all": true,
+          "max_abs_diff": 0.0
+        },
+        "attention_kv_valid_tokens": {
+          "tensors_compared": 16,
+          "valid_tokens_per_request": 663,
+          "raw_bytes_exact_all": true,
+          "nan_bf16_words_in_int8_legacy_view": 0
+        },
+        "native_c8_pages": {
+          "authoritative": false,
+          "reason": "native sidecar not authoritative for these requests (BF16 legacy or mixed batch forced legacy with split_mixed_layout=false)"
+        }
+      }
+    },
+    "bound-641-bf16": {
+      "0": {
+        "requests": [
+          "st-bound-641-bf16"
+        ],
+        "block_tables_and_computed_tokens_exact": true,
+        "gdn_state": {
+          "tensors_compared": 48,
+          "bitwise_exact_all": true,
+          "max_abs_diff": 0.0
+        },
+        "attention_kv_valid_tokens": {
+          "tensors_compared": 16,
+          "valid_tokens_per_request": 664,
+          "raw_bytes_exact_all": true,
+          "nan_bf16_words_in_int8_legacy_view": 0
+        },
+        "native_c8_pages": {
+          "authoritative": false,
+          "reason": "native sidecar not authoritative for these requests (BF16 legacy or mixed batch forced legacy with split_mixed_layout=false)"
+        }
+      },
+      "1": {
+        "requests": [
+          "st-bound-641-bf16"
+        ],
+        "block_tables_and_computed_tokens_exact": true,
+        "gdn_state": {
+          "tensors_compared": 48,
+          "bitwise_exact_all": true,
+          "max_abs_diff": 0.0
+        },
+        "attention_kv_valid_tokens": {
+          "tensors_compared": 16,
+          "valid_tokens_per_request": 664,
+          "raw_bytes_exact_all": true,
+          "nan_bf16_words_in_int8_legacy_view": 0
+        },
+        "native_c8_pages": {
+          "authoritative": false,
+          "reason": "native sidecar not authoritative for these requests (BF16 legacy or mixed batch forced legacy with split_mixed_layout=false)"
+        }
+      }
+    },
+    "mixed-active": {
+      "0": {
+        "requests": [
+          "st-mixed-bf16",
+          "st-mixed-int8"
+        ],
+        "block_tables_and_computed_tokens_exact": true,
+        "gdn_state": {
+          "tensors_compared": 48,
+          "bitwise_exact_all": true,
+          "max_abs_diff": 0.0
+        },
+        "attention_kv_valid_tokens": {
+          "tensors_compared": 16,
+          "valid_tokens_per_request": 507,
+          "raw_bytes_exact_all": true,
+          "nan_bf16_words_in_int8_legacy_view": 23368
+        },
+        "native_c8_pages": {
+          "authoritative": false,
+          "reason": "native sidecar not authoritative for these requests (BF16 legacy or mixed batch forced legacy with split_mixed_layout=false)"
+        }
+      },
+      "1": {
+        "requests": [
+          "st-mixed-bf16",
+          "st-mixed-int8"
+        ],
+        "block_tables_and_computed_tokens_exact": true,
+        "gdn_state": {
+          "tensors_compared": 48,
+          "bitwise_exact_all": true,
+          "max_abs_diff": 0.0
+        },
+        "attention_kv_valid_tokens": {
+          "tensors_compared": 16,
+          "valid_tokens_per_request": 507,
+          "raw_bytes_exact_all": true,
+          "nan_bf16_words_in_int8_legacy_view": 21133
+        },
+        "native_c8_pages": {
+          "authoritative": false,
+          "reason": "native sidecar not authoritative for these requests (BF16 legacy or mixed batch forced legacy with split_mixed_layout=false)"
+        }
+      }
+    },
+    "replace-long-active": {
+      "0": {
+        "requests": [
+          "st-replace-long-b"
+        ],
+        "block_tables_and_computed_tokens_exact": true,
+        "gdn_state": {
+          "tensors_compared": 48,
+          "bitwise_exact_all": true,
+          "max_abs_diff": 0.0
+        },
+        "attention_kv_valid_tokens": {
+          "tensors_compared": 16,
+          "valid_tokens_per_request": 707,
+          "raw_bytes_exact_all": true,
+          "nan_bf16_words_in_int8_legacy_view": 0
+        },
+        "native_c8_pages": {
+          "authoritative": false,
+          "reason": "native sidecar not authoritative for these requests (BF16 legacy or mixed batch forced legacy with split_mixed_layout=false)"
+        }
+      },
+      "1": {
+        "requests": [
+          "st-replace-long-b"
+        ],
+        "block_tables_and_computed_tokens_exact": true,
+        "gdn_state": {
+          "tensors_compared": 48,
+          "bitwise_exact_all": true,
+          "max_abs_diff": 0.0
+        },
+        "attention_kv_valid_tokens": {
+          "tensors_compared": 16,
+          "valid_tokens_per_request": 707,
+          "raw_bytes_exact_all": true,
+          "nan_bf16_words_in_int8_legacy_view": 0
+        },
+        "native_c8_pages": {
+          "authoritative": false,
+          "reason": "native sidecar not authoritative for these requests (BF16 legacy or mixed batch forced legacy with split_mixed_layout=false)"
+        }
+      }
+    },
+    "replace-short-active": {
+      "0": {
+        "requests": [
+          "st-replace-short-a"
+        ],
+        "block_tables_and_computed_tokens_exact": true,
+        "gdn_state": {
+          "tensors_compared": 48,
+          "bitwise_exact_all": true,
+          "max_abs_diff": 0.0
+        },
+        "attention_kv_valid_tokens": {
+          "tensors_compared": 16,
+          "valid_tokens_per_request": 187,
+          "raw_bytes_exact_all": true,
+          "nan_bf16_words_in_int8_legacy_view": 0
+        },
+        "native_c8_pages": {
+          "authoritative": true,
+          "tensors": 16,
+          "valid_tokens_per_layer": 187,
+          "int8_pages_byte_exact_all": true,
+          "scales_exact_all": true,
+          "fixed_scales_exact_all": true
+        }
+      },
+      "1": {
+        "requests": [
+          "st-replace-short-a"
+        ],
+        "block_tables_and_computed_tokens_exact": true,
+        "gdn_state": {
+          "tensors_compared": 48,
+          "bitwise_exact_all": true,
+          "max_abs_diff": 0.0
+        },
+        "attention_kv_valid_tokens": {
+          "tensors_compared": 16,
+          "valid_tokens_per_request": 187,
+          "raw_bytes_exact_all": true,
+          "nan_bf16_words_in_int8_legacy_view": 0
+        },
+        "native_c8_pages": {
+          "authoritative": true,
+          "tensors": 16,
+          "valid_tokens_per_layer": 187,
+          "int8_pages_byte_exact_all": true,
+          "scales_exact_all": true,
+          "fixed_scales_exact_all": true
+        }
+      }
+    }
+  }
+}
