@@ -1,6 +1,10 @@
 # MixPrecision RSI 探索指南
 
-## 首轮目标：vLLM 的 INT8 和 INT4 KV 分别超过 BF16
+## 当前目标
+
+按 [MixKV 方案评测与对比](kv-evaluation.md) 分开评价同并发速度、等显存达标到达率与 Agent 成功率约束下的整题耗时。先在 Qwen3-8B 上建立原生 BF16 对照。单档超过 BF16 是速度收益的证据，容量和 Agent 评测可以独立推进。
+
+## 首轮探索背景
 
 先优化 vLLM + vLLM-Ascend 的 KV 写入、分页 attention 和调度。在同一张 Ascend 910B、同一 Qwen3.5-4B 快照、同一请求流和同一资源预算下，**全 INT8 KV、全 INT4 KV 分别与原生全 BF16 KV 比较**。固定模型权重和激活精度。优先在预先选定的长上下文 decode 负载上，让两档的服务输出吞吐都超过 BF16，并同时通过数值、生成质量和尾时延门槛。随后用固定精度分配验证混批。Harness 动态选档放在引擎过关之后。
 
@@ -87,7 +91,7 @@ python dataset/mixkv-perf/run_batch_sweep.py \
   --output "$RESULT_DIR/mixkv-pure-precision.json"
 ```
 
-## 首轮引擎验收
+## 首轮引擎验收（历史标准，现行规则见[评测方案](kv-evaluation.md)）
 
 | 放行条件 | 通过标准 |
 | --- | --- |
