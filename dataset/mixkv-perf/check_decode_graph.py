@@ -25,6 +25,8 @@ def read(path):
                 "paged_graph",
                 "split_fia",
                 "fused_map",
+                "bf16_chunk",
+                "distribution_probe",
                 "packed_bf16",
                 "audit_state",
                 "mode",
@@ -37,6 +39,20 @@ def read(path):
         rows
     ):
         raise ValueError("Incomplete graph counters")
+    if rows[0].get("bf16_chunk"):
+        previous = {}
+        for r, counters in zip(rows, stats, strict=True):
+            current = counters.get("chunk_tokens", 0) - previous.get("chunk_tokens", 0)
+            history = counters.get("history_tokens", 0) - previous.get(
+                "history_tokens", 0
+            )
+            if (
+                r["chunk"] >= r["length"]
+                or current != r["length"] * (r["batch"] * 3 // 4)
+                or history <= 0
+            ):
+                raise ValueError("Incomplete INT8 chunk or history coverage")
+            previous = counters
     for flag, counter in (("fused_map", "map_updates"), ("split_fia", "extra_calls")):
         if not rows[0].get(flag) or rows[0].get("audit_state"):
             continue
@@ -67,6 +83,8 @@ def steady_tail(stats):
 def compare(candidate, reference):
     rows, stats = read(candidate)
     base, ref_stats = read(reference)
+    if rows[0].get("distribution_probe") or base[0].get("distribution_probe"):
+        raise ValueError("Exclude distribution probes from timing")
     if not rows[0].get("mixed_graph") or len(rows) != len(base):
         raise ValueError(
             "Need mixed graph results and the same number of control rounds"

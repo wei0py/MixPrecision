@@ -128,7 +128,7 @@ class MixKVPerfDatasetTest(unittest.TestCase):
 
     def test_budget_profiles_require_separate_runs(self):
         for flags in (["--event-profile", "--graph"], ["--host-profile", "--event-profile"],
-                      ["--mlp-graph", "--graph"], ["--chunk", "0"], ["--paged-graph"], ["--split-fia"], ["--fused-map"]):
+                      ["--mlp-graph", "--graph"], ["--chunk", "0"], ["--paged-graph"], ["--split-fia"], ["--fused-map"], ["--bf16-chunk"], ["--first-distribution", "probe.npy"]):
             r = subprocess.run([sys.executable, str(PERF / "run_budget.py"),
                                 "--model", "unused", "--mode", "bf16", *flags],
                                capture_output=True, text=True)
@@ -199,9 +199,53 @@ class MixKVPerfDatasetTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "both full and tail"):
             tail(stats)
 
+    def test_chunk_counter_coverage(self):
+        read = runpy.run_path(str(PERF / "check_decode_graph.py"))["read"]
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "run"
+            row = {
+                "run": -1,
+                "bf16_chunk": True,
+                "mixed_graph": True,
+                "batch": 4,
+                "tokens": 1,
+                "length": 16,
+                "chunk": 8,
+                "ids": [[0]] * 4,
+            }
+
+            def write(current, history):
+                stats = {"chunk_tokens": current, "history_tokens": history}
+                log.write_text(
+                    "RESULT " + json.dumps(row) + "\nMIXGRAPH " + json.dumps(stats)
+                )
+
+            write(48, 24)
+            self.assertEqual(len(read(log)[0]), 1)
+            for counts in ((47, 24), (48, 0)):
+                write(*counts)
+                with self.assertRaisesRegex(ValueError, "coverage"):
+                    read(log)
+
+    def test_chunk_distribution(self):
+        import numpy as np
+
+        check = runpy.run_path(str(PERF / "check_chunk_distribution.py"))["compare"]
+        ref = np.log(np.array([[0.75, 0.25]] * 4))
+        test = ref.copy()
+        test[1] = test[1, ::-1]
+        result = check(ref, test)
+        self.assertEqual(result["bf16"]["mean_kl"], 0)
+        self.assertEqual(result["int8"]["same_top1"], 2)
+        self.assertAlmostEqual(result["int8"]["mean_kl"], np.log(3) / 6)
+        with self.assertRaises(ValueError):
+            check(ref, test[:3])
+
     def test_budget_mix_and_timing(self):
         with patch.object(sys, "path", [str(PERF), *sys.path]):
             probe = runpy.run_path(str(PERF / "run_budget.py"))
+        self.assertEqual(probe["context_limit"](16384, 1), 16388)
+        self.assertEqual(probe["context_limit"](32768, 96), 32864)
         for interleave, expected in [(False, [0, 1, 2, 3]), (True, [0, 4, 8, 12])]:
             formats = [probe["precision"](i, 16, interleave) for i in range(16)]
             self.assertEqual([i for i, f in enumerate(formats) if f == "bf16"], expected)

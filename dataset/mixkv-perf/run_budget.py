@@ -9,6 +9,12 @@ from pathlib import Path
 
 from run_context_bench import prompts_for
 
+WARMUP_TOKENS = 4
+
+
+def context_limit(length, tokens):
+    return max(2048, length + max(WARMUP_TOKENS, tokens))
+
 
 def precision(i, batch, interleave=False):
     high = i % 4 == 0 if interleave else i < batch // 4
@@ -143,13 +149,23 @@ def mlp_replay(forward, batch, counters):
 
 class BudgetWorker:
     def install_mixed_graph(
-        self, enabled, audit, all_bf16, paged, batch, split=False, fused=False
+        self,
+        enabled,
+        audit,
+        all_bf16,
+        paged,
+        batch,
+        split=False,
+        fused=False,
+        bf16_chunk=False,
     ):
         from vllm_ascend.attention.mixed_decode_graph import MixedDecodeGraph
 
         options = {"paged": True, "batch": batch} if paged else {}
         if split or fused:
             options.update(split_fia=split, fused_map=fused)
+        if bf16_chunk:
+            options["bf16_chunk"] = True
         self._mixed_graph = MixedDecodeGraph(
             self.get_model(), enabled, audit, all_bf16, **options
         )
@@ -215,6 +231,16 @@ def main():
         help="Capture fixed mixed decode inside the eager runner",
     )
     p.add_argument(
+        "--first-distribution",
+        type=Path,
+        help="Save first-token log probabilities for a separate one-token quality run",
+    )
+    p.add_argument(
+        "--bf16-chunk",
+        action="store_true",
+        help="Use BF16 for the current prefill chunk and retain quantized history",
+    )
+    p.add_argument(
         "--split-fia",
         action="store_true",
         help="Split selected FIA decode groups in paged graphs",
@@ -240,6 +266,14 @@ def main():
         help="Use the cross-page FIA probe for mixed graph or state audit",
     )
     a = p.parse_args()
+    if a.first_distribution and (
+        a.tokens != 1 or a.repeats != 1 or a.first_distribution.exists()
+    ):
+        p.error("Use a new file, --tokens 1 and --repeats 1 for a distribution probe")
+    if a.bf16_chunk and (not a.paged_graph or a.packed_bf16 or a.chunk >= a.length):
+        p.error(
+            "--bf16-chunk requires a mixed paged worker with chunk smaller than prompt length"
+        )
     if (a.split_fia or a.fused_map) and not (a.paged_graph and a.mixed_graph):
         p.error("FIA experiments need --mixed-graph --paged-graph")
     if a.paged_graph and not (a.mixed_graph or a.audit_state):
@@ -311,11 +345,16 @@ def main():
         async_scheduling=False,
         enable_prefix_caching=False,
         tensor_parallel_size=1,
-        max_model_len=max(2048, a.length + a.tokens),
+        max_model_len=context_limit(a.length, a.tokens),
         block_size=128,
         max_num_seqs=a.batch,
         max_num_batched_tokens=a.chunk,
         enable_chunked_prefill=True,
+        **(
+            {"max_logprobs": -1, "logprobs_mode": "raw_logprobs"}
+            if a.first_distribution
+            else {}
+        ),
         kv_cache_memory_bytes=a.mib << 20,
         disable_log_stats=not a.metrics,
         additional_config=config,
@@ -333,6 +372,7 @@ def main():
                 a.batch,
                 a.split_fia,
                 a.fused_map,
+                a.bf16_chunk,
             ),
         )
     records = Path(__file__).with_name("mixed-3way.jsonl").read_text().splitlines()
@@ -340,11 +380,12 @@ def main():
         "\n".join(json.loads(r)["prompt"] for r in records), add_special_tokens=False
     )
     for run in range(-1, a.repeats):
-        limit = 4 if run < 0 else a.tokens
+        limit = WARMUP_TOKENS if run < 0 else a.tokens
         prompts = prompts_for(pool, a.length, a.batch)
         params = [
             SamplingParams(
                 temperature=0,
+                logprobs=-1 if a.first_distribution and run == 0 else None,
                 max_tokens=limit,
                 min_tokens=limit,
                 ignore_eos=True,
@@ -387,6 +428,22 @@ def main():
         if mixed_probe:
             (stats,) = engine.collective_rpc("mixed_graph_stats")
             print("MIXGRAPH", json.dumps(stats), flush=True)
+        if a.first_distribution and run == 0:
+            import numpy as np
+
+            probs = [o.outputs[0].logprobs[0] for o in outputs]
+            array = np.empty((a.batch, len(probs[0])), dtype=np.float32)
+            for i, dist in enumerate(probs):
+                if len(dist) != array.shape[1]:
+                    raise ValueError("Incomplete vocabulary")
+                array[i] = [dist[j].logprob for j in range(len(dist))]
+                if (
+                    array[i].argmax() != outputs[i].outputs[0].token_ids[0]
+                    and array[i].max() != array[i, outputs[i].outputs[0].token_ids[0]]
+                ):
+                    raise ValueError("Greedy output mismatch")
+            with a.first_distribution.open("xb") as handle:
+                np.save(handle, array, allow_pickle=False)
         ids = [list(o.outputs[0].token_ids) for o in outputs]
         if len(ids) != a.batch or any(len(row) != limit for row in ids):
             raise RuntimeError("Incomplete generation")
@@ -414,6 +471,8 @@ def main():
                     "paged_graph": a.paged_graph,
                     "split_fia": a.split_fia,
                     "fused_map": a.fused_map,
+                    "bf16_chunk": a.bf16_chunk,
+                    "distribution_probe": bool(a.first_distribution),
                     "timing": metrics(outputs) if a.metrics else None,
                 }
             ),
