@@ -50,7 +50,7 @@
 
 ## 实现与复现
 
-MixPrecision `main@db961b5` 提供[计时入口](../../dataset/mixkv-perf/run_budget.py)、[核对入口](../../dataset/mixkv-perf/check_decode_graph.py)及[增量补丁](../../patches/ascend-df64fce-chunk-graph.patch)。vLLM 为 `mixkv/v0.35.0-int4@08bdd90`，vllm-ascend 从 `codex/chunk79@df64fce` 到首版 `codex/piece83@5f97cb0` 和复用版 `codex/piece84@45a3343`。增量补丁从起点直接应用至复用版。本轮提交未推送。仓库 62 项、复用版后端 43 项单测通过。
+MixPrecision `mixkv/steady-bf16@c3bbc81` 提供[计时入口](../../dataset/mixkv-perf/run_budget.py)、[核对入口](../../dataset/mixkv-perf/check_decode_graph.py)及[增量补丁](../../patches/ascend-df64fce-chunk-graph.patch)。vLLM 为 `mixkv/v0.35.0-int4@08bdd90`，vllm-ascend 从 `codex/chunk79@df64fce` 到首版 `codex/piece83@5f97cb0` 和复用版 `codex/piece84@45a3343`。增量补丁从起点直接应用至复用版。本轮提交未推送。仓库 62 项、复用版后端 43 项单测通过。
 
 在已加载复用版后端的环境中，M 为模型目录，n 取 16384 或 32768，b 取 8、16、24 或 32。每组使用独立日志目录。
 

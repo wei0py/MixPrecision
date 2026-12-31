@@ -63,7 +63,7 @@
 
 ## 复现
 
-MixPrecision `main@f6f03dd`，vLLM `mixkv/v0.35.0-int4@08bdd90`，vllm-ascend `codex/gdn131@a1ac18c`。扩编号在该版本应用[逻辑编号补丁](../../patches/ascend-a1ac18c-gdn-logical-ids.patch)，对应 `codex/slots148@00042fe`。旧版压力探针单独在 a1ac18c 上应用[诊断补丁](../../patches/ascend-a1ac18c-trace-block-deficit.patch)，诊断分支 `codex/logical144` 的改动以本仓库补丁保存。未推送，独立工作树，未替换原有安装。本仓库 73 项、后端选定单测 69 项通过。
+MixPrecision `mixkv/steady-bf16@dc1e95e`，vLLM `mixkv/v0.35.0-int4@08bdd90`，vllm-ascend `codex/gdn131@a1ac18c`。扩编号在该版本应用[逻辑编号补丁](../../patches/ascend-a1ac18c-gdn-logical-ids.patch)，对应 `codex/slots148@00042fe`。旧版压力探针单独在 a1ac18c 上应用[诊断补丁](../../patches/ascend-a1ac18c-trace-block-deficit.patch)，诊断分支 `codex/logical144` 的改动以本仓库补丁保存。未推送，独立工作树，未替换原有安装。本仓库 73 项、后端选定单测 69 项通过。
 
 以下为 4+12 充分回放。1+3 使用 `--balance-order 1`，原顺序去掉此选项，扩编号在原顺序上增加 `--state-ids`。更换图策略时同步调整 resident 和 min-steps。诊断和修复的独立探针均在原顺序下使用 `--probe-state`，图策略 12/5。只计时用 `--settle`，任务与固定前缀分别独立运行。两个选项默认关闭，去掉即可回退。
 

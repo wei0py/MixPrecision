@@ -61,7 +61,7 @@
 
 ## 版本与复现
 
-vLLM `mixkv/v0.35.0-int4@08bdd90`，在 Ascend `codex/map77@0750e27` 上应用[当前块补丁](../../patches/ascend-0750e27-bf16-chunk.patch)，得到 `codex/chunk79@df64fce`。MixPrecision main `884230e` 提供[计时入口](../../dataset/mixkv-perf/run_budget.py)、[分块与回放检查](../../dataset/mixkv-perf/check_decode_graph.py)、[分布比较](../../dataset/mixkv-perf/check_chunk_distribution.py)。本轮提交均未推送。仓库 61 项和后端 40 项测试通过。首次分布实验为 1 token 分配生成空间，预热被截断，已修正为至少预留 4 token，失败结果未纳入统计。
+vLLM `mixkv/v0.35.0-int4@08bdd90`，在 Ascend `codex/map77@0750e27` 上应用[当前块补丁](../../patches/ascend-0750e27-bf16-chunk.patch)，得到 `codex/chunk79@df64fce`。MixPrecision mixkv/steady-bf16 `a33b762` 提供[计时入口](../../dataset/mixkv-perf/run_budget.py)、[分块与回放检查](../../dataset/mixkv-perf/check_decode_graph.py)、[分布比较](../../dataset/mixkv-perf/check_chunk_distribution.py)。本轮提交均未推送。仓库 61 项和后端 40 项测试通过。首次分布实验为 1 token 分配生成空间，预热被截断，已修正为至少预留 4 token，失败结果未纳入统计。
 
 沿用[上轮实验环境](2026-12-30_mixkv-fia-map.md)，M 为模型，GRAPH 为应用补丁后的源码，BASE 为默认 BF16 引擎对照源码 `b40eb12`。每组使用单独进程。示例以 16K、8 并发运行，改动 n 时分块上限同步调整。
 

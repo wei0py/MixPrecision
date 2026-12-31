@@ -5,7 +5,7 @@
 ## 改动和限制
 
 - vLLM `mixkv/v0.35.0-int4@08bdd90`，Ascend `mixkv/v0.35.0rc1-verified-fused-gather@e02037f`。对照组使用 [INT4 读取](../../patches/ascend-e02037f-int4-read.patch)和[固定页写入](../../patches/ascend-e02037f-row-scatter.patch)两个既有补丁。原生组基于同一 Ascend 提交，复用已编译扩展。首轮固定页原型 `codex/nd-model@d5c5386`，两种布局合并在 `codex/packed-rows@0a54dea`，均未推送。
-- MixPrecision main `dc31f48`（未推送）提供[完整后端补丁](../../patches/ascend-e02037f-native-nd-model.patch)、[单卡计时](../../dataset/mixkv-perf/run_budget.py)和[八卡入口](../../dataset/mixkv-perf/ray_budget.py)。补丁内的 C8 算子封装来自 Ascend `mixkv/v0.35.0rc1-probe-paged-int8-nd@339544b`，沿用[单层探针](2026-12-30_mixkv-native-nd-910B1.md)的 Triton 融合量化写入。
+- MixPrecision mixkv/steady-bf16 `6471cd2`（未推送）提供[完整后端补丁](../../patches/ascend-e02037f-native-nd-model.patch)、[单卡计时](../../dataset/mixkv-perf/run_budget.py)和[八卡入口](../../dataset/mixkv-perf/ray_budget.py)。补丁内的 C8 算子封装来自 Ascend `mixkv/v0.35.0rc1-probe-paged-int8-nd@339544b`，沿用[单层探针](2026-12-30_mixkv-native-nd-910B1.md)的 Triton 融合量化写入。
 - 仅测试离线 eager、同步调度、无前缀共享、固定请求精度的 16/4/256 全注意力层。纯单 token 步按请求精度拆为两组，INT8 直接送入分页 FIA。包含预填充的步骤依旧取出所需历史并还原计算。未实现 INT4、在线降档、共享页或动态图。实验中每层在首次进入候选路径时按当前 K/V 各通道绝对最大值除以 110 确定量化步长，此后固定。结果可能受请求顺序影响，生产校准待做。
 - 固定页沿用 BF16 预留量，INT8 只使用前半页。压缩页沿用两单位分配器，层内重排为独立 K/V 区。每个单位容纳 320 个 BF16 或 640 个 INT8 token，后者映射成 5 个 128-token 子页。原有 scale 填充空间保留。一个请求的 BF16 两个单位可以不连续。切换时必须用新进程和空缓存。
 - 两种布局各用 4 请求、1280 输入做额外校验。纯解码逐层从同一页表取回 KV，与稠密参考比较，绝对和相对容差均为 0.05。后端 4 项 CPU 测试覆盖非连续单位、边界、虚拟页、物理跨度及 K/V 隔离。输出 token 一致率不等价于任务成功率。
@@ -55,7 +55,7 @@
 
 ## 短序列模块耗时
 
-组 38 使用 main `dbf4c67`（未推送）的具名 worker 扩展。320 输入、16 请求、32 输出、8 GiB。两轮各观察到 33 次前向，去掉首尾并筛选 16 行后各保留 30 步。下表为每步对应模块的累计主机调用耗时，单位 ms，取两轮均值。计时钩子会增加开销，未同步设备，不能据此断言设备空闲时间。列出的子模块包含在解码层总计中。
+组 38 使用 mixkv/steady-bf16 `fc2e78f`（未推送）的具名 worker 扩展。320 输入、16 请求、32 输出、8 GiB。两轮各观察到 33 次前向，去掉首尾并筛选 16 行后各保留 30 步。下表为每步对应模块的累计主机调用耗时，单位 ms，取两轮均值。计时钩子会增加开销，未同步设备，不能据此断言设备空闲时间。列出的子模块包含在解码层总计中。
 
 | 路径 | 32 个解码层总计 | 24 个 GDN 模块 | 8 个全注意力模块 | 32 个 MLP |
 | --- | ---: | ---: | ---: | ---: |

@@ -71,6 +71,6 @@
 
 ## 复现
 
-MixPrecision main@3b7e416，vLLM mixkv/v0.35.0-int4@08bdd90，vllm-ascend 在 codex/tile245@96247ef 应用[增量补丁](../../patches/ascend-96247ef-fresh-kv.patch)得到 codex/fresh281@d71744b。实验提交未推送，使用独立工作树。沿用[上版环境和脚本](2026-12-31_mixkv-prefill-span.md)，保留 --prefill-span --prefill-tile，追加 --fresh-kv，所有配置 T=2048。关掉该参数回到对照。固定计时用 --settle，固定前缀另跑 --teacher。质量用 --quality dataset/harness --long-quality，合成题追加 --quality-holdout。任务计时去掉队列重排，增加 --protect-tools --quality-steady，不设置 --protect-order，合成题分别指定 --holdout-seed 245 和 910。
+MixPrecision mixkv/steady-bf16@9ddb31c，vLLM mixkv/v0.35.0-int4@08bdd90，vllm-ascend 在 codex/tile245@96247ef 应用[增量补丁](../../patches/ascend-96247ef-fresh-kv.patch)得到 codex/fresh281@d71744b。实验提交未推送，使用独立工作树。沿用[上版环境和脚本](2026-12-31_mixkv-prefill-span.md)，保留 --prefill-span --prefill-tile，追加 --fresh-kv，所有配置 T=2048。关掉该参数回到对照。固定计时用 --settle，固定前缀另跑 --teacher。质量用 --quality dataset/harness --long-quality，合成题追加 --quality-holdout。任务计时去掉队列重排，增加 --protect-tools --quality-steady，不设置 --protect-order，合成题分别指定 --holdout-seed 245 和 910。
 
 仓库测试 79 项通过。后端完整 e2e 配置导入缺少 modelscope，使用 pytest --noconftest 单独运行 test_nd_short_rows.py，3 项 NPU 测试通过。含乱序页、首尾不足整块、非连续输入及未写区域，核对原始 BF16 行、历史还原和 INT8 缓存码。未运行完整后端 e2e 套件。

@@ -43,7 +43,7 @@
 
 ## 复现
 
-MixPrecision `main@f465b8f`，vLLM `mixkv/v0.35.0-int4@08bdd90`，vllm-ascend 在 `codex/gdn131@a1ac18c` 应用[增量补丁](../../patches/ascend-a1ac18c-capture-replay-map.patch)，对应 `codex/map162@8dcc3f9`。独立工作树，未覆盖已安装版本，未推送。本仓库 74 项、后端选定单测 68 项通过。去掉 `--capture-map` 即恢复原路径。
+MixPrecision `mixkv/steady-bf16@e8947d2`，vLLM `mixkv/v0.35.0-int4@08bdd90`，vllm-ascend 在 `codex/gdn131@a1ac18c` 应用[增量补丁](../../patches/ascend-a1ac18c-capture-replay-map.patch)，对应 `codex/map162@8dcc3f9`。独立工作树，未覆盖已安装版本，未推送。本仓库 74 项、后端选定单测 68 项通过。去掉 `--capture-map` 即恢复原路径。
 
 下例中 MODEL、N、B、G、S 分别为模型、输入长度、并发、驻留上限和连续步数。32K 并发 32 追加 `--balance-order 4`。性能采集仅用于上表三档能满批回放的输入，使用新的空目录，独立运行三次，分别不加选项、加 `--weight-nz`、加 `--capture-map`。设备跟踪文件和原始生成内容只在本地处理。
 

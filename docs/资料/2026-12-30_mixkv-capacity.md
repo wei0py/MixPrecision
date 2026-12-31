@@ -50,7 +50,7 @@
 
 ## 复现
 
-MixPrecision `main@016fc41` 增加测量和校验，`main@8145945` 增加关图对照，均未推送。沿用 vLLM `mixkv/v0.35.0-int4@08bdd90` 与 vllm-ascend `codex/int8width102@358f120`，见[后端补丁和环境](2026-12-30_mixkv-int8-width.md)。未设置 `VLLM_BATCH_INVARIANT`。仓库 69 项测试通过。
+MixPrecision `mixkv/steady-bf16@1a2421d` 增加测量和校验，`mixkv/steady-bf16@6a462b2` 增加关图对照，均未推送。沿用 vLLM `mixkv/v0.35.0-int4@08bdd90` 与 vllm-ascend `codex/int8width102@358f120`，见[后端补丁和环境](2026-12-30_mixkv-int8-width.md)。未设置 `VLLM_BATCH_INVARIANT`。仓库 69 项测试通过。
 
 在对应后端环境下，按表中输入和并发设置 N、B，模型由 MODEL 指定。每个组合在单独的进程执行。对照组追加 `--eager`。原始日志包含生成 ID，仅保留[脱敏统计](2026-12-30_mixkv-capacity.jsonl)，每行一组，数组按稳态轮次排列。
 

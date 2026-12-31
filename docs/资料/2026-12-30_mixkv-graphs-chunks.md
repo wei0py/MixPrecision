@@ -58,7 +58,7 @@ Host 时间可能包含阻塞，流事件也可能包含等待提交的空闲时
 
 ## 版本与复现
 
-MixPrecision main `7bb2e6b` 包含[计时入口](../../dataset/mixkv-perf/run_budget.py)、[Ray 驱动](../../dataset/mixkv-perf/ray_budget.py)、[双头补丁](../../patches/ascend-9b5bfba-pair-heads.patch)、[局部图](../../dataset/mixkv-perf/probe_short_graph.py)与[分页探针](../../dataset/mixkv-perf/probe_paged_prefill.py)。vLLM 为 `mixkv/v0.35.0-int4@08bdd90`，Ascend 按[前次补丁顺序](2026-12-30_mixkv-prefill-load.md)准备 PAGE、ONE 和在 ONE 上应用双头补丁得到的 PAIR。本轮提交均未推送。
+MixPrecision mixkv/steady-bf16 `aedfd2a` 包含[计时入口](../../dataset/mixkv-perf/run_budget.py)、[Ray 驱动](../../dataset/mixkv-perf/ray_budget.py)、[双头补丁](../../patches/ascend-9b5bfba-pair-heads.patch)、[局部图](../../dataset/mixkv-perf/probe_short_graph.py)与[分页探针](../../dataset/mixkv-perf/probe_paged_prefill.py)。vLLM 为 `mixkv/v0.35.0-int4@08bdd90`，Ascend 按[前次补丁顺序](2026-12-30_mixkv-prefill-load.md)准备 PAGE、ONE 和在 ONE 上应用双头补丁得到的 PAIR。本轮提交均未推送。
 
 实测由 Ray 逐进程传递参数，以下为相应复现方式。SETUP 准备 CANN 和基线环境，M 指向模型。Ray 对照会直接剔除前两批，单进程入口的 RESULT 只统计 run ≥ 1，HOST、EVENT 各排除首条记录。整模图仅对 BF16 启用。
 

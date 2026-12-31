@@ -26,7 +26,7 @@
 
 ## 版本和复现
 
-vLLM `mixkv/v0.35.0-int4@08bdd90`，按[双头实验](2026-12-30_mixkv-graphs-chunks.md)准备 Ascend `codex/gqa55@918e29b`，应用[增量补丁](../../patches/ascend-918e29b-mixed-decode-graph.patch)得到 `codex/mixed-graph61@b40eb12`。MixPrecision main `70410ec` 保存补丁、[入口](../../dataset/mixkv-perf/run_budget.py)和[对照工具](../../dataset/mixkv-perf/check_decode_graph.py)。本轮提交均未推送。
+vLLM `mixkv/v0.35.0-int4@08bdd90`，按[双头实验](2026-12-30_mixkv-graphs-chunks.md)准备 Ascend `codex/gqa55@918e29b`，应用[增量补丁](../../patches/ascend-918e29b-mixed-decode-graph.patch)得到 `codex/mixed-graph61@b40eb12`。MixPrecision mixkv/steady-bf16 `de0583b` 保存补丁、[入口](../../dataset/mixkv-perf/run_budget.py)和[对照工具](../../dataset/mixkv-perf/check_decode_graph.py)。本轮提交均未推送。
 
 以下在已激活的 CANN 与模型环境中运行。GRAPH 指向新 Ascend 源码，M 指向模型。每条命令使用独立进程。日志包含输出 token，留在本机。省略 `--mixed-graph` 即回退。
 

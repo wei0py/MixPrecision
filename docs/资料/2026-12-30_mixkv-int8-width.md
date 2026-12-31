@@ -78,7 +78,7 @@
 
 ## 版本与复现
 
-MixPrecision `main@7cbb45e`。vLLM `mixkv/v0.35.0-int4@08bdd90`，vllm-ascend 从 `codex/prefill88@266ed96` 应用[增量补丁](../../patches/ascend-266ed96-int8-width.patch)得到 `codex/int8width102@358f120`，已核对补丁应用后的文件树。本轮提交未推送。仓库 68 项和后端 44 项单测通过。
+MixPrecision `mixkv/steady-bf16@a9ce214`。vLLM `mixkv/v0.35.0-int4@08bdd90`，vllm-ascend 从 `codex/prefill88@266ed96` 应用[增量补丁](../../patches/ascend-266ed96-int8-width.patch)得到 `codex/int8width102@358f120`，已核对补丁应用后的文件树。本轮提交未推送。仓库 68 项和后端 44 项单测通过。
 
 [单层扫描](../../dataset/mixkv-perf/probe_fia_layout.py) · [计时入口](../../dataset/mixkv-perf/run_budget.py) · [状态核对](../../dataset/mixkv-perf/check_decode_graph.py) · [同卡核对](../../dataset/mixkv-perf/check_crossover.py) · [固定前缀](../../dataset/mixkv-perf/prefix_probe.py) · [前缀结果检查](../../dataset/mixkv-perf/check_prefix.py)
 

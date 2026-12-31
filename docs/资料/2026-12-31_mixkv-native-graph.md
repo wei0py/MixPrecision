@@ -24,7 +24,7 @@
 
 ## 复现
 
-MixPrecision main@8ac1118，vLLM mixkv/v0.35.0-int4@08bdd90。原生图使用 vllm-ascend e02037f，优化图使用 codex/tile245@96247ef。实验提交未推送。按上方优化路径说明生成对应的 capacity.log。在加载原生后端且不设置 MIXKV 实验开关的独立进程中，用相同模型、输入、并发和输出参数运行。原始日志含生成 token，仅保留在本地。汇总校验启动参数、图回放标志、轮次、队列与输出长度。卡号另由 Ray 调度记录核对。仓库 79 项测试通过。
+MixPrecision mixkv/steady-bf16@b89d7d5，vLLM mixkv/v0.35.0-int4@08bdd90。原生图使用 vllm-ascend e02037f，优化图使用 codex/tile245@96247ef。实验提交未推送。按上方优化路径说明生成对应的 capacity.log。在加载原生后端且不设置 MIXKV 实验开关的独立进程中，用相同模型、输入、并发和输出参数运行。原始日志含生成 token，仅保留在本地。汇总校验启动参数、图回放标志、轮次、队列与输出长度。卡号另由 Ray 调度记录核对。仓库 79 项测试通过。
 
 ```bash
 perf=dataset/mixkv-perf

@@ -43,9 +43,9 @@
 
 ## 版本与复现
 
-vLLM `mixkv/v0.35.0-int4@08bdd90`，在[单页图](2026-12-30_mixkv-decode-graph.md)的 Ascend `codex/mixed-graph61@b40eb12` 上应用[跨页图补丁](../../patches/ascend-b40eb12-paged-decode-graph.patch)，得到 `codex/paged-graph64@b969b22`。MixPrecision main `6c4e143` 提供[计时入口](../../dataset/mixkv-perf/run_budget.py)和[回放检查](../../dataset/mixkv-perf/check_decode_graph.py)。本轮提交均未推送。
+vLLM `mixkv/v0.35.0-int4@08bdd90`，在[单页图](2026-12-30_mixkv-decode-graph.md)的 Ascend `codex/mixed-graph61@b40eb12` 上应用[跨页图补丁](../../patches/ascend-b40eb12-paged-decode-graph.patch)，得到 `codex/paged-graph64@b969b22`。MixPrecision mixkv/steady-bf16 `d93bcf6` 提供[计时入口](../../dataset/mixkv-perf/run_budget.py)和[回放检查](../../dataset/mixkv-perf/check_decode_graph.py)。本轮提交均未推送。
 
-24 和 32 并发的压缩页实验在跨页图上叠加[紧凑 GDN 补丁](../../patches/ascend-b969b22-compact-gdn.patch)，对应 Ascend `codex/compact69@9bec33b` 和 MixPrecision main `cf8dd04`，均未推送。默认 BF16 图对照保留 Ascend `b40eb12`。紧凑布局按请求槽给三个 GDN 组分配独立的状态行，另保留第零行。24 和 32 并发分别预留 73 和 97 行，剩余预算用于注意力页与地址表。新请求清空对应行，活跃请求重排时沿用原索引。仅用于同步 TP1、固定预算、无前缀复用、无推测解码的离线实验。取消 `MIXKV_COMPACT_GDN` 可恢复旧分配。
+24 和 32 并发的压缩页实验在跨页图上叠加[紧凑 GDN 补丁](../../patches/ascend-b969b22-compact-gdn.patch)，对应 Ascend `codex/compact69@9bec33b` 和 MixPrecision mixkv/steady-bf16 `1498522`，均未推送。默认 BF16 图对照保留 Ascend `b40eb12`。紧凑布局按请求槽给三个 GDN 组分配独立的状态行，另保留第零行。24 和 32 并发分别预留 73 和 97 行，剩余预算用于注意力页与地址表。新请求清空对应行，活跃请求重排时沿用原索引。仅用于同步 TP1、固定预算、无前缀复用、无推测解码的离线实验。取消 `MIXKV_COMPACT_GDN` 可恢复旧分配。
 
 以下命令在已激活 CANN 和实验环境的独立进程中运行。M 为模型，GRAPH 为实验后端源码。每条命令各用一张卡。运行日志包含生成的 token 和内部状态摘要，不提交到仓库。检查工具会拒绝未回放的对照组。
 
