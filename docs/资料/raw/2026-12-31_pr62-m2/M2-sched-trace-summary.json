@@ -1,0 +1,99 @@
+{
+  "M0": {
+    "available": true,
+    "lines": 5221,
+    "budget_ms": 0.0,
+    "reordered_steps": 0,
+    "restored_fair_order_steps": 0,
+    "preferred_counts": {},
+    "oldest_wait_ms_distribution": null,
+    "first_admission_wait_by_precision": {
+      "bf16": {
+        "count": 17,
+        "p50_ms": 746.718,
+        "p95_ms": 17334.855,
+        "max_ms": 28610.837,
+        "mean_ms": 3652.974
+      },
+      "int8": {
+        "count": 16,
+        "p50_ms": 728.826,
+        "p95_ms": 22862.135,
+        "max_ms": 34546.222,
+        "mean_ms": 4880.573
+      }
+    },
+    "admitted_step_composition": {
+      "pure_bf16": 1031,
+      "pure_int8": 16,
+      "mixed": 4174
+    },
+    "running_before_step_composition": {
+      "(('bf16', 1),)": 1031,
+      "(('int8', 1),)": 15,
+      "(('bf16', 1), ('int8', 1))": 16,
+      "(('bf16', 2), ('int8', 1))": 8,
+      "(('bf16', 2), ('int8', 2))": 16,
+      "(('bf16', 3), ('int8', 2))": 8,
+      "(('bf16', 3), ('int8', 3))": 16,
+      "(('bf16', 4), ('int8', 3))": 21,
+      "(('bf16', 4), ('int8', 4))": 4046,
+      "(('bf16', 5), ('int8', 3))": 8,
+      "(('bf16', 3), ('int8', 4))": 20,
+      "(('bf16', 2), ('int8', 3))": 8,
+      "(('bf16', 1), ('int8', 2))": 8
+    },
+    "unique_requests_admitted": 33
+  },
+  "M2": {
+    "available": true,
+    "lines": 5221,
+    "budget_ms": 30.6,
+    "reordered_steps": 0,
+    "restored_fair_order_steps": 0,
+    "preferred_counts": {
+      "int8": 8
+    },
+    "oldest_wait_ms_distribution": {
+      "p50": 12741.369,
+      "p95": 27612.72,
+      "max": 29078.624
+    },
+    "first_admission_wait_by_precision": {
+      "bf16": {
+        "count": 17,
+        "p50_ms": 729.909,
+        "p95_ms": 23317.055,
+        "max_ms": 29079.427,
+        "mean_ms": 4022.73
+      },
+      "int8": {
+        "count": 16,
+        "p50_ms": 727.347,
+        "p95_ms": 17657.945,
+        "max_ms": 34915.836,
+        "mean_ms": 4588.995
+      }
+    },
+    "admitted_step_composition": {
+      "pure_bf16": 1031,
+      "pure_int8": 16,
+      "mixed": 4174
+    },
+    "running_before_step_composition": {
+      "(('bf16', 1),)": 1031,
+      "(('int8', 1),)": 15,
+      "(('bf16', 1), ('int8', 1))": 16,
+      "(('bf16', 2), ('int8', 1))": 8,
+      "(('bf16', 2), ('int8', 2))": 16,
+      "(('bf16', 2), ('int8', 3))": 16,
+      "(('bf16', 3), ('int8', 3))": 16,
+      "(('bf16', 4), ('int8', 3))": 22,
+      "(('bf16', 4), ('int8', 4))": 4039,
+      "(('bf16', 5), ('int8', 3))": 15,
+      "(('bf16', 3), ('int8', 4))": 19,
+      "(('bf16', 1), ('int8', 2))": 8
+    },
+    "unique_requests_admitted": 33
+  }
+}

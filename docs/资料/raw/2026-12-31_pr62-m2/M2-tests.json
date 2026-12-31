@@ -1,0 +1,13 @@
+{
+  "command": "PYTHONPATH=.../vllm:.../vllm-ascend-m2 python -m pytest tests/ut/attention/test_mixed_kv*.py -q",
+  "result": "81 passed, 4 warnings in 2.04s",
+  "test_files": [
+    "test_mixed_kv.py",
+    "test_mixed_kv_a1_a2.py",
+    "test_mixed_kv_batch_wait.py",
+    "test_mixed_kv_graph.py",
+    "test_mixed_kv_native_c8.py",
+    "test_mixed_kv_native_c8_graph.py"
+  ],
+  "new_tests": "tests/ut/attention/test_mixed_kv_batch_wait.py (8 tests)"
+}
