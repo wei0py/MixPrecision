@@ -1,0 +1,221 @@
+{
+  "version": 1,
+  "dataset": "long-context-16k-holdout.jsonl",
+  "dataset_sha256": "1a68cbf85bcd57647bea294032e5813341ea109a57a8e0b7e04638759f944783",
+  "rule": {
+    "name": "pr62-m4-easy-lowrisk-short-no-tool",
+    "condition": {
+      "difficulty": "easy",
+      "risk": "low",
+      "tool_dependencies": "none",
+      "context_class": "short"
+    },
+    "int8_precision": "int8",
+    "default_precision": "bf16",
+    "note": "Labels and expected answers are never read. Unknown/hard/high-risk/tool/long tasks stay BF16.",
+    "verified_benefit_interval": {
+      "backend": "goal/pr62-m2-batch-wait @ df2e83b + default-off wait switch",
+      "scope": "short-context explicit INT8 (pure int8 graph replay 31/31 in M1 reuse; no quality regression in PR #61 dev)",
+      "excluded": [
+        "context_class=long_16k",
+        "tool_dependencies non-empty",
+        "difficulty!=easy",
+        "risk!=low"
+      ]
+    }
+  },
+  "tasks": {
+    "lc16k-retrieval_16k-holdout-begin-01": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": null
+    },
+    "lc16k-retrieval_16k-holdout-begin-02": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": null
+    },
+    "lc16k-retrieval_16k-holdout-begin-03": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": null
+    },
+    "lc16k-retrieval_16k-holdout-begin-04": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": null
+    },
+    "lc16k-retrieval_16k-holdout-middle-01": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": null
+    },
+    "lc16k-retrieval_16k-holdout-middle-02": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": null
+    },
+    "lc16k-retrieval_16k-holdout-middle-03": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": null
+    },
+    "lc16k-retrieval_16k-holdout-middle-04": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": null
+    },
+    "lc16k-retrieval_16k-holdout-end-01": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": null
+    },
+    "lc16k-retrieval_16k-holdout-end-02": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": null
+    },
+    "lc16k-retrieval_16k-holdout-end-03": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": null
+    },
+    "lc16k-retrieval_16k-holdout-end-04": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": null
+    },
+    "lc16k-tool_refill_16k-holdout-begin-01": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": null
+    },
+    "lc16k-tool_refill_16k-holdout-begin-02": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": null
+    },
+    "lc16k-tool_refill_16k-holdout-begin-03": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": null
+    },
+    "lc16k-tool_refill_16k-holdout-begin-04": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": null
+    },
+    "lc16k-tool_refill_16k-holdout-middle-01": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": null
+    },
+    "lc16k-tool_refill_16k-holdout-middle-02": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": null
+    },
+    "lc16k-tool_refill_16k-holdout-middle-03": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": null
+    },
+    "lc16k-tool_refill_16k-holdout-middle-04": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": null
+    },
+    "lc16k-tool_refill_16k-holdout-end-01": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": null
+    },
+    "lc16k-tool_refill_16k-holdout-end-02": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": null
+    },
+    "lc16k-tool_refill_16k-holdout-end-03": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": null
+    },
+    "lc16k-tool_refill_16k-holdout-end-04": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": null
+    }
+  }
+}
