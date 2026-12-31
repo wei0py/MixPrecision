@@ -64,7 +64,13 @@ class MixKVPerfDatasetTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             mod["balanced_order"](6)
         with self.assertRaises(ValueError):
-            mod["balanced_order"](24, 4)
+            mod["balanced_order"](24, 7)
+        self.assertEqual(mod["balanced_order"](24, 4),
+                         [*range(4), *range(6, 18), 4, 5, *range(18, 24)])
+        for count in (8, 16, 24, 32):
+            for width in range(1, count // 4 + 1):
+                order = mod["balanced_order"](count, width)
+                self.assertEqual(sorted(order), list(range(count)))
         self.assertEqual(mod["balanced_order"](32, 4),
                          [*range(4), *range(8, 20), *range(4, 8), *range(20, 32)])
         for n in (8, 16, 24, 32):
@@ -187,6 +193,10 @@ class MixKVPerfDatasetTest(unittest.TestCase):
             summarize(candidate[:-1] + [candidate[-1] | {"interleave": True}])
         settled = [row | {"settle": True, "capture": 0, "tail_capture": 0,
                           "interleave": False, "chunk": 8192} for row in candidate]
+        capped = [r | {"active_limit": 8} for r in settled]
+        self.assertEqual(summarize(capped)["active_limit"], 8)
+        with self.assertRaisesRegex(ValueError, "occupancy"):
+            summarize([r | {"active_limit": 7} for r in settled])
         extra = [row | {"run": -2 - i // 2} for i, row in enumerate(settled[2:6])]
         read_log = runpy.run_path(str(PERF / "check_capacity.py"))["read_log"]
         with tempfile.TemporaryDirectory() as tmp:

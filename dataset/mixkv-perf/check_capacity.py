@@ -37,6 +37,7 @@ def summarize(rows):
             ("chunk", length // 2),
             ("interleave", False),
             ("balance_order", False),
+            ("active_limit", 32),
             ("state_ids", False),
             ("weight_nz", False),
             ("capture_map", False),
@@ -65,8 +66,12 @@ def summarize(rows):
     ):
         raise ValueError("Expected compact GDN and generation reservation")
     width = options["balance_order"]
-    if not isinstance(width, int) or width < 0 or (width and batch % (4 * width)):
+    if not isinstance(width, int) or width < 0 or width > batch // 4:
         raise ValueError("Invalid number of BF16 rows per group")
+    if options["active_limit"] != 32 and not (
+        options["settle"] and 1 <= options["active_limit"] <= batch
+    ):
+        raise ValueError("Invalid active limit")
     if options["balance_order"] and options["interleave"]:
         raise ValueError("Changed precision assignments during queue balancing")
     if options["tokens"] not in (96, 512, 1024, 2048, 3072, 4096):
@@ -104,7 +109,10 @@ def summarize(rows):
                 raise ValueError("Incomplete generation")
             if not (
                 0 < row["seconds"] < math.inf
-                and 0 < row["decode"] <= row["active"] <= batch
+                and 0
+                < row["decode"]
+                <= row["active"]
+                <= min(batch, options["active_limit"])
                 and 0 < row["pages"] <= row["units"] <= capacity
                 and 0 <= row["late"] < batch
             ):
@@ -217,6 +225,7 @@ def read_log(log):
                         "compact_static_nd",
                         "eager_only",
                         "balance_order",
+                        "active_limit",
                         "weight_nz",
                         "capture_map",
                         "direct_fia",

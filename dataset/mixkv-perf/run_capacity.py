@@ -249,6 +249,7 @@ def main():
         default=0,
         help="BF16 requests per group of one-quarter BF16 and three-quarters INT8",
     )
+    p.add_argument("--active-limit", type=int, default=32)
     p.add_argument("--interleave", action="store_true")
     a = p.parse_args()
     if a.transfer_suite and (not a.quality_steady or a.quality_holdout):
@@ -301,8 +302,10 @@ def main():
         p.error("Async ND requires --unpad-gdn and --reserve-generation")
     if a.state_ids and not (a.unpad_gdn and a.reserve_generation):
         p.error("Extra state IDs require --unpad-gdn and --reserve-generation")
-    if a.balance_order < 0 or (a.balance_order and a.batch % (4 * a.balance_order)):
-        p.error("Required a whole number of balanced groups")
+    if a.active_limit != 32 and not (a.settle and 1 <= a.active_limit <= a.batch):
+        p.error("Custom active limit requires a settled batch at least as large")
+    if not 0 <= a.balance_order <= a.batch // 4:
+        p.error("Invalid balanced group width")
     if a.balance_order and a.interleave:
         p.error("Queue balancing must preserve the original KV assignments")
     if (a.nd_tile or a.unpad_gdn) and not a.compact_static_nd:
@@ -329,7 +332,7 @@ def main():
         tensor_parallel_size=1,
         max_model_len=a.length + a.tokens,
         block_size=1024 if a.nd_tile else 128,
-        max_num_seqs=32,
+        max_num_seqs=a.active_limit,
         max_num_batched_tokens=chunk,
         enable_chunked_prefill=True,
         kv_cache_memory_bytes=a.mib << 20,
@@ -494,6 +497,7 @@ def main():
                 chunk=chunk,
                 interleave=a.interleave,
                 balance_order=a.balance_order,
+                active_limit=a.active_limit,
                 path=path,
                 run=run,
                 seconds=elapsed,
@@ -524,6 +528,7 @@ def main():
                                 "skip": a.trace_skip,
                                 "tokens": a.tokens,
                                 "balance_order": a.balance_order,
+                                "active_limit": a.active_limit,
                                 **window,
                                 "weight_nz": a.weight_nz,
                                 "capture_map": a.capture_map,

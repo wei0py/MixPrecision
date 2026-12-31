@@ -5,11 +5,11 @@ def balanced_order(count, high_per_group=1):
     if count <= 0 or count % 4:
         raise ValueError("Balanced queues require a multiple of four requests")
     high = count // 4
-    if high_per_group <= 0 or high % high_per_group:
-        raise ValueError("BF16 rows must divide evenly across groups")
+    if high_per_group <= 0 or high_per_group > high:
+        raise ValueError("Group width exceeds available BF16 rows")
     order = []
     for start in range(0, high, high_per_group):
-        end = start + high_per_group
+        end = min(high, start + high_per_group)
         order.extend(range(start, end))
         order.extend(range(high + 3 * start, high + 3 * end))
     return order
