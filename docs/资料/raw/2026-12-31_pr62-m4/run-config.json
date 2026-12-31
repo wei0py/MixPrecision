@@ -1,0 +1,44 @@
+{
+  "milestone": "PR #62 M4 Harness difficulty routing and fixed replay",
+  "backend_branch": "goal/pr62-m2-batch-wait",
+  "backend_head": "8fb803c028c4ae4d186eeb35b9aba07f6bc2fa07",
+  "backend_dir_label": "pr62/vllm-ascend-m2",
+  "vllm_head": "08bdd9040dae60bc38b6ff925f0237a8b7ba62f3",
+  "hardware": "Ascend 910B4 32GiB x1 (NPU0)",
+  "model": "Qwen3.5-4B",
+  "calibration_sha256": "bb40fad78001dd68db90e0bd5f724b6fbaa31d169de2097dc6ba8c609d919650",
+  "servers": {
+    "B0_native": {
+      "arm": "B0",
+      "switches": "deployment defaults (prefix on, async scheduling on), FULL_DECODE_ONLY; no vllm_xargs"
+    },
+    "routed_trace_on": {
+      "arm": "I2A",
+      "mixkv_json": {
+        "same_precision_wait_ms": 0.0
+      },
+      "trace": true,
+      "args": "--enable-auto-tool-choice --tool-call-parser qwen3_coder"
+    },
+    "routed_trace_off": {
+      "arm": "I2A",
+      "mixkv_json": {
+        "same_precision_wait_ms": 0.0
+      },
+      "trace": false,
+      "args": "--enable-auto-tool-choice --tool-call-parser qwen3_coder"
+    }
+  },
+  "loader": "dataset/harness/run_local_agent_baseline.py with default-off --routing-manifest",
+  "routing_rule": "int8 iff difficulty=easy & risk=low & no tool_dependencies & context_class=short; else bf16",
+  "base_and_routed_concurrency": 8,
+  "timeout_s": 300,
+  "max_tokens": 128,
+  "temperature": 0,
+  "card_time_s": {
+    "m4_all_trace_on_s": 602,
+    "m4_routed_trace_off_s": 325,
+    "combined_s": 927
+  },
+  "notes": "Trace-on routed run used only for correctness/format trace verification; performance/quality use trace-off run. Real external tool environment absent; tool_refill exercises local read_file fixture only and is marked unverified for real tool environment."
+}
