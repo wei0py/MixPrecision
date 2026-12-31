@@ -396,130 +396,95 @@
         "local_continue_after_comm_failure": 0
       },
       "behavior": "both TP ranks fail-stop with RuntimeError; EngineCore terminates instead of allowing any rank to continue on local result; a new server process restarts and replays normally"
+    },
+    "client_results_recovered": {
+      "first_fail": {
+        "requests": 1,
+        "ok": 1,
+        "errors": []
+      },
+      "recover": {
+        "requests": 1,
+        "ok": 1,
+        "errors": []
+      },
+      "batch8_after": {
+        "requests": 8,
+        "ok": 8,
+        "errors": []
+      },
+      "batch4_after": {
+        "requests": 4,
+        "ok": 4,
+        "errors": []
+      },
+      "batch3_after": {
+        "requests": 3,
+        "ok": 3,
+        "errors": []
+      }
+    },
+    "in_process_recovery": {
+      "note": "branch C updated: coordination failure falls back to eager for that step (returns False), records error, then next step re-runs dynamic coordination and resumes graph replay in-process without EngineCore termination",
+      "per_rank": {
+        "0": {
+          "decode_records": 79,
+          "graph_replayed": 74,
+          "fallback_reasons": {
+            "native_c8_graph_peer_unavailable": 1,
+            "None": 74,
+            "prefill": 4
+          },
+          "sync_calls": 75,
+          "sync_errors": [
+            {
+              "calls": 1,
+              "error": "RuntimeError: injected peer coordination failure",
+              "total_seconds": null
+            }
+          ],
+          "first_decode_fallback": {
+            "graph_replayed": false,
+            "fallback_reason": "native_c8_graph_peer_unavailable",
+            "sync": {
+              "calls": 1,
+              "error": "RuntimeError: injected peer coordination failure",
+              "total_seconds": null
+            }
+          }
+        },
+        "1": {
+          "decode_records": 79,
+          "graph_replayed": 74,
+          "fallback_reasons": {
+            "native_c8_graph_peer_unavailable": 1,
+            "None": 74,
+            "prefill": 4
+          },
+          "sync_calls": 75,
+          "sync_errors": [
+            {
+              "calls": 1,
+              "error": "RuntimeError: injected peer coordination failure",
+              "total_seconds": null
+            }
+          ],
+          "first_decode_fallback": {
+            "graph_replayed": false,
+            "fallback_reason": "native_c8_graph_peer_unavailable",
+            "sync": {
+              "calls": 1,
+              "error": "RuntimeError: injected peer coordination failure",
+              "total_seconds": null
+            }
+          }
+        }
+      }
     }
   },
-  "hccl_compare_parent_vs_c": {
-    "new_canonical_equal": true,
-    "new_exact_equal": true,
-    "new_sequence_lengths": {
-      "0": 2143,
-      "1": 2143
-    },
-    "new_count1_fp32_allreduce": {
-      "0": 0,
-      "1": 0
-    },
-    "parent_canonical_equal": true,
-    "parent_exact_equal": true,
-    "parent_sequence_lengths": {
-      "0": 2143,
-      "1": 2143
-    },
-    "parent_count1_fp32_allreduce": {
-      "0": 0,
-      "1": 0
-    },
-    "canonical_sha256_new": {
-      "0": "e26ef6da7d3a839a7b2121d5f597bdbba0fd93a09e73b295010de1d24b9e3020",
-      "1": "e26ef6da7d3a839a7b2121d5f597bdbba0fd93a09e73b295010de1d24b9e3020"
-    },
-    "canonical_sha256_parent": {
-      "0": "e26ef6da7d3a839a7b2121d5f597bdbba0fd93a09e73b295010de1d24b9e3020",
-      "1": "e26ef6da7d3a839a7b2121d5f597bdbba0fd93a09e73b295010de1d24b9e3020"
-    },
-    "exact_sha256_new": {
-      "0": "b8a6a34e73e0fbcc4310ce12acbdec9dabb20f2b972cadb781bb98aa5f10999e",
-      "1": "b8a6a34e73e0fbcc4310ce12acbdec9dabb20f2b972cadb781bb98aa5f10999e"
-    },
-    "exact_sha256_parent": {
-      "0": "b8a6a34e73e0fbcc4310ce12acbdec9dabb20f2b972cadb781bb98aa5f10999e",
-      "1": "b8a6a34e73e0fbcc4310ce12acbdec9dabb20f2b972cadb781bb98aa5f10999e"
-    },
-    "output_tokens_equal_parent": true,
-    "tokens": [
-      4310,
-      279,
-      7189,
-      321,
-      460,
-      279,
-      1534,
-      2552,
-      13,
-      220,
-      4310,
-      279,
-      7189,
-      321,
-      460,
-      279,
-      1534,
-      2552,
-      13,
-      220,
-      4310,
-      279,
-      7189,
-      321,
-      460,
-      279,
-      1534,
-      2552,
-      13,
-      220,
-      4310,
-      279
-    ]
-  },
-  "hccl_trace_summary": {
-    "0": {
-      "trace_records": 32,
-      "decode_records": 31,
-      "graph_replayed": 31,
-      "precheck_decisions": {
-        "(1, 1, 1, True, None, True, 'replay')": 31
-      },
-      "sync_total_ms_mean": 0.8549,
-      "sync_total_ms_max": 2.116,
-      "sync_all_reduce_ms_mean": 0.457,
-      "sync_item_ms_mean": 0.398
-    },
-    "1": {
-      "trace_records": 32,
-      "decode_records": 31,
-      "graph_replayed": 31,
-      "precheck_decisions": {
-        "(1, 1, 1, True, None, True, 'replay')": 31
-      },
-      "sync_total_ms_mean": 0.9565,
-      "sync_total_ms_max": 2.517,
-      "sync_all_reduce_ms_mean": 0.5799,
-      "sync_item_ms_mean": 0.3766
-    }
-  },
-  "cperf_I2_S3": {
-    "summary": {
-      "requests": 32,
-      "completed": 32,
-      "failed": 0,
-      "output_tok_s": 262.6263900627396,
-      "wall_s": 124.77040099501028,
-      "ttft_p95_s": 6.781224,
-      "tpot_p95_s": 0.028981,
-      "e2e_p95_s": 36.311262
-    },
-    "pressure": {
-      "num_preemptions": 0.0,
-      "prefix_cache_hits": 0.0,
-      "prefix_cache_queries": 0.0,
-      "kv_cache_usage_perc_peak": 0.15509693558474047,
-      "num_requests_waiting_peak": 7.0,
-      "num_requests_running_peak": 8.0,
-      "prefix_hit_rate": null,
-      "samples": 244
-    },
-    "parent_261b319_tp2_I2_S3_tok_s": 260.63,
-    "parent_261b319_tp2_B0_S3_tok_s": 312.94,
-    "note": "single run descriptive; coordination fix changes no normal-path math; output/HCCL identical to parent probe"
+  "in_process_recovery_summary": {
+    "code_commit": "1b1ebd6",
+    "sync_buffer_commit": "101013e",
+    "tests": "69 passed"
   }
 }

@@ -28,8 +28,11 @@
 ### 分段/在途/取消/复用核对
 
 - B2A 与 B2（同步）对 4 条串行贪心请求（128/384/640/1024 输入，32 出）逐 token 完全一致；8 并发请求全部返回 32 token；流式取消请求读取 1 个 chunk 后断开，trace 显示该请求在 3 个 decode 步后停止，随后新请求正常完成（0.564 s）。
-- B2A 开 trace 的 32 并发短压（16K 入 / 32 出 / concurrency 32）：32/32 完成、0 失败、waiting_peak 31、running_peak 5、KVpeak 0.251；验证了排队、在途批次与 slot 复用路径。该短压未触发抢占（KVpeak 未到压力线），所以本轮**未观察到抢占重算**，记录为边界。trace 共 525 条真实记录：251 条纯 decode 全部 graph_replayed=true（decode-only forward 均值 7.08 ms、最大 16.95 ms），251 条 prefill+decode 混批与 23 条纯 prefill 按预期 `graph_fallback_reason=prefill` 回退 eager；decode 批次分布 `{1:197, 2:8, 3:8, 4:8, 7:1, 8:29}`。
-- 限制：A 的异步调度只在 TP1 实测；TP2 异步组合未单列，C 的 TP2 验证仍在同步路径下完成。未观察到抢占，不声称抢占路径已实测通过；自动降档 `auto` 按设计拒绝并回退同步配置。
+- B2A 开 trace 的 32 并发短压（16K 入 / 32 出 / concurrency 32）：32/32 完成、0 失败、waiting_peak 31、running_peak 5、KVpeak 0.251；验证了排队、在途批次与 slot 复用路径。trace 共 525 条真实记录：251 条纯 decode 全部 graph_replayed=true（decode-only forward 均值 7.08 ms、最大 16.95 ms），251 条 prefill+decode 混批与 23 条纯 prefill 按预期 `graph_fallback_reason=prefill` 回退 eager；decode 批次分布 `{1:197, 2:8, 3:8, 4:8, 7:1, 8:29}`。
+- **抢占重算压力**：默认 KV 容量下 48 并发短压未触发抢占（KVpeak 0.45、waiting_peak 31、running_peak 9；48/48 完成）。通过 `--kv-cache-memory-bytes` 收紧 KV 后：2.4GB（64,016 tokens、最大并发 3.68×）下 4 请求 16K×1024 并发运行 3 个、排队 1 个，KVpeak 0.823、0 抢占、4/4 完成；进一步收紧到 1.9GB（50,539 tokens、最大并发 2.90×）时 **preemptions=1**，KVpeak=1.000、waiting_peak=3、running_peak=3，4/4 请求均完成 1024 tokens（wall 40.56s，0 失败），无挂起或崩溃。抢占后重算路径在异步 MixedKV 下通过压力触发验证。
+- **TP2 异步与多 rank 顺序**：分支 A 的 I2A 在 TP2（NPU2、3）用与父版相同的 500 入 / 32 出固定校准 I2 图回放探针，两 rank 各 38 条 decode 全部 `graph_replayed=true`、`graph_format=int8`、fallback 0，无挂起；两 rank 各 2143 个 HCCL 事件（canonical/exact SHA256 `e26ef6da...`/`b8a6a34e...`）彼此完全一致且与父版同步探针一致，输出 32-token 序列与父版逐 token 相同。
+- **主机等待/设备空闲**：用与 B2A 同为 prefix 关、async 开的 P0 原生 BF16 图作对照，开 torch_npu profiler 跑同一 8×4096 入 / 64 出负载（避免 B0 默认 prefix 缓存命中相同合成提示词造成假差异）：P0 与 B2A kernel 数均 47668、设备 computing 均 3309.996 ms；`step_trace_time` 设备 Free 分别 65.83 ms（1.95%）/35.16 ms（1.05%），stage 3375.83/3345.16 ms；host self 总计 2249.25/2239.39 ms；墙钟均值 3.283/3.253 s。异步路径下设备空闲仍仅约 1–2%，B2A 的主机开销与原生 P0 基本相同，支持“同步调度串行化主机等待是 14% 差距来源”的归因。
+- 限制：抢占压力是收紧 KV 容量后的合成压力，不代表 S3 默认容量有抢占；`auto` 降档在异步 MixedKV 下按设计拒绝并回退同步配置；TP2 异步只做了图回放/顺序/输出一致性探针，未做 TP2 S3 性能与 6 交叉块。
 
 **57-A 判定**：阶段目标达成（B2A/B0 1.008×，B2 相对 B0 从 0.862 恢复到 1.008；I2A 1.012×）。单轮不作为 ≥1.20× 或 6 交叉块发布验收。
 
@@ -67,11 +70,12 @@ I2 的 INT8 专属写入分解（8 层 × 63 decode 步 = 504 层步；每层步
 
 ## 3. 57-C · TP2 图一致性与同步（NPU 2、3）
 
-分支 `goal/pr57-c-tp2-sync` 提交 [`42a82db`](https://github.com/wei0py/vllm-ascend/commit/42a82db6cc11393e6df281dc3a00aef53243add3)（基于 `261b319`，PR [#12](https://github.com/wei0py/vllm-ascend/pull/12)）：
+分支 `goal/pr57-c-tp2-sync` 在 `261b319` 上三个提交（PR [#12](https://github.com/wei0py/vllm-ascend/pull/12)）：
 
-- **精确描述符预检**：`_mixed_kv_native_c8_graph_supports` 通过 `ModelAclGraphManager.resolve_target_descriptor(req_count)` 取得与 `dispatch()` 相同的实际目标描述符（含请求数 padding，如 3 请求→c4），只验证该描述符；不再允许“更大形状有效”绕过。`dispatch()` 与预检共享同一 `_select_descriptor`。
-- **通信异常 fail-stop**：`_native_c8_graph_all_ranks_ok` 仅在无 TP 组时做单卡本地判断；有 TP 组时 all_reduce/`.item()` 异常抛出 `RuntimeError("Native INT8 graph peer coordination failed")`，不允许按本地结果继续。新增 `native_c8_precheck`、`native_c8_sync` trace 字段记录目标描述符、预检/peer 决策与 all_reduce/`.item()` 耗时。
-- **故障注入**：`VLLM_ASCEND_TEST_NATIVE_C8_GRAPH_MISSING_TARGET_TP_RANK/REQS` 只让指定 rank 缺指定形状；`VLLM_ASCEND_TEST_NATIVE_C8_GRAPH_SYNC_FAIL_ONCE` 注入一次通信失败。CPU 单测 `tests/ut/attention/test_mixed_kv*.py` **69 passed**。
+- [`42a82db`](https://github.com/wei0py/vllm-ascend/commit/42a82db6cc11393e6df281dc3a00aef53243add3) **精确描述符预检**：`_mixed_kv_native_c8_graph_supports` 通过 `ModelAclGraphManager.resolve_target_descriptor(req_count)` 取得与 `dispatch()` 相同的实际目标描述符（含请求数 padding，如 3 请求→c4），只验证该描述符；不再允许“更大形状有效”绕过。`dispatch()` 与预检共享同一 `_select_descriptor`。新增 `native_c8_precheck`、`native_c8_sync` trace 字段。
+- [`1b1ebd6`](https://github.com/wei0py/vllm-ascend/commit/1b1ebd6) **通信异常进程内恢复**：`_native_c8_graph_all_ranks_ok` 仅在无 TP 组时做单卡本地判断；有 TP 组时 all_reduce/`.item()` 异常不再杀掉 EngineCore，而是记录 `native_c8_sync.error` 并返回 False，让本步全组回到保守 eager 路径；下一步重新执行动态协调，通信恢复后自动继续图回放。任一步都不会把单个 rank 的 local_ok 提升为图回放决策。
+- [`101013e`](https://github.com/wei0py/vllm-ascend/commit/101013e) **同步优化（独立提交）**：复用 `_native_c8_sync_flag` 持久 1 元素 FP32 设备缓冲，避免每 decode 步重新分配 `torch.tensor`；all_reduce 与 `.item()` 动态协调仍每步保留，不缓存跨步能力交集、不跳过布局检查。
+- **故障注入**：`VLLM_ASCEND_TEST_NATIVE_C8_GRAPH_MISSING_TARGET_TP_RANK/REQS` 只让指定 rank 缺指定形状；`VLLM_ASCEND_TEST_NATIVE_C8_GRAPH_SYNC_FAIL_ONCE` 注入一次通信失败。CPU 单测 `tests/ut/attention/test_mixed_kv*.py` **69 passed**（含失败后本步回退、下一步恢复成功测试）。
 
 ### 单 rank 仅缺目标形状、末批与回退决策（TP2 910B4）
 
@@ -86,15 +90,15 @@ I2 的 INT8 专属写入分解（8 层 × 63 decode 步 = 504 层步；每层步
 
 同步耗时（trace `native_c8_sync`，每 decode step 一次）：rank0 total 均值 0.855 ms（max 2.116 ms，all_reduce 0.457 ms、`.item()` 0.398 ms）；rank1 total 均值 0.957 ms（max 2.517 ms，all_reduce 0.580 ms、`.item()` 0.377 ms）。按 rank 的实际描述符、预检结果和回退决策逐项一致。
 
-### 通信异常用例
+### 通信异常进程内恢复用例
 
-注入一次通信失败（两 rank 同时）：两个 worker 均记录 `injected peer coordination failure` → `RuntimeError: Native INT8 graph peer coordination failed`（各 4 条错误栈），`EngineCore encountered a fatal error`，首个请求 HTTP 500；没有 rank 在失败后按本地结果继续（`peer_unavailable` trace 计数 0）。随后停止旧进程并由新服务进程恢复：后续 TP2 正常负载 32/32 完成、HCCL 探针正常回放。**阶段边界**：这是 fail-stop + 进程重启恢复，不是进程内自动恢复；本轮未实现 EngineCore 自动重启，记录为未实现项。
+注入一次通信失败（`SYNC_FAIL_ONCE=1`，两 rank 同时）：新代码下两 rank 首个 decode 步均记录 `native_c8_sync.error="RuntimeError: injected peer coordination failure"`，本步 `graph_replayed=false`、`graph_fallback_reason=native_c8_graph_peer_unavailable`（保守回退 eager），没有 rank 把 local_ok 提升为图回放。首个请求仍返回成功（first_fail 1/1），随后 `recover` 1/1、batch8 8/8、batch4 4/4、batch3 3/3 全部完成；每 rank 79 条 decode 记录中首步 fallback 1 次、`graph_replayed=true` 74 次、prefill 4 次，下一步重新动态协调后**在同一服务进程内恢复图回放**，未出现 EngineCore fatal、HTTP 500 或挂起。成功协调步均保留每步 all_reduce+`.item()`（每 rank 74 步无跳过）；持久缓冲优化后本轮成功同步计时均值 0.662/0.657 ms（all_reduce 0.366/0.343 ms、`.item()` 0.297/0.313 ms，最大 3.49/3.43 ms），较此前 0.855/0.957 ms 的描述性对照更低，但核心仍是每步动态协调。若通信故障持续存在而非瞬态，后续 eager 模型 forward 仍会报错并终止，不会被伪装成图回放。
 
 ### HCCL 顺序、输出与性能对照（父版 `261b319` vs C）
 
 - 同一 32-token TP2 I2 图回放探针：两 rank 各 **2143** 个 `hcom_*` 事件（2111 allReduce + 32 allGather），canonical 与 exact 序列 SHA256 与父版 `261b319` **完全一致**（canonical `e26ef6da...3020`），`count=1` FP32 all-reduce 均为 0；输出 token 序列与父版完全一致。探针期间每 rank 31/31 条 decode 均 graph_replayed=true，目标描述符均为 (1,1,1)，同步总耗时均值 0.855/0.957 ms。
 - TP2 S3 16K c8 单轮：C 分支 I2 **262.63 tok/s**、TPOT P95 **28.98 ms**、TTFT P95 6.781 s（32/32、0 抢占）；父版 `261b319` 同工作负载单轮 I2 260.63 / 29.21 ms（差值在单轮波动内），同轮 TP2 B0 312.94 / 24.63 ms。未做 6 交叉块，不作为正式吞吐放行。
-- 页内容/同 scale 输出：C 不改 attention/写入代码；探针输出与父版逐 token 一致，页内容沿用 `261b319` 已有 TP2 384/384 张量逐元素一致对照。同步优化未单独保留：动态布局与图有效性仍需按步全组协调，约 0.9 ms/步的协调开销不足以在未证明静态一致缓存前冒险跳过；本轮先交付一致性修复与阻塞时间证据。
+- 页内容/同 scale 输出：C 不改 attention/写入代码；探针输出与父版逐 token 一致，页内容沿用 `261b319` 已有 TP2 384/384 张量逐元素一致对照。同步优化单独提交为持久缓冲复用；未缓存跨步能力交集、未跳过每步动态 all_reduce/`.item()`，因为布局与图有效性仍需按步全组协调。
 
 ## 4. 卡时与交付
 

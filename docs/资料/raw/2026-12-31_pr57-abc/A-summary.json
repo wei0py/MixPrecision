@@ -494,7 +494,8 @@
       "4": 8,
       "3": 8,
       "2": 8
-    }
+    },
+    "preemption_note": "32 concurrent short stress had no preemption; tight-KV 1.9GB run triggered preemptions=1 with 4/4 complete"
   },
   "effective_args_from_startup_log": {
     "B0": {
@@ -531,5 +532,176 @@
     }
   },
   "rollback": "remove --async-scheduling (or set --no-async-scheduling) returns to MixedKVScheduler sync path; config check still rejects packed+async and auto precision in async mode",
-  "threshold_note": "stage target B2A/B0 >=0.95: 1.0076 achieved; not a full 1.20x release claim (single run)"
+  "threshold_note": "stage target B2A/B0 >=0.95: 1.0076 achieved; not a full 1.20x release claim (single run)",
+  "preemption_pressure": {
+    "a-preempt-B2A.json": {
+      "config": "arm=B2A,graph=FULL_DECODE_ONLY,mixkv=on,prefix=off,async=on,max_num_seqs=32,gpu_mem_util=0.75,window=17408",
+      "completed": 48,
+      "requests": 48,
+      "failed": 0,
+      "wall_s": 59.156,
+      "preemptions": 0.0,
+      "kv_peak": 0.4516,
+      "wait_peak": 31.0,
+      "running_peak": 9.0,
+      "ttft_p95_s": 35.9986,
+      "tpot_p95_s": 0.150791
+    },
+    "a-preempt2-B2A.json": {
+      "config": "arm=B2A,graph=FULL_DECODE_ONLY,mixkv=on,prefix=off,async=on,max_num_seqs=32,gpu_mem_util=0.75,window=17408,kv_mem_bytes=3000000000",
+      "completed": 12,
+      "requests": 12,
+      "failed": 0,
+      "wall_s": 16.837,
+      "preemptions": 0.0,
+      "kv_peak": 0.8169,
+      "wait_peak": 11.0,
+      "running_peak": 4.0,
+      "ttft_p95_s": 14.5677,
+      "tpot_p95_s": 0.066517
+    },
+    "a-preempt3-B2A.json": {
+      "config": "arm=B2A,graph=FULL_DECODE_ONLY,mixkv=on,prefix=off,async=on,max_num_seqs=32,gpu_mem_util=0.75,window=17408,kv_mem_bytes=2400000000",
+      "completed": 4,
+      "requests": 4,
+      "failed": 0,
+      "wall_s": 39.463,
+      "preemptions": 0.0,
+      "kv_peak": 0.823,
+      "wait_peak": 3.0,
+      "running_peak": 3.0,
+      "ttft_p95_s": 23.2703,
+      "tpot_p95_s": 0.020401
+    },
+    "a-preempt4-B2A.json": {
+      "config": "arm=B2A,graph=FULL_DECODE_ONLY,mixkv=on,prefix=off,async=on,max_num_seqs=32,gpu_mem_util=0.75,window=17408,kv_mem_bytes=1900000000",
+      "completed": 4,
+      "requests": 4,
+      "failed": 0,
+      "wall_s": 40.562,
+      "preemptions": 1.0,
+      "kv_peak": 1.0,
+      "wait_peak": 3.0,
+      "running_peak": 3.0,
+      "ttft_p95_s": 23.4321,
+      "tpot_p95_s": 0.032054
+    }
+  },
+  "tp2_async": {
+    "workload": "TP2 I2A (branch A, async), 500 prompt / 32 output fixed-calibration probe, NPU2+3, trace+profiler",
+    "per_rank": {
+      "0": {
+        "decode_records": 38,
+        "graph_replayed": 38,
+        "graph_formats": {
+          "int8": 38
+        },
+        "fallback_reasons": {
+          "None": 38
+        }
+      },
+      "1": {
+        "decode_records": 38,
+        "graph_replayed": 38,
+        "graph_formats": {
+          "int8": 38
+        },
+        "fallback_reasons": {
+          "None": 38
+        }
+      }
+    },
+    "hccl_compare_parent": {
+      "canonical_equal": true,
+      "exact_equal": true,
+      "sequence_lengths": {
+        "0": 2143,
+        "1": 2143
+      },
+      "new_canonical_sha256": {
+        "0": "e26ef6da7d3a839a7b2121d5f597bdbba0fd93a09e73b295010de1d24b9e3020",
+        "1": "e26ef6da7d3a839a7b2121d5f597bdbba0fd93a09e73b295010de1d24b9e3020"
+      },
+      "new_exact_sha256": {
+        "0": "b8a6a34e73e0fbcc4310ce12acbdec9dabb20f2b972cadb781bb98aa5f10999e",
+        "1": "b8a6a34e73e0fbcc4310ce12acbdec9dabb20f2b972cadb781bb98aa5f10999e"
+      },
+      "count1_fp32_allreduce": {
+        "0": 0,
+        "1": 0
+      }
+    },
+    "output_tokens_equal_parent_sync": true,
+    "tokens": [
+      4310,
+      279,
+      7189,
+      321,
+      460,
+      279,
+      1534,
+      2552,
+      13,
+      220,
+      4310,
+      279,
+      7189,
+      321,
+      460,
+      279,
+      1534,
+      2552,
+      13,
+      220,
+      4310,
+      279,
+      7189,
+      321,
+      460,
+      279,
+      1534,
+      2552,
+      13,
+      220,
+      4310,
+      279
+    ]
+  },
+  "profile_p0_b2a": {
+    "workload": "8 concurrent, 4096 prompt, 64 output, window 17408, FULL_DECODE_ONLY, prefix caching off, async on, trace off, torch_npu profiler; P0 native BF16 graph vs B2A MixKV BF16 graph",
+    "p0": {
+      "kernel_count": 47668,
+      "kernel_total_ms": 3309.997,
+      "device_computing_ms": 3309.997,
+      "device_free_ms": 65.834,
+      "device_free_pct": 1.95,
+      "stage_ms": 3375.831,
+      "operator_count": 139731,
+      "host_self_total_ms": 2249.254,
+      "host_total_ms": 5374.726,
+      "device_total_from_ops_ms": 13294.871,
+      "profile_wall_mean_s": 3.283,
+      "profile_wall_max_s": 3.396
+    },
+    "b2a": {
+      "kernel_count": 47668,
+      "kernel_total_ms": 3309.996,
+      "device_computing_ms": 3309.996,
+      "device_free_ms": 35.163,
+      "device_free_pct": 1.051,
+      "stage_ms": 3345.159,
+      "operator_count": 139731,
+      "host_self_total_ms": 2239.386,
+      "host_total_ms": 5375.594,
+      "device_total_from_ops_ms": 13847.644,
+      "profile_wall_mean_s": 3.253,
+      "profile_wall_max_s": 3.367
+    },
+    "delta": {
+      "kernel_total_ms": -0.001,
+      "device_free_ms": -30.671,
+      "host_self_ms": -9.868,
+      "profile_wall_mean_s": -0.03
+    }
+  }
 }
