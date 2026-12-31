@@ -1,6 +1,6 @@
 # PR #44 固定页 INT8 4B 复验与固定页 INT8 图回放
 
-日期：2026-12-30。对应 [PR #44](https://github.com/wei0py/MixPrecision/pull/44) 本轮执行单：复验 Qwen3.5-4B 固定页 INT8 的现版 B0/B1/B2/I1，并在 Ascend `52cb41c` 上开发默认关闭的固定页 INT8 图开关 I2。本轮按 reviewer 要求在 I2 候选提交 `261b319` 上重新跑了完整五点×四组对照（含 I2），补齐页内容/逐 rank/HCCL 顺序证据；确认未达到固定精度放行门槛后按 PR #44 记录停止原因与未完成项。
+日期：2026-12-30。对应 [PR #44](https://github.com/wei0py/MixPrecision/pull/44) 本轮执行单：复验 Qwen3.5-4B 固定页 INT8 的现版 B0/B1/B2/I1，并在 Ascend `52cb41c` 上开发默认关闭的固定页 INT8 图开关 I2。本轮按 reviewer 要求在 I2 候选提交 `261b319` 上重新跑了完整五点×五组对照（含 I2），补齐页内容/逐 rank/HCCL 顺序证据；确认未达到固定精度放行门槛后按 PR #44 记录停止原因与未完成项。
 
 ## 1. 版本与环境
 
@@ -22,7 +22,7 @@
 
 `dataset/run_eval.py --suite kv-eval` 五个固定场景，每组等量预热 1 条，计时关闭 trace/profiler。B0 为原生 BF16 图部署默认；B1 为关闭 MixKV 的 BF16 eager；B2 为 MixKV 固定页 BF16 图；I1 为 A1 固定页原生 INT8 eager；I2 为 A1 固定页原生 INT8 图（固定校准，`native_int8_decode=true`，A2/D1 关闭）。
 
-五个场景全部 32/32 或 64/64 完成、0 失败；所有对照在相同卡、相同窗口与相同显存预算下运行。`相对 B0` 为整轮输出 tok/s 之比。S4 在 c16 下 32 条请求分两波运行、无抢占；S1 在 c32 下触发抢占与排队，按容量/退图场景单列。S5 的 SLO 为 0 是因为默认联合阈值要求 TTFT ≤2 s，32K 输入预填充/等待使 TTFT P95 约 16.5–17.3 s；吞吐、TTFT/TPOT 单独列出，S5 主要用于长度对照。
+S2 每组 4/4，S1 每组 64/64，其他场景每组 32/32，计时请求全部完成，0 失败；所有对照在相同卡、相同窗口与相同显存预算下运行。`相对 B0` 为整轮输出 tok/s 之比。S4 在 c16 下 32 条请求分两波运行、无抢占；S1 在 c32 下触发抢占与排队，按容量/退图场景单列。S5 的 SLO 为 0 是因为默认联合阈值要求 TTFT ≤2 s，32K 输入预填充/等待使 TTFT P95 约 16.5–17.3 s；吞吐、TTFT/TPOT 单独列出，S5 主要用于长度对照。
 
 | 场景 | 组别 | 完成 | 失败 | 输出 tok/s | 相对 B0 | TTFT P95 s | TPOT P95 ms | E2E P95 s | SLO% | 抢占 | KVpeak |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -80,7 +80,7 @@
 - **I2 vs I1 eager 的页内容、页表、逐 rank 直接对照**：在基于 `261b319` 的临时验证 worktree 中加入仅测试用的状态导出 helper（不进入候选提交），离线 LLM 分别以 `native_int8_graph=true + graph_decode=true`（I2 图回放）与 `native_int8_graph=false`（I1 eager；TP2 保留 `graph_decode=true` 且 `enforce_eager=true` 的 I1 配置）运行相同固定校准、相同贪心请求，覆盖串行跨页边界 `127/128/129/639/640/641`、请求替换（新长请求与在途短请求并存）和 4 请求并发批。导出每层有效 token 的 K/V INT8 页行、block table、`num_computed_tokens`、k/v scale、inv/aq 与 fixed scales。结果：
   - **TP1**：8 个用例（6 边界 + 请求替换 2 活跃请求 + 并发批 4 活跃请求），有效 token 页内容 K/V 张量 **192/192 逐元素完全一致**（0 mismatch），block table/`num_computed_tokens` **12/12 一致**，scale **384/384 一致**，fixed scales **64/64 一致**，8 层 `pages_ready` **64/64**。
   - **TP2**：每 rank 均覆盖相同 8 个用例；两 rank 分别与同 rank 的 I1 eager 对照，KV 页内容 **384/384 张量逐元素完全一致**（rank0/rank1 各 192/192，0 mismatch），block table **24/24 一致**，scale **768/768 一致**，fixed scales **128/128 一致**，8 层 `pages_ready` **128/128**。并发批 4 请求在两 rank 均实际活跃（每 rank 64 个 KV 张量一致）、请求替换为 2 活跃请求，边界与页表动态更新与 eager 完全一致。
-- **TP2 I2 图回放 HCCL 顺序**：在 TP2 I2 服务上对一条 32-token 固定校准 INT8 请求做 profiler 抓取（先预热，采样前后请求 trace 显示两 rank 各 31 条 decode forward 全部 `graph_replayed=true`、`native_c8_decode_layers=8`、`native_c8_history_gathers=0`、`native_c8_direct_coverage=1.0`，另有 1 条 prefill）。导出两 rank `kernel_details.csv` 后按时间排序提取 `hcom_*`：每 rank **2143** 个事件（2111 `hcom_allReduce` + 32 `hcom_allGather`），规范序列 SHA256 均为 `e26ef6da7d3a839a7b2121d5f597bdbba0fd93a09e73b295010de1d24b9e3020`，exact sequence 也一致，**count=1 FP32 all-reduce 均为 0**（无 TP 缺图/迁移协调触发，正常图回放路径下两 rank 顺序完全一致）。
+- **TP2 I2 图回放 HCCL 顺序**：在 TP2 I2 服务上对一条 32-token 固定校准 INT8 请求做 profiler 抓取（先预热，采样前后请求 trace 显示两 rank 各 31 条 decode forward 全部 `graph_replayed=true`、`native_c8_decode_layers=8`、`native_c8_history_gathers=0`、`native_c8_direct_coverage=1.0`，另有 1 条 prefill）。导出两 rank `kernel_details.csv` 后按时间排序提取 `hcom_*`：每 rank **2143** 个事件（2111 `hcom_allReduce` + 32 `hcom_allGather`），规范序列 SHA256 均为 `e26ef6da7d3a839a7b2121d5f597bdbba0fd93a09e73b295010de1d24b9e3020`，exact sequence 也一致，**count=1 FP32 all-reduce 均为 0**。两 rank 顺序一致。[选图逻辑](https://github.com/wei0py/vllm-ascend/blob/261b319d429fca6dba8d096eda55c68221251c8e/vllm_ascend/worker/v2/model_runner.py#L1312-L1334)在 TP2 候选步调用全组检查，包含 `all_reduce` 和 `.item()`。当前计数不足以排除逐步同步，需另核实调用次数与采样口径。
 
 ## 5. 候选复验结果与质量回归
 
@@ -95,7 +95,9 @@
 
 **质量回归（非独立留出集）**：现有离线 harness 子集共 28 题（bfcl-offline 8、longbench-offline 6、ruler-niah 6、tau2-retail-offline 8），B0 与 I2 均 28/28 完成、21/28 判断成功，逐题结果差异 0；本地 24 题工程回归 B0 与 I2 均完成 18/24、成功 9/24（成功率 0.375），逐题 `task_success` 差异 0。这些是既有回归/诊断套件，**不是独立留出集**；因此“独立留出集成功率差单侧 95% 下界 ≥−2pp”未完成验证，不能据此外推放行。
 
-**固定精度放行判定：未通过。** TP1 S3 相对 B0 只有 0.867×、TP2 S3 只有 0.833×（目标 ≥1.20×，且未做至少 6 个独立 ABBA/BAAB 交叉块与单侧 95% 置信下界 >1），TTFT/TPOT P95 相对 B0 均退化超门槛；S4/S5 也未相对 B0 领先。B0 使用部署默认异步调度与图回放，MixKV 要求同步调度，这是 B0 与 B2/I2 差距的主要来源之一。结论按 PR #44：保留 BF16 默认，I2 保持默认关闭，不宣称固定精度放行或部署收益。
+**本地 24 题的证据边界。** [B0 原始结果](raw/2026-12-30_pr44-fixed-int8-4b/2026-12-30_regression-B0-local24.json)与 [I2 原始结果](raw/2026-12-30_pr44-fixed-int8-4b/2026-12-30_regression-I2-local24.json)各有 6 道 `file_lookup` 因工具自动选择配置缺失返回 HTTP 400，均未执行工具。两组 `context_lookup` 均为 0/6。两份汇总均无可用 trace。[#44 的 runner](https://github.com/wei0py/MixPrecision/blob/54a51c26330fae76e8930fbd5518b4ffbbe8537b/dataset/harness/run_local_agent_baseline.py#L92-L104)没有显式发送精度，[后端缺省取 BF16](https://github.com/wei0py/vllm-ascend/blob/261b319d429fca6dba8d096eda55c68221251c8e/vllm_ascend/core/mixed_kv_scheduler.py#L17-L26)。需核实实测客户端版本、逐轮参数和执行格式，不能用两组 9/24 判定 INT8 质量等价。保留原始失败记录，修复配置后重新配对回归。
+
+**固定精度放行判定：未通过。** TP1 S3 相对 B0 只有 0.867×、TP2 S3 只有 0.833×（目标 ≥1.20×，且未做至少 6 个独立 ABBA/BAAB 交叉块与单侧 95% 置信下界 >1），TP1 的 TTFT/TPOT P95 和 TP2 的 TPOT P95 退化超门槛，TP2 TTFT P95 +1.1% 在限内；S4/S5 也未相对 B0 领先。B0 使用部署默认异步调度与图回放，MixKV 要求同步调度，两组还存在前缀与框架差异。S3 的 B0 前缀命中为零，需补原生图对照后再归因。结论按 PR #44：保留 BF16 默认，I2 保持默认关闭，不宣称固定精度放行或部署收益。
 
 ## 6. 停止原因与未完成项
 
