@@ -1,0 +1,52 @@
+{
+  "milestone": "M1 direct mixed batch baseline (M0)",
+  "backend_branch": "goal/pr62-m1-mixed",
+  "backend_head": "df2e83b58148260344f4cdd4c8441326e6dbde85",
+  "vllm_head": "08bdd9040dae60bc38b6ff925f0237a8b7ba62f3",
+  "cann": "9.3.0.P253",
+  "hardware": "Ascend 910B4 32GiB x1 (NPU0)",
+  "model": "Qwen3.5-4B",
+  "switches": {
+    "arm": "I2A",
+    "async_scheduling": true,
+    "enable_prefix_caching": false,
+    "kv_cache_dtype": "auto",
+    "dtype": "bfloat16",
+    "compilation": "FULL_DECODE_ONLY",
+    "max_model_len": 17408,
+    "max_num_seqs": 32,
+    "gpu_memory_utilization": 0.75,
+    "mixed_kv_cache_config": {
+      "enabled": true,
+      "packed_pages": false,
+      "optimize_decode": false,
+      "fuse_decode_kv": false,
+      "fuse_decode_kv_write": false,
+      "verify_fused_decode_kv": false,
+      "trace": true,
+      "graph_decode": true,
+      "native_int8_decode": true,
+      "native_int8_graph": true,
+      "split_mixed_layout": false,
+      "native_int8_calibration_file": "calib_v2.json (sha256 included in runtime-m1.json)"
+    },
+    "stress_only_extra": "--kv-cache-memory-bytes 1900000000"
+  },
+  "calibration_sha256": "bb40fad78001dd68db90e0bd5f724b6fbaa31d169de2097dc6ba8c609d919650",
+  "workloads": {
+    "mixed8": "8 concurrent requests, ids alternating bf16,int8 x4; prompt 512 tokens; output 32 tokens; greedy",
+    "tail3": "3 concurrent requests bf16,int8,bf16; prompt 512 tokens; output 32 tokens",
+    "refs": "same prompts single-precision serial and batch8 references for bf16 and int8",
+    "reuse": "4 serial requests alternating bf16,int8 filling registry slots repeatedly",
+    "cancel": "streaming int8 request closed after first chunk then new bf16 request",
+    "preempt_mixed": "4 concurrent 16K prompt / 1024 output alternating bf16,int8 under 1.9GB KV budget"
+  },
+  "card_time_s": {
+    "baseline_s": 252,
+    "stress_s": 436,
+    "total_s": 688,
+    "prompt_token_sha256_512": "f53291aa294c71e38792256c18f7c90f6615b4af248ec76a5e26801814409f87",
+    "prompt_token_sha256_16384": "e9c7ae49360ad4da14f5a58cca2977578fbc6cb0af6738d7628a9950fdbca8d8"
+  },
+  "artifact_note": "M0 uses unmodified df2e83b; no backend commit required for M1. Explicit precision per request; auto rejected by AsyncMixedKVScheduler."
+}
