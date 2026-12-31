@@ -1,0 +1,316 @@
+{
+  "label": "holdout-trace-on",
+  "n": 160,
+  "paired_ids_sha256": "89e24c3f105ef6a41b3425f5c6013f09d5d112bdb3574cd8e98e2628c9e1f346",
+  "lost": [
+    "pr62-holdout-failure_retry-018",
+    "pr62-holdout-failure_retry-026",
+    "pr62-holdout-failure_retry-027"
+  ],
+  "lost_count": 3,
+  "gained": [],
+  "gained_count": 0,
+  "delta_pp": -1.875,
+  "conservative_lower95pp": -3.7299,
+  "base_mean_total_s": 4.981278,
+  "routed_mean_total_s": 5.855924,
+  "wall_clock_saved_pct": -17.5587,
+  "both_ok": 124,
+  "both_ok_base_mean_s": 5.410243,
+  "both_ok_routed_mean_s": 6.120042,
+  "both_ok_time_ratio_base_over_routed": 0.884,
+  "by_difficulty": {
+    "easy": {
+      "n": 40,
+      "base_success": 40,
+      "routed_success": 40,
+      "base_mean_s": 0.841808,
+      "routed_mean_s": 2.572931
+    },
+    "hard": {
+      "n": 96,
+      "base_success": 78,
+      "routed_success": 78,
+      "base_mean_s": 7.788654,
+      "routed_mean_s": 8.10181
+    },
+    "medium": {
+      "n": 24,
+      "base_success": 9,
+      "routed_success": 6,
+      "base_mean_s": 0.650892,
+      "routed_mean_s": 2.344034
+    }
+  },
+  "by_task": {
+    "complex_reasoning": {
+      "n": 40,
+      "base_success": 20,
+      "routed_success": 20,
+      "base_mean_s": 1.025831,
+      "routed_mean_s": 3.032808
+    },
+    "failure_retry": {
+      "n": 40,
+      "base_success": 37,
+      "routed_success": 34,
+      "base_mean_s": 0.435461,
+      "routed_mean_s": 1.815092
+    },
+    "long_retrieval": {
+      "n": 40,
+      "base_success": 39,
+      "routed_success": 39,
+      "base_mean_s": 8.889065,
+      "routed_mean_s": 8.586257
+    },
+    "tool_refill": {
+      "n": 40,
+      "base_success": 31,
+      "routed_success": 31,
+      "base_mean_s": 9.574756,
+      "routed_mean_s": 9.989537
+    }
+  },
+  "by_routing_precision": {
+    "bf16": {
+      "n": 120,
+      "base_success": 87,
+      "routed_success": 84,
+      "base_mean_s": 6.361102,
+      "routed_mean_s": 6.950255,
+      "saved_pct": -9.2618
+    },
+    "int8": {
+      "n": 40,
+      "base_success": 40,
+      "routed_success": 40,
+      "base_mean_s": 0.841808,
+      "routed_mean_s": 2.572931,
+      "saved_pct": -205.6436
+    }
+  },
+  "criteria": {
+    "wall_clock_reduction_ge_10pct": false,
+    "success_lower95pp_ge_minus_2pp": false,
+    "round_precision_all_consistent": true,
+    "trace_formats_all_match": true
+  },
+  "base": {
+    "dataset": "pr62/MixPrecision/dataset/pr62-routing-holdout.jsonl",
+    "tag": "m4-holdout-B0",
+    "routing_manifest_sha256": null,
+    "count": 160,
+    "completed": 160,
+    "task_success": 127,
+    "success_rate": 0.79375,
+    "mean_total_seconds": 4.981278,
+    "total_seconds_distribution": {
+      "mean": 4.981278,
+      "p50": 3.60461,
+      "p95": 10.528961
+    },
+    "model_seconds_total": 796.953964,
+    "tool_seconds_total": 0.047227,
+    "retry_seconds_total": 0.0,
+    "overhead_seconds_total": 0.003336,
+    "model_requests": 200,
+    "retries": 0,
+    "routing_precision_counts": {
+      "native": 160
+    },
+    "precision_consistent_all_rounds": true,
+    "round_precision_checks_ok": 200,
+    "round_precision_checks_bad": [],
+    "trace": {
+      "available": false,
+      "reason": "trace log missing"
+    },
+    "trace_actual_format_mismatches": [],
+    "by_task": {
+      "complex_reasoning": {
+        "count": 40,
+        "completed": 40,
+        "task_success": 20,
+        "answer_match": 20,
+        "mean_total_seconds": 1.025831
+      },
+      "failure_retry": {
+        "count": 40,
+        "completed": 40,
+        "task_success": 37,
+        "answer_match": 37,
+        "mean_total_seconds": 0.435461
+      },
+      "long_retrieval": {
+        "count": 40,
+        "completed": 40,
+        "task_success": 39,
+        "answer_match": 39,
+        "mean_total_seconds": 8.889065
+      },
+      "tool_refill": {
+        "count": 40,
+        "completed": 40,
+        "task_success": 31,
+        "answer_match": 31,
+        "mean_total_seconds": 9.574756
+      }
+    },
+    "by_difficulty": {
+      "easy": {
+        "count": 40,
+        "completed": 40,
+        "task_success": 40,
+        "mean_total_seconds": 0.841808
+      },
+      "medium": {
+        "count": 24,
+        "completed": 24,
+        "task_success": 9,
+        "mean_total_seconds": 0.650892
+      },
+      "hard": {
+        "count": 96,
+        "completed": 96,
+        "task_success": 78,
+        "mean_total_seconds": 7.788654
+      }
+    },
+    "by_routing_precision": {
+      "native": {
+        "count": 160,
+        "completed": 160,
+        "task_success": 127,
+        "mean_total_seconds": 4.981278
+      }
+    }
+  },
+  "routed": {
+    "dataset": "pr62/MixPrecision/dataset/pr62-routing-holdout.jsonl",
+    "tag": "m4-holdout-routed",
+    "routing_manifest_sha256": "985cc8ac15f6ec90af28ea856412cd6932eecd2b5195cdf8dd8324e7900814a1",
+    "count": 160,
+    "completed": 160,
+    "task_success": 124,
+    "success_rate": 0.775,
+    "mean_total_seconds": 5.855924,
+    "total_seconds_distribution": {
+      "mean": 5.855924,
+      "p50": 5.219442,
+      "p95": 9.885688
+    },
+    "model_seconds_total": 936.883599,
+    "tool_seconds_total": 0.06065,
+    "retry_seconds_total": 0.0,
+    "overhead_seconds_total": 0.003557,
+    "model_requests": 200,
+    "retries": 0,
+    "routing_precision_counts": {
+      "bf16": 120,
+      "int8": 40
+    },
+    "precision_consistent_all_rounds": true,
+    "round_precision_checks_ok": 200,
+    "round_precision_checks_bad": [],
+    "trace": {
+      "available": true,
+      "trace_forward_records_rank0": 1057,
+      "real_forward_records_rank0": 1053,
+      "requests_with_trace": 200,
+      "requests_without_trace": 0,
+      "decode_step_batch_histogram": {
+        "1": 487,
+        "2": 110,
+        "3": 12,
+        "4": 1,
+        "5": 8,
+        "6": 9,
+        "7": 26,
+        "8": 120
+      },
+      "graph_replays": 141,
+      "graph_fallbacks": 632,
+      "graph_fallback_reasons": {
+        "mixed_formats": 19,
+        "prefill": 613
+      },
+      "actual_kv_formats_histogram": {
+        "bf16": 2667,
+        "int8": 143
+      },
+      "executed_formats_histogram": {
+        "bf16": 1293,
+        "int8": 312
+      },
+      "max_native_c8_decode_layers": 0,
+      "max_fia_calls": 16,
+      "total_history_gathers": 0
+    },
+    "trace_actual_format_mismatches": [],
+    "by_task": {
+      "complex_reasoning": {
+        "count": 40,
+        "completed": 40,
+        "task_success": 20,
+        "answer_match": 20,
+        "mean_total_seconds": 3.032808
+      },
+      "failure_retry": {
+        "count": 40,
+        "completed": 40,
+        "task_success": 34,
+        "answer_match": 34,
+        "mean_total_seconds": 1.815092
+      },
+      "long_retrieval": {
+        "count": 40,
+        "completed": 40,
+        "task_success": 39,
+        "answer_match": 39,
+        "mean_total_seconds": 8.586257
+      },
+      "tool_refill": {
+        "count": 40,
+        "completed": 40,
+        "task_success": 31,
+        "answer_match": 31,
+        "mean_total_seconds": 9.989537
+      }
+    },
+    "by_difficulty": {
+      "easy": {
+        "count": 40,
+        "completed": 40,
+        "task_success": 40,
+        "mean_total_seconds": 2.572931
+      },
+      "medium": {
+        "count": 24,
+        "completed": 24,
+        "task_success": 6,
+        "mean_total_seconds": 2.344034
+      },
+      "hard": {
+        "count": 96,
+        "completed": 96,
+        "task_success": 78,
+        "mean_total_seconds": 8.10181
+      }
+    },
+    "by_routing_precision": {
+      "bf16": {
+        "count": 120,
+        "completed": 120,
+        "task_success": 84,
+        "mean_total_seconds": 6.950255
+      },
+      "int8": {
+        "count": 40,
+        "completed": 40,
+        "task_success": 40,
+        "mean_total_seconds": 2.572931
+      }
+    }
+  }
+}
