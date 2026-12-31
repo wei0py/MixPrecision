@@ -1,0 +1,118 @@
+{
+  "mode": "sync_fail_once",
+  "batches": {
+    "first_fail": [
+      {
+        "rid": "c-f-first-0",
+        "ok": false,
+        "status": 500,
+        "error": "{\"error\":{\"message\":\"The server had an error while processing your request.\",\"type\":\"InternalServerError\",\"param\":null,\"code\":500}}",
+        "seconds": 0.291
+      }
+    ],
+    "recover": [
+      {
+        "rid": "c-f-recover-0",
+        "ok": false,
+        "error": "URLError(ConnectionRefusedError(111, 'Connection refused'))",
+        "seconds": 0.001
+      }
+    ],
+    "batch8_after": [
+      {
+        "rid": "c-f-b8-0",
+        "ok": false,
+        "error": "URLError(ConnectionRefusedError(111, 'Connection refused'))",
+        "seconds": 0.002
+      },
+      {
+        "rid": "c-f-b8-1",
+        "ok": false,
+        "error": "URLError(ConnectionRefusedError(111, 'Connection refused'))",
+        "seconds": 0.002
+      },
+      {
+        "rid": "c-f-b8-2",
+        "ok": false,
+        "error": "URLError(ConnectionRefusedError(111, 'Connection refused'))",
+        "seconds": 0.002
+      },
+      {
+        "rid": "c-f-b8-3",
+        "ok": false,
+        "error": "URLError(ConnectionRefusedError(111, 'Connection refused'))",
+        "seconds": 0.002
+      },
+      {
+        "rid": "c-f-b8-4",
+        "ok": false,
+        "error": "URLError(ConnectionRefusedError(111, 'Connection refused'))",
+        "seconds": 0.002
+      },
+      {
+        "rid": "c-f-b8-5",
+        "ok": false,
+        "error": "URLError(ConnectionRefusedError(111, 'Connection refused'))",
+        "seconds": 0.001
+      },
+      {
+        "rid": "c-f-b8-6",
+        "ok": false,
+        "error": "URLError(ConnectionRefusedError(111, 'Connection refused'))",
+        "seconds": 0.001
+      },
+      {
+        "rid": "c-f-b8-7",
+        "ok": false,
+        "error": "URLError(ConnectionRefusedError(111, 'Connection refused'))",
+        "seconds": 0.001
+      }
+    ],
+    "batch4_after": [
+      {
+        "rid": "c-f-b4-0",
+        "ok": false,
+        "error": "URLError(ConnectionRefusedError(111, 'Connection refused'))",
+        "seconds": 0.002
+      },
+      {
+        "rid": "c-f-b4-1",
+        "ok": false,
+        "error": "URLError(ConnectionRefusedError(111, 'Connection refused'))",
+        "seconds": 0.002
+      },
+      {
+        "rid": "c-f-b4-2",
+        "ok": false,
+        "error": "URLError(ConnectionRefusedError(111, 'Connection refused'))",
+        "seconds": 0.002
+      },
+      {
+        "rid": "c-f-b4-3",
+        "ok": false,
+        "error": "URLError(ConnectionRefusedError(111, 'Connection refused'))",
+        "seconds": 0.001
+      }
+    ],
+    "batch3_after": [
+      {
+        "rid": "c-f-b3-0",
+        "ok": false,
+        "error": "URLError(ConnectionRefusedError(111, 'Connection refused'))",
+        "seconds": 0.002
+      },
+      {
+        "rid": "c-f-b3-1",
+        "ok": false,
+        "error": "URLError(ConnectionRefusedError(111, 'Connection refused'))",
+        "seconds": 0.001
+      },
+      {
+        "rid": "c-f-b3-2",
+        "ok": false,
+        "error": "URLError(ConnectionRefusedError(111, 'Connection refused'))",
+        "seconds": 0.001
+      }
+    ]
+  }
+}

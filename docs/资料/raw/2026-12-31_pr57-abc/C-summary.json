@@ -1,0 +1,525 @@
+{
+  "missing_target": {
+    "client_results": {
+      "warm1": {
+        "requests": 1,
+        "ok": 1,
+        "statuses": [],
+        "errors": []
+      },
+      "batch8_missing_target": {
+        "requests": 8,
+        "ok": 8,
+        "statuses": [],
+        "errors": []
+      },
+      "batch4_other_shape": {
+        "requests": 4,
+        "ok": 4,
+        "statuses": [],
+        "errors": []
+      },
+      "batch3_last": {
+        "requests": 3,
+        "ok": 3,
+        "statuses": [],
+        "errors": []
+      }
+    },
+    "per_rank": {
+      "0": {
+        "trace_records": 68,
+        "groups": {
+          "c-m-warm": {
+            "decode_steps": 15,
+            "descriptors": {
+              "(1, 1, 1)": 15
+            },
+            "decisions": {
+              "(True, None, True, 'replay')": 15
+            },
+            "graph_replayed": {
+              "True": 15
+            },
+            "fallback_reasons": {
+              "None": 15
+            },
+            "sync_total_ms": {
+              "count": 15,
+              "mean_ms": 1.1646,
+              "max_ms": 4.241,
+              "total_ms": 17.469
+            },
+            "sync_all_reduce_ms": {
+              "count": 15,
+              "mean_ms": 0.4004,
+              "max_ms": 0.491,
+              "total_ms": 6.006
+            },
+            "sync_item_ms": {
+              "count": 15,
+              "mean_ms": 0.7643,
+              "max_ms": 3.75,
+              "total_ms": 11.465
+            }
+          },
+          "c-m-b8": {
+            "decode_steps": 17,
+            "descriptors": {
+              "(None, None, None)": 2,
+              "(8, 8, 1)": 14,
+              "(4, 4, 1)": 1
+            },
+            "decisions": {
+              "(None, None, None, None)": 2,
+              "(True, None, False, 'native_c8_graph_peer_unavailable')": 14,
+              "(True, None, True, 'replay')": 1
+            },
+            "graph_replayed": {
+              "False": 16,
+              "True": 1
+            },
+            "fallback_reasons": {
+              "prefill": 2,
+              "native_c8_graph_peer_unavailable": 14,
+              "None": 1
+            },
+            "sync_total_ms": {
+              "count": 15,
+              "mean_ms": 0.8183,
+              "max_ms": 2.796,
+              "total_ms": 12.275
+            },
+            "sync_all_reduce_ms": {
+              "count": 15,
+              "mean_ms": 0.4437,
+              "max_ms": 0.521,
+              "total_ms": 6.656
+            },
+            "sync_item_ms": {
+              "count": 15,
+              "mean_ms": 0.3745,
+              "max_ms": 2.408,
+              "total_ms": 5.618
+            }
+          },
+          "c-m-b4": {
+            "decode_steps": 16,
+            "descriptors": {
+              "(None, None, None)": 1,
+              "(4, 4, 1)": 15
+            },
+            "decisions": {
+              "(None, None, None, None)": 1,
+              "(True, None, True, 'replay')": 15
+            },
+            "graph_replayed": {
+              "False": 1,
+              "True": 15
+            },
+            "fallback_reasons": {
+              "prefill": 1,
+              "None": 15
+            },
+            "sync_total_ms": {
+              "count": 15,
+              "mean_ms": 0.6257,
+              "max_ms": 0.755,
+              "total_ms": 9.386
+            },
+            "sync_all_reduce_ms": {
+              "count": 15,
+              "mean_ms": 0.437,
+              "max_ms": 0.483,
+              "total_ms": 6.555
+            },
+            "sync_item_ms": {
+              "count": 15,
+              "mean_ms": 0.1888,
+              "max_ms": 0.326,
+              "total_ms": 2.832
+            }
+          },
+          "c-m-b3": {
+            "decode_steps": 16,
+            "descriptors": {
+              "(None, None, None)": 1,
+              "(4, 4, 1)": 14,
+              "(2, 2, 1)": 1
+            },
+            "decisions": {
+              "(None, None, None, None)": 1,
+              "(True, None, True, 'replay')": 15
+            },
+            "graph_replayed": {
+              "False": 1,
+              "True": 15
+            },
+            "fallback_reasons": {
+              "prefill": 1,
+              "None": 15
+            },
+            "sync_total_ms": {
+              "count": 15,
+              "mean_ms": 0.7983,
+              "max_ms": 1.851,
+              "total_ms": 11.974
+            },
+            "sync_all_reduce_ms": {
+              "count": 15,
+              "mean_ms": 0.5037,
+              "max_ms": 1.442,
+              "total_ms": 7.555
+            },
+            "sync_item_ms": {
+              "count": 15,
+              "mean_ms": 0.2947,
+              "max_ms": 0.408,
+              "total_ms": 4.42
+            }
+          }
+        }
+      },
+      "1": {
+        "trace_records": 68,
+        "groups": {
+          "c-m-warm": {
+            "decode_steps": 15,
+            "descriptors": {
+              "(1, 1, 1)": 15
+            },
+            "decisions": {
+              "(True, None, True, 'replay')": 15
+            },
+            "graph_replayed": {
+              "True": 15
+            },
+            "fallback_reasons": {
+              "None": 15
+            },
+            "sync_total_ms": {
+              "count": 15,
+              "mean_ms": 0.8385,
+              "max_ms": 1.124,
+              "total_ms": 12.577
+            },
+            "sync_all_reduce_ms": {
+              "count": 15,
+              "mean_ms": 0.6085,
+              "max_ms": 0.777,
+              "total_ms": 9.128
+            },
+            "sync_item_ms": {
+              "count": 15,
+              "mean_ms": 0.23,
+              "max_ms": 0.555,
+              "total_ms": 3.45
+            }
+          },
+          "c-m-b8": {
+            "decode_steps": 17,
+            "descriptors": {
+              "(None, None, None)": 2,
+              "(8, 8, 1)": 14,
+              "(4, 4, 1)": 1
+            },
+            "decisions": {
+              "(None, None, None, None)": 2,
+              "(False, 'native_c8_graph_unavailable', False, 'native_c8_graph_unavailable')": 14,
+              "(True, None, True, 'replay')": 1
+            },
+            "graph_replayed": {
+              "False": 16,
+              "True": 1
+            },
+            "fallback_reasons": {
+              "prefill": 2,
+              "native_c8_graph_unavailable": 14,
+              "None": 1
+            },
+            "sync_total_ms": {
+              "count": 15,
+              "mean_ms": 0.7929,
+              "max_ms": 3.336,
+              "total_ms": 11.894
+            },
+            "sync_all_reduce_ms": {
+              "count": 15,
+              "mean_ms": 0.4334,
+              "max_ms": 0.48,
+              "total_ms": 6.501
+            },
+            "sync_item_ms": {
+              "count": 15,
+              "mean_ms": 0.3595,
+              "max_ms": 2.917,
+              "total_ms": 5.393
+            }
+          },
+          "c-m-b4": {
+            "decode_steps": 16,
+            "descriptors": {
+              "(None, None, None)": 1,
+              "(4, 4, 1)": 15
+            },
+            "decisions": {
+              "(None, None, None, None)": 1,
+              "(True, None, True, 'replay')": 15
+            },
+            "graph_replayed": {
+              "False": 1,
+              "True": 15
+            },
+            "fallback_reasons": {
+              "prefill": 1,
+              "None": 15
+            },
+            "sync_total_ms": {
+              "count": 15,
+              "mean_ms": 0.7059,
+              "max_ms": 1.707,
+              "total_ms": 10.589
+            },
+            "sync_all_reduce_ms": {
+              "count": 15,
+              "mean_ms": 0.5334,
+              "max_ms": 1.635,
+              "total_ms": 8.001
+            },
+            "sync_item_ms": {
+              "count": 15,
+              "mean_ms": 0.1725,
+              "max_ms": 0.38,
+              "total_ms": 2.587
+            }
+          },
+          "c-m-b3": {
+            "decode_steps": 16,
+            "descriptors": {
+              "(None, None, None)": 1,
+              "(4, 4, 1)": 14,
+              "(2, 2, 1)": 1
+            },
+            "decisions": {
+              "(None, None, None, None)": 1,
+              "(True, None, True, 'replay')": 15
+            },
+            "graph_replayed": {
+              "False": 1,
+              "True": 15
+            },
+            "fallback_reasons": {
+              "prefill": 1,
+              "None": 15
+            },
+            "sync_total_ms": {
+              "count": 15,
+              "mean_ms": 0.9358,
+              "max_ms": 3.957,
+              "total_ms": 14.037
+            },
+            "sync_all_reduce_ms": {
+              "count": 15,
+              "mean_ms": 0.5178,
+              "max_ms": 0.553,
+              "total_ms": 7.767
+            },
+            "sync_item_ms": {
+              "count": 15,
+              "mean_ms": 0.4179,
+              "max_ms": 3.418,
+              "total_ms": 6.268
+            }
+          }
+        }
+      }
+    }
+  },
+  "sync_fail_once": {
+    "client_results": {
+      "first_fail": {
+        "requests": 1,
+        "ok": 0,
+        "statuses": [
+          500
+        ],
+        "errors": [
+          "{\"error\":{\"message\":\"The server had an error while processing your request.\",\"ty"
+        ]
+      },
+      "recover": {
+        "requests": 1,
+        "ok": 0,
+        "statuses": [
+          null
+        ],
+        "errors": [
+          "URLError(ConnectionRefusedError(111, 'Connection refused'))"
+        ]
+      },
+      "batch8_after": {
+        "requests": 8,
+        "ok": 0,
+        "statuses": [
+          null
+        ],
+        "errors": [
+          "URLError(ConnectionRefusedError(111, 'Connection refused'))"
+        ]
+      },
+      "batch4_after": {
+        "requests": 4,
+        "ok": 0,
+        "statuses": [
+          null
+        ],
+        "errors": [
+          "URLError(ConnectionRefusedError(111, 'Connection refused'))"
+        ]
+      },
+      "batch3_after": {
+        "requests": 3,
+        "ok": 0,
+        "statuses": [
+          null
+        ],
+        "errors": [
+          "URLError(ConnectionRefusedError(111, 'Connection refused'))"
+        ]
+      }
+    },
+    "injected_failure": {
+      "error_counts": {
+        "injected_peer_coordination_failure": 4,
+        "native_c8_peer_coordination_failed": 4,
+        "engine_core_fatal": 1,
+        "local_continue_after_comm_failure": 0
+      },
+      "behavior": "both TP ranks fail-stop with RuntimeError; EngineCore terminates instead of allowing any rank to continue on local result; a new server process restarts and replays normally"
+    }
+  },
+  "hccl_compare_parent_vs_c": {
+    "new_canonical_equal": true,
+    "new_exact_equal": true,
+    "new_sequence_lengths": {
+      "0": 2143,
+      "1": 2143
+    },
+    "new_count1_fp32_allreduce": {
+      "0": 0,
+      "1": 0
+    },
+    "parent_canonical_equal": true,
+    "parent_exact_equal": true,
+    "parent_sequence_lengths": {
+      "0": 2143,
+      "1": 2143
+    },
+    "parent_count1_fp32_allreduce": {
+      "0": 0,
+      "1": 0
+    },
+    "canonical_sha256_new": {
+      "0": "e26ef6da7d3a839a7b2121d5f597bdbba0fd93a09e73b295010de1d24b9e3020",
+      "1": "e26ef6da7d3a839a7b2121d5f597bdbba0fd93a09e73b295010de1d24b9e3020"
+    },
+    "canonical_sha256_parent": {
+      "0": "e26ef6da7d3a839a7b2121d5f597bdbba0fd93a09e73b295010de1d24b9e3020",
+      "1": "e26ef6da7d3a839a7b2121d5f597bdbba0fd93a09e73b295010de1d24b9e3020"
+    },
+    "exact_sha256_new": {
+      "0": "b8a6a34e73e0fbcc4310ce12acbdec9dabb20f2b972cadb781bb98aa5f10999e",
+      "1": "b8a6a34e73e0fbcc4310ce12acbdec9dabb20f2b972cadb781bb98aa5f10999e"
+    },
+    "exact_sha256_parent": {
+      "0": "b8a6a34e73e0fbcc4310ce12acbdec9dabb20f2b972cadb781bb98aa5f10999e",
+      "1": "b8a6a34e73e0fbcc4310ce12acbdec9dabb20f2b972cadb781bb98aa5f10999e"
+    },
+    "output_tokens_equal_parent": true,
+    "tokens": [
+      4310,
+      279,
+      7189,
+      321,
+      460,
+      279,
+      1534,
+      2552,
+      13,
+      220,
+      4310,
+      279,
+      7189,
+      321,
+      460,
+      279,
+      1534,
+      2552,
+      13,
+      220,
+      4310,
+      279,
+      7189,
+      321,
+      460,
+      279,
+      1534,
+      2552,
+      13,
+      220,
+      4310,
+      279
+    ]
+  },
+  "hccl_trace_summary": {
+    "0": {
+      "trace_records": 32,
+      "decode_records": 31,
+      "graph_replayed": 31,
+      "precheck_decisions": {
+        "(1, 1, 1, True, None, True, 'replay')": 31
+      },
+      "sync_total_ms_mean": 0.8549,
+      "sync_total_ms_max": 2.116,
+      "sync_all_reduce_ms_mean": 0.457,
+      "sync_item_ms_mean": 0.398
+    },
+    "1": {
+      "trace_records": 32,
+      "decode_records": 31,
+      "graph_replayed": 31,
+      "precheck_decisions": {
+        "(1, 1, 1, True, None, True, 'replay')": 31
+      },
+      "sync_total_ms_mean": 0.9565,
+      "sync_total_ms_max": 2.517,
+      "sync_all_reduce_ms_mean": 0.5799,
+      "sync_item_ms_mean": 0.3766
+    }
+  },
+  "cperf_I2_S3": {
+    "summary": {
+      "requests": 32,
+      "completed": 32,
+      "failed": 0,
+      "output_tok_s": 262.6263900627396,
+      "wall_s": 124.77040099501028,
+      "ttft_p95_s": 6.781224,
+      "tpot_p95_s": 0.028981,
+      "e2e_p95_s": 36.311262
+    },
+    "pressure": {
+      "num_preemptions": 0.0,
+      "prefix_cache_hits": 0.0,
+      "prefix_cache_queries": 0.0,
+      "kv_cache_usage_perc_peak": 0.15509693558474047,
+      "num_requests_waiting_peak": 7.0,
+      "num_requests_running_peak": 8.0,
+      "prefix_hit_rate": null,
+      "samples": 244
+    },
+    "parent_261b319_tp2_I2_S3_tok_s": 260.63,
+    "parent_261b319_tp2_B0_S3_tok_s": 312.94,
+    "note": "single run descriptive; coordination fix changes no normal-path math; output/HCCL identical to parent probe"
+  }
+}
