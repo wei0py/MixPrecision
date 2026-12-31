@@ -1,0 +1,14 @@
+{
+  "dev": {
+    "path": "pr62-routing-dev.jsonl",
+    "seed": 2026123121,
+    "count": 40,
+    "sha256": "397924b8466daf309b3fe6e754e372347259082d05b01a0a883dab0715f2f273"
+  },
+  "holdout": {
+    "path": "pr62-routing-holdout.jsonl",
+    "seed": 2026123122,
+    "count": 160,
+    "sha256": "ecdb823c15fe68cb4075618c42d306622c9a5d59ce4335b5cfa3d159438e7812"
+  }
+}

@@ -1,0 +1,998 @@
+{
+  "trace_records": 263,
+  "mixed_format_decode_steps": 65,
+  "mixed_step_examples": [
+    {
+      "step": 6,
+      "requests": 5,
+      "decode": 1,
+      "executed_formats": {
+        "bf16": 8,
+        "int8": 8
+      },
+      "fia_calls": 16,
+      "graph_replayed": false,
+      "graph_fallback_reason": "prefill",
+      "forward_seconds": 1.036185
+    },
+    {
+      "step": 7,
+      "requests": 8,
+      "decode": 4,
+      "executed_formats": {
+        "bf16": 8,
+        "int8": 8
+      },
+      "fia_calls": 16,
+      "graph_replayed": false,
+      "graph_fallback_reason": "prefill",
+      "forward_seconds": 0.207781
+    },
+    {
+      "step": 8,
+      "requests": 8,
+      "decode": 8,
+      "executed_formats": {
+        "bf16": 8,
+        "int8": 8
+      },
+      "fia_calls": 16,
+      "graph_replayed": false,
+      "graph_fallback_reason": "mixed_formats",
+      "forward_seconds": 0.565777
+    },
+    {
+      "step": 9,
+      "requests": 8,
+      "decode": 8,
+      "executed_formats": {
+        "bf16": 8,
+        "int8": 8
+      },
+      "fia_calls": 16,
+      "graph_replayed": false,
+      "graph_fallback_reason": "mixed_formats",
+      "forward_seconds": 0.524457
+    },
+    {
+      "step": 10,
+      "requests": 8,
+      "decode": 8,
+      "executed_formats": {
+        "bf16": 8,
+        "int8": 8
+      },
+      "fia_calls": 16,
+      "graph_replayed": false,
+      "graph_fallback_reason": "mixed_formats",
+      "forward_seconds": 0.527769
+    },
+    {
+      "step": 11,
+      "requests": 8,
+      "decode": 8,
+      "executed_formats": {
+        "bf16": 8,
+        "int8": 8
+      },
+      "fia_calls": 16,
+      "graph_replayed": false,
+      "graph_fallback_reason": "mixed_formats",
+      "forward_seconds": 0.528791
+    },
+    {
+      "step": 12,
+      "requests": 8,
+      "decode": 8,
+      "executed_formats": {
+        "bf16": 8,
+        "int8": 8
+      },
+      "fia_calls": 16,
+      "graph_replayed": false,
+      "graph_fallback_reason": "mixed_formats",
+      "forward_seconds": 0.538298
+    },
+    {
+      "step": 13,
+      "requests": 8,
+      "decode": 8,
+      "executed_formats": {
+        "bf16": 8,
+        "int8": 8
+      },
+      "fia_calls": 16,
+      "graph_replayed": false,
+      "graph_fallback_reason": "mixed_formats",
+      "forward_seconds": 0.528684
+    }
+  ],
+  "has_single_forward_both_precisions": true,
+  "batches": {
+    "mixed8": {
+      "requests": 8,
+      "precision_counts": {
+        "bf16": 4,
+        "int8": 4
+      },
+      "all_reference_batch_equal": true,
+      "all_reference_serial_equal": true,
+      "all_effective_match_requested": true,
+      "decode_steps_by_request": [
+        31,
+        32,
+        33
+      ],
+      "graph_replayed_steps_total": 0,
+      "fallback_reason_counts": {
+        "prefill": 14,
+        "mixed_formats": 243
+      }
+    },
+    "tail3": {
+      "requests": 3,
+      "precision_counts": {
+        "bf16": 2,
+        "int8": 1
+      },
+      "all_reference_batch_equal": true,
+      "all_reference_serial_equal": true,
+      "all_effective_match_requested": true,
+      "decode_steps_by_request": [
+        31,
+        32
+      ],
+      "graph_replayed_steps_total": 0,
+      "fallback_reason_counts": {
+        "prefill": 4,
+        "mixed_formats": 92
+      }
+    }
+  },
+  "requests": {
+    "cmpl-m1-mix8-0-0-b2efbbf9": {
+      "rid": "m1-mix8-0",
+      "requested_precision": "bf16",
+      "response_id": "cmpl-m1-mix8-0",
+      "tokens": [
+        7189,
+        321,
+        460,
+        279,
+        1534,
+        2552,
+        13,
+        220,
+        4310,
+        279,
+        7189,
+        321,
+        460,
+        279,
+        1534,
+        2552,
+        13,
+        220,
+        4310,
+        279,
+        7189,
+        321,
+        460,
+        279,
+        1534,
+        2552,
+        13,
+        220,
+        4310,
+        279,
+        7189,
+        321
+      ],
+      "seconds": 18.034,
+      "batch": "mixed8",
+      "effective_formats": [
+        "bf16"
+      ],
+      "convert_observed": false,
+      "steps": 32,
+      "decode_steps": 32,
+      "prefill_steps": 0,
+      "graph_replayed_steps": 0,
+      "graph_fallback_reasons": {
+        "prefill": 2,
+        "mixed_formats": 30
+      },
+      "graph_formats": [
+        "bf16"
+      ],
+      "executed_format_layers": {
+        "bf16": 256,
+        "int8": 256
+      },
+      "layer_decisions": {
+        "legacy": 256
+      },
+      "resident_states": {
+        "legacy": 248
+      },
+      "native_layers": 0,
+      "legacy_layers": 256,
+      "migration_layers": 0,
+      "migration_tokens_attributed": 0,
+      "migration_bytes_attributed": 0,
+      "history_gathers": 0,
+      "fia_calls": 512,
+      "reference_batch_equal": true,
+      "reference_serial_equal": true,
+      "output_len": 32
+    },
+    "cmpl-m1-mix8-1-0-938dc357": {
+      "rid": "m1-mix8-1",
+      "requested_precision": "int8",
+      "response_id": "cmpl-m1-mix8-1",
+      "tokens": [
+        7189,
+        321,
+        460,
+        279,
+        1534,
+        2552,
+        13,
+        220,
+        4310,
+        279,
+        7189,
+        321,
+        460,
+        279,
+        1534,
+        2552,
+        13,
+        220,
+        4310,
+        279,
+        7189,
+        321,
+        460,
+        279,
+        1534,
+        2552,
+        13,
+        220,
+        4310,
+        279,
+        7189,
+        321
+      ],
+      "seconds": 17.518,
+      "batch": "mixed8",
+      "effective_formats": [
+        "int8"
+      ],
+      "convert_observed": false,
+      "steps": 32,
+      "decode_steps": 31,
+      "prefill_steps": 0,
+      "graph_replayed_steps": 0,
+      "graph_fallback_reasons": {
+        "prefill": 3,
+        "mixed_formats": 29
+      },
+      "graph_formats": [
+        "bf16",
+        "int8"
+      ],
+      "executed_format_layers": {
+        "int8": 256,
+        "bf16": 248
+      },
+      "layer_decisions": {
+        "native": 8,
+        "legacy": 248
+      },
+      "resident_states": {
+        "native": 8,
+        "legacy": 240
+      },
+      "native_layers": 8,
+      "legacy_layers": 248,
+      "migration_layers": 8,
+      "migration_tokens_attributed": 4096.0,
+      "migration_bytes_attributed": 8519680.0,
+      "history_gathers": 0,
+      "fia_calls": 504,
+      "reference_batch_equal": true,
+      "reference_serial_equal": true,
+      "output_len": 32
+    },
+    "cmpl-m1-mix8-2-0-a367f271": {
+      "rid": "m1-mix8-2",
+      "requested_precision": "bf16",
+      "response_id": "cmpl-m1-mix8-2",
+      "tokens": [
+        7189,
+        321,
+        460,
+        279,
+        1534,
+        2552,
+        13,
+        220,
+        4310,
+        279,
+        7189,
+        321,
+        460,
+        279,
+        1534,
+        2552,
+        13,
+        220,
+        4310,
+        279,
+        7189,
+        321,
+        460,
+        279,
+        1534,
+        2552,
+        13,
+        220,
+        4310,
+        279,
+        7189,
+        321
+      ],
+      "seconds": 18.031,
+      "batch": "mixed8",
+      "effective_formats": [
+        "bf16"
+      ],
+      "convert_observed": false,
+      "steps": 32,
+      "decode_steps": 32,
+      "prefill_steps": 0,
+      "graph_replayed_steps": 0,
+      "graph_fallback_reasons": {
+        "prefill": 2,
+        "mixed_formats": 30
+      },
+      "graph_formats": [
+        "bf16"
+      ],
+      "executed_format_layers": {
+        "bf16": 256,
+        "int8": 256
+      },
+      "layer_decisions": {
+        "legacy": 256
+      },
+      "resident_states": {
+        "legacy": 248
+      },
+      "native_layers": 0,
+      "legacy_layers": 256,
+      "migration_layers": 0,
+      "migration_tokens_attributed": 0,
+      "migration_bytes_attributed": 0,
+      "history_gathers": 0,
+      "fia_calls": 512,
+      "reference_batch_equal": true,
+      "reference_serial_equal": true,
+      "output_len": 32
+    },
+    "cmpl-m1-mix8-3-0-b995d924": {
+      "rid": "m1-mix8-3",
+      "requested_precision": "int8",
+      "response_id": "cmpl-m1-mix8-3",
+      "tokens": [
+        7189,
+        321,
+        460,
+        279,
+        1534,
+        2552,
+        13,
+        220,
+        4310,
+        279,
+        7189,
+        321,
+        460,
+        279,
+        1534,
+        2552,
+        13,
+        220,
+        4310,
+        279,
+        7189,
+        321,
+        460,
+        279,
+        1534,
+        2552,
+        13,
+        220,
+        4310,
+        279,
+        7189,
+        321
+      ],
+      "seconds": 18.472,
+      "batch": "mixed8",
+      "effective_formats": [
+        "int8"
+      ],
+      "convert_observed": false,
+      "steps": 32,
+      "decode_steps": 32,
+      "prefill_steps": 0,
+      "graph_replayed_steps": 0,
+      "graph_fallback_reasons": {
+        "prefill": 1,
+        "mixed_formats": 31
+      },
+      "graph_formats": [
+        "bf16"
+      ],
+      "executed_format_layers": {
+        "bf16": 256,
+        "int8": 256
+      },
+      "layer_decisions": {
+        "legacy": 256
+      },
+      "resident_states": {
+        "legacy": 248
+      },
+      "native_layers": 0,
+      "legacy_layers": 256,
+      "migration_layers": 0,
+      "migration_tokens_attributed": 0,
+      "migration_bytes_attributed": 0,
+      "history_gathers": 0,
+      "fia_calls": 512,
+      "reference_batch_equal": true,
+      "reference_serial_equal": true,
+      "output_len": 32
+    },
+    "cmpl-m1-mix8-4-0-a8b2085a": {
+      "rid": "m1-mix8-4",
+      "requested_precision": "bf16",
+      "response_id": "cmpl-m1-mix8-4",
+      "tokens": [
+        7189,
+        321,
+        460,
+        279,
+        1534,
+        2552,
+        13,
+        220,
+        4310,
+        279,
+        7189,
+        321,
+        460,
+        279,
+        1534,
+        2552,
+        13,
+        220,
+        4310,
+        279,
+        7189,
+        321,
+        460,
+        279,
+        1534,
+        2552,
+        13,
+        220,
+        4310,
+        279,
+        7189,
+        321
+      ],
+      "seconds": 18.47,
+      "batch": "mixed8",
+      "effective_formats": [
+        "bf16"
+      ],
+      "convert_observed": false,
+      "steps": 32,
+      "decode_steps": 32,
+      "prefill_steps": 0,
+      "graph_replayed_steps": 0,
+      "graph_fallback_reasons": {
+        "prefill": 1,
+        "mixed_formats": 31
+      },
+      "graph_formats": [
+        "bf16"
+      ],
+      "executed_format_layers": {
+        "bf16": 256,
+        "int8": 256
+      },
+      "layer_decisions": {
+        "legacy": 256
+      },
+      "resident_states": {
+        "legacy": 248
+      },
+      "native_layers": 0,
+      "legacy_layers": 256,
+      "migration_layers": 0,
+      "migration_tokens_attributed": 0,
+      "migration_bytes_attributed": 0,
+      "history_gathers": 0,
+      "fia_calls": 512,
+      "reference_batch_equal": true,
+      "reference_serial_equal": true,
+      "output_len": 32
+    },
+    "cmpl-m1-mix8-5-0-b5f21934": {
+      "rid": "m1-mix8-5",
+      "requested_precision": "int8",
+      "response_id": "cmpl-m1-mix8-5",
+      "tokens": [
+        7189,
+        321,
+        460,
+        279,
+        1534,
+        2552,
+        13,
+        220,
+        4310,
+        279,
+        7189,
+        321,
+        460,
+        279,
+        1534,
+        2552,
+        13,
+        220,
+        4310,
+        279,
+        7189,
+        321,
+        460,
+        279,
+        1534,
+        2552,
+        13,
+        220,
+        4310,
+        279,
+        7189,
+        321
+      ],
+      "seconds": 18.025,
+      "batch": "mixed8",
+      "effective_formats": [
+        "int8"
+      ],
+      "convert_observed": false,
+      "steps": 32,
+      "decode_steps": 32,
+      "prefill_steps": 0,
+      "graph_replayed_steps": 0,
+      "graph_fallback_reasons": {
+        "prefill": 2,
+        "mixed_formats": 30
+      },
+      "graph_formats": [
+        "bf16"
+      ],
+      "executed_format_layers": {
+        "bf16": 256,
+        "int8": 256
+      },
+      "layer_decisions": {
+        "legacy": 256
+      },
+      "resident_states": {
+        "legacy": 248
+      },
+      "native_layers": 0,
+      "legacy_layers": 256,
+      "migration_layers": 0,
+      "migration_tokens_attributed": 0,
+      "migration_bytes_attributed": 0,
+      "history_gathers": 0,
+      "fia_calls": 512,
+      "reference_batch_equal": true,
+      "reference_serial_equal": true,
+      "output_len": 32
+    },
+    "cmpl-m1-mix8-6-0-9cf45a9f": {
+      "rid": "m1-mix8-6",
+      "requested_precision": "bf16",
+      "response_id": "cmpl-m1-mix8-6",
+      "tokens": [
+        7189,
+        321,
+        460,
+        279,
+        1534,
+        2552,
+        13,
+        220,
+        4310,
+        279,
+        7189,
+        321,
+        460,
+        279,
+        1534,
+        2552,
+        13,
+        220,
+        4310,
+        279,
+        7189,
+        321,
+        460,
+        279,
+        1534,
+        2552,
+        13,
+        220,
+        4310,
+        279,
+        7189,
+        321
+      ],
+      "seconds": 18.465,
+      "batch": "mixed8",
+      "effective_formats": [
+        "bf16"
+      ],
+      "convert_observed": false,
+      "steps": 33,
+      "decode_steps": 33,
+      "prefill_steps": 0,
+      "graph_replayed_steps": 0,
+      "graph_fallback_reasons": {
+        "prefill": 2,
+        "mixed_formats": 31
+      },
+      "graph_formats": [
+        "bf16"
+      ],
+      "executed_format_layers": {
+        "bf16": 264,
+        "int8": 264
+      },
+      "layer_decisions": {
+        "legacy": 264
+      },
+      "resident_states": {
+        "legacy": 256
+      },
+      "native_layers": 0,
+      "legacy_layers": 264,
+      "migration_layers": 0,
+      "migration_tokens_attributed": 0,
+      "migration_bytes_attributed": 0,
+      "history_gathers": 0,
+      "fia_calls": 528,
+      "reference_batch_equal": true,
+      "reference_serial_equal": true,
+      "output_len": 32
+    },
+    "cmpl-m1-mix8-7-0-a38ff36e": {
+      "rid": "m1-mix8-7",
+      "requested_precision": "int8",
+      "response_id": "cmpl-m1-mix8-7",
+      "tokens": [
+        7189,
+        321,
+        460,
+        279,
+        1534,
+        2552,
+        13,
+        220,
+        4310,
+        279,
+        7189,
+        321,
+        460,
+        279,
+        1534,
+        2552,
+        13,
+        220,
+        4310,
+        279,
+        7189,
+        321,
+        460,
+        279,
+        1534,
+        2552,
+        13,
+        220,
+        4310,
+        279,
+        7189,
+        321
+      ],
+      "seconds": 18.466,
+      "batch": "mixed8",
+      "effective_formats": [
+        "int8"
+      ],
+      "convert_observed": false,
+      "steps": 32,
+      "decode_steps": 32,
+      "prefill_steps": 0,
+      "graph_replayed_steps": 0,
+      "graph_fallback_reasons": {
+        "prefill": 1,
+        "mixed_formats": 31
+      },
+      "graph_formats": [
+        "bf16"
+      ],
+      "executed_format_layers": {
+        "bf16": 256,
+        "int8": 256
+      },
+      "layer_decisions": {
+        "legacy": 256
+      },
+      "resident_states": {
+        "legacy": 248
+      },
+      "native_layers": 0,
+      "legacy_layers": 256,
+      "migration_layers": 0,
+      "migration_tokens_attributed": 0,
+      "migration_bytes_attributed": 0,
+      "history_gathers": 0,
+      "fia_calls": 512,
+      "reference_batch_equal": true,
+      "reference_serial_equal": true,
+      "output_len": 32
+    },
+    "cmpl-m1-tail3-0-0-992d1b79": {
+      "rid": "m1-tail3-0",
+      "requested_precision": "bf16",
+      "response_id": "cmpl-m1-tail3-0",
+      "tokens": [
+        7189,
+        321,
+        460,
+        279,
+        1534,
+        2552,
+        13,
+        220,
+        4310,
+        279,
+        7189,
+        321,
+        460,
+        279,
+        1534,
+        2552,
+        13,
+        220,
+        4310,
+        279,
+        7189,
+        321,
+        460,
+        279,
+        1534,
+        2552,
+        13,
+        220,
+        4310,
+        279,
+        7189,
+        321
+      ],
+      "seconds": 16.176,
+      "batch": "tail3",
+      "effective_formats": [
+        "bf16"
+      ],
+      "convert_observed": false,
+      "steps": 32,
+      "decode_steps": 31,
+      "prefill_steps": 0,
+      "graph_replayed_steps": 0,
+      "graph_fallback_reasons": {
+        "prefill": 2,
+        "mixed_formats": 30
+      },
+      "graph_formats": [
+        "bf16"
+      ],
+      "executed_format_layers": {
+        "bf16": 248,
+        "int8": 248
+      },
+      "layer_decisions": {
+        "legacy": 248
+      },
+      "resident_states": {
+        "legacy": 240
+      },
+      "native_layers": 0,
+      "legacy_layers": 248,
+      "migration_layers": 0,
+      "migration_tokens_attributed": 0,
+      "migration_bytes_attributed": 0,
+      "history_gathers": 0,
+      "fia_calls": 496,
+      "reference_batch_equal": true,
+      "reference_serial_equal": true,
+      "output_len": 32
+    },
+    "cmpl-m1-tail3-1-0-b0c5b5db": {
+      "rid": "m1-tail3-1",
+      "requested_precision": "int8",
+      "response_id": "cmpl-m1-tail3-1",
+      "tokens": [
+        7189,
+        321,
+        460,
+        279,
+        1534,
+        2552,
+        13,
+        220,
+        4310,
+        279,
+        7189,
+        321,
+        460,
+        279,
+        1534,
+        2552,
+        13,
+        220,
+        4310,
+        279,
+        7189,
+        321,
+        460,
+        279,
+        1534,
+        2552,
+        13,
+        220,
+        4310,
+        279,
+        7189,
+        321
+      ],
+      "seconds": 16.606,
+      "batch": "tail3",
+      "effective_formats": [
+        "int8"
+      ],
+      "convert_observed": false,
+      "steps": 32,
+      "decode_steps": 32,
+      "prefill_steps": 0,
+      "graph_replayed_steps": 0,
+      "graph_fallback_reasons": {
+        "prefill": 1,
+        "mixed_formats": 31
+      },
+      "graph_formats": [
+        "bf16"
+      ],
+      "executed_format_layers": {
+        "bf16": 256,
+        "int8": 256
+      },
+      "layer_decisions": {
+        "legacy": 256
+      },
+      "resident_states": {
+        "legacy": 248
+      },
+      "native_layers": 0,
+      "legacy_layers": 256,
+      "migration_layers": 0,
+      "migration_tokens_attributed": 0,
+      "migration_bytes_attributed": 0,
+      "history_gathers": 0,
+      "fia_calls": 512,
+      "reference_batch_equal": true,
+      "reference_serial_equal": true,
+      "output_len": 32
+    },
+    "cmpl-m1-tail3-2-0-b8f11a0b": {
+      "rid": "m1-tail3-2",
+      "requested_precision": "bf16",
+      "response_id": "cmpl-m1-tail3-2",
+      "tokens": [
+        7189,
+        321,
+        460,
+        279,
+        1534,
+        2552,
+        13,
+        220,
+        4310,
+        279,
+        7189,
+        321,
+        460,
+        279,
+        1534,
+        2552,
+        13,
+        220,
+        4310,
+        279,
+        7189,
+        321,
+        460,
+        279,
+        1534,
+        2552,
+        13,
+        220,
+        4310,
+        279,
+        7189,
+        321
+      ],
+      "seconds": 16.605,
+      "batch": "tail3",
+      "effective_formats": [
+        "bf16"
+      ],
+      "convert_observed": false,
+      "steps": 32,
+      "decode_steps": 32,
+      "prefill_steps": 0,
+      "graph_replayed_steps": 0,
+      "graph_fallback_reasons": {
+        "prefill": 1,
+        "mixed_formats": 31
+      },
+      "graph_formats": [
+        "bf16"
+      ],
+      "executed_format_layers": {
+        "bf16": 256,
+        "int8": 256
+      },
+      "layer_decisions": {
+        "legacy": 256
+      },
+      "resident_states": {
+        "legacy": 248
+      },
+      "native_layers": 0,
+      "legacy_layers": 256,
+      "migration_layers": 0,
+      "migration_tokens_attributed": 0,
+      "migration_bytes_attributed": 0,
+      "history_gathers": 0,
+      "fia_calls": 512,
+      "reference_batch_equal": true,
+      "reference_serial_equal": true,
+      "output_len": 32
+    }
+  },
+  "reference_equality": {
+    "bf16_batch_vs_serial": true,
+    "int8_batch_vs_serial": true,
+    "bf16_vs_int8_no_requirement": true
+  }
+}

@@ -1,0 +1,1389 @@
+{
+  "version": 1,
+  "dataset": "pr62-routing-holdout.jsonl",
+  "dataset_sha256": "ecdb823c15fe68cb4075618c42d306622c9a5d59ce4335b5cfa3d159438e7812",
+  "rule": {
+    "name": "pr62-m4-easy-lowrisk-short-no-tool",
+    "condition": {
+      "difficulty": "easy",
+      "risk": "low",
+      "tool_dependencies": "none",
+      "context_class": "short"
+    },
+    "int8_precision": "int8",
+    "default_precision": "bf16",
+    "note": "Labels and expected answers are never read. Unknown/hard/high-risk/tool/long tasks stay BF16.",
+    "verified_benefit_interval": {
+      "backend": "goal/pr62-m2-batch-wait @ df2e83b + default-off wait switch",
+      "scope": "short-context explicit INT8 (pure int8 graph replay 31/31 in M1 reuse; no quality regression in PR #61 dev)",
+      "excluded": [
+        "context_class=long_16k",
+        "tool_dependencies non-empty",
+        "difficulty!=easy",
+        "risk!=low"
+      ]
+    }
+  },
+  "tasks": {
+    "pr62-holdout-long_retrieval-001": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "long_16k"
+    },
+    "pr62-holdout-long_retrieval-002": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "long_16k"
+    },
+    "pr62-holdout-long_retrieval-003": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "long_16k"
+    },
+    "pr62-holdout-long_retrieval-004": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "long_16k"
+    },
+    "pr62-holdout-long_retrieval-005": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "long_16k"
+    },
+    "pr62-holdout-long_retrieval-006": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "long_16k"
+    },
+    "pr62-holdout-long_retrieval-007": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "long_16k"
+    },
+    "pr62-holdout-long_retrieval-008": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "long_16k"
+    },
+    "pr62-holdout-long_retrieval-009": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "long_16k"
+    },
+    "pr62-holdout-long_retrieval-010": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "long_16k"
+    },
+    "pr62-holdout-long_retrieval-011": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "long_16k"
+    },
+    "pr62-holdout-long_retrieval-012": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "long_16k"
+    },
+    "pr62-holdout-long_retrieval-013": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "long_16k"
+    },
+    "pr62-holdout-long_retrieval-014": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "long_16k"
+    },
+    "pr62-holdout-long_retrieval-015": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "long_16k"
+    },
+    "pr62-holdout-long_retrieval-016": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "long_16k"
+    },
+    "pr62-holdout-long_retrieval-017": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "long_16k"
+    },
+    "pr62-holdout-long_retrieval-018": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "long_16k"
+    },
+    "pr62-holdout-long_retrieval-019": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "long_16k"
+    },
+    "pr62-holdout-long_retrieval-020": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "long_16k"
+    },
+    "pr62-holdout-long_retrieval-021": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "long_16k"
+    },
+    "pr62-holdout-long_retrieval-022": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "long_16k"
+    },
+    "pr62-holdout-long_retrieval-023": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "long_16k"
+    },
+    "pr62-holdout-long_retrieval-024": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "long_16k"
+    },
+    "pr62-holdout-long_retrieval-025": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "long_16k"
+    },
+    "pr62-holdout-long_retrieval-026": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "long_16k"
+    },
+    "pr62-holdout-long_retrieval-027": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "long_16k"
+    },
+    "pr62-holdout-long_retrieval-028": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "long_16k"
+    },
+    "pr62-holdout-long_retrieval-029": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "long_16k"
+    },
+    "pr62-holdout-long_retrieval-030": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "long_16k"
+    },
+    "pr62-holdout-long_retrieval-031": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "long_16k"
+    },
+    "pr62-holdout-long_retrieval-032": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "long_16k"
+    },
+    "pr62-holdout-long_retrieval-033": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "long_16k"
+    },
+    "pr62-holdout-long_retrieval-034": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "long_16k"
+    },
+    "pr62-holdout-long_retrieval-035": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "long_16k"
+    },
+    "pr62-holdout-long_retrieval-036": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "long_16k"
+    },
+    "pr62-holdout-long_retrieval-037": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "long_16k"
+    },
+    "pr62-holdout-long_retrieval-038": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "long_16k"
+    },
+    "pr62-holdout-long_retrieval-039": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "long_16k"
+    },
+    "pr62-holdout-long_retrieval-040": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "long_16k"
+    },
+    "pr62-holdout-tool_refill-001": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,tool_dependency,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [
+        "read_file"
+      ],
+      "context_class": "long_16k"
+    },
+    "pr62-holdout-tool_refill-002": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,tool_dependency,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [
+        "read_file"
+      ],
+      "context_class": "long_16k"
+    },
+    "pr62-holdout-tool_refill-003": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,tool_dependency,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [
+        "read_file"
+      ],
+      "context_class": "long_16k"
+    },
+    "pr62-holdout-tool_refill-004": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,tool_dependency,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [
+        "read_file"
+      ],
+      "context_class": "long_16k"
+    },
+    "pr62-holdout-tool_refill-005": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,tool_dependency,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [
+        "read_file"
+      ],
+      "context_class": "long_16k"
+    },
+    "pr62-holdout-tool_refill-006": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,tool_dependency,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [
+        "read_file"
+      ],
+      "context_class": "long_16k"
+    },
+    "pr62-holdout-tool_refill-007": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,tool_dependency,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [
+        "read_file"
+      ],
+      "context_class": "long_16k"
+    },
+    "pr62-holdout-tool_refill-008": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,tool_dependency,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [
+        "read_file"
+      ],
+      "context_class": "long_16k"
+    },
+    "pr62-holdout-tool_refill-009": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,tool_dependency,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [
+        "read_file"
+      ],
+      "context_class": "long_16k"
+    },
+    "pr62-holdout-tool_refill-010": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,tool_dependency,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [
+        "read_file"
+      ],
+      "context_class": "long_16k"
+    },
+    "pr62-holdout-tool_refill-011": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,tool_dependency,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [
+        "read_file"
+      ],
+      "context_class": "long_16k"
+    },
+    "pr62-holdout-tool_refill-012": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,tool_dependency,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [
+        "read_file"
+      ],
+      "context_class": "long_16k"
+    },
+    "pr62-holdout-tool_refill-013": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,tool_dependency,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [
+        "read_file"
+      ],
+      "context_class": "long_16k"
+    },
+    "pr62-holdout-tool_refill-014": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,tool_dependency,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [
+        "read_file"
+      ],
+      "context_class": "long_16k"
+    },
+    "pr62-holdout-tool_refill-015": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,tool_dependency,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [
+        "read_file"
+      ],
+      "context_class": "long_16k"
+    },
+    "pr62-holdout-tool_refill-016": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,tool_dependency,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [
+        "read_file"
+      ],
+      "context_class": "long_16k"
+    },
+    "pr62-holdout-tool_refill-017": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,tool_dependency,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [
+        "read_file"
+      ],
+      "context_class": "long_16k"
+    },
+    "pr62-holdout-tool_refill-018": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,tool_dependency,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [
+        "read_file"
+      ],
+      "context_class": "long_16k"
+    },
+    "pr62-holdout-tool_refill-019": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,tool_dependency,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [
+        "read_file"
+      ],
+      "context_class": "long_16k"
+    },
+    "pr62-holdout-tool_refill-020": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,tool_dependency,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [
+        "read_file"
+      ],
+      "context_class": "long_16k"
+    },
+    "pr62-holdout-tool_refill-021": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,tool_dependency,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [
+        "read_file"
+      ],
+      "context_class": "long_16k"
+    },
+    "pr62-holdout-tool_refill-022": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,tool_dependency,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [
+        "read_file"
+      ],
+      "context_class": "long_16k"
+    },
+    "pr62-holdout-tool_refill-023": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,tool_dependency,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [
+        "read_file"
+      ],
+      "context_class": "long_16k"
+    },
+    "pr62-holdout-tool_refill-024": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,tool_dependency,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [
+        "read_file"
+      ],
+      "context_class": "long_16k"
+    },
+    "pr62-holdout-tool_refill-025": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,tool_dependency,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [
+        "read_file"
+      ],
+      "context_class": "long_16k"
+    },
+    "pr62-holdout-tool_refill-026": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,tool_dependency,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [
+        "read_file"
+      ],
+      "context_class": "long_16k"
+    },
+    "pr62-holdout-tool_refill-027": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,tool_dependency,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [
+        "read_file"
+      ],
+      "context_class": "long_16k"
+    },
+    "pr62-holdout-tool_refill-028": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,tool_dependency,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [
+        "read_file"
+      ],
+      "context_class": "long_16k"
+    },
+    "pr62-holdout-tool_refill-029": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,tool_dependency,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [
+        "read_file"
+      ],
+      "context_class": "long_16k"
+    },
+    "pr62-holdout-tool_refill-030": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,tool_dependency,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [
+        "read_file"
+      ],
+      "context_class": "long_16k"
+    },
+    "pr62-holdout-tool_refill-031": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,tool_dependency,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [
+        "read_file"
+      ],
+      "context_class": "long_16k"
+    },
+    "pr62-holdout-tool_refill-032": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,tool_dependency,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [
+        "read_file"
+      ],
+      "context_class": "long_16k"
+    },
+    "pr62-holdout-tool_refill-033": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,tool_dependency,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [
+        "read_file"
+      ],
+      "context_class": "long_16k"
+    },
+    "pr62-holdout-tool_refill-034": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,tool_dependency,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [
+        "read_file"
+      ],
+      "context_class": "long_16k"
+    },
+    "pr62-holdout-tool_refill-035": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,tool_dependency,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [
+        "read_file"
+      ],
+      "context_class": "long_16k"
+    },
+    "pr62-holdout-tool_refill-036": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,tool_dependency,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [
+        "read_file"
+      ],
+      "context_class": "long_16k"
+    },
+    "pr62-holdout-tool_refill-037": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,tool_dependency,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [
+        "read_file"
+      ],
+      "context_class": "long_16k"
+    },
+    "pr62-holdout-tool_refill-038": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,tool_dependency,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [
+        "read_file"
+      ],
+      "context_class": "long_16k"
+    },
+    "pr62-holdout-tool_refill-039": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,tool_dependency,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [
+        "read_file"
+      ],
+      "context_class": "long_16k"
+    },
+    "pr62-holdout-tool_refill-040": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,tool_dependency,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [
+        "read_file"
+      ],
+      "context_class": "long_16k"
+    },
+    "pr62-holdout-complex_reasoning-001": {
+      "precision": "int8",
+      "reason": "easy_lowrisk_short_no_tool_verified_interval",
+      "difficulty": "easy",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-holdout-complex_reasoning-002": {
+      "precision": "int8",
+      "reason": "easy_lowrisk_short_no_tool_verified_interval",
+      "difficulty": "easy",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-holdout-complex_reasoning-003": {
+      "precision": "int8",
+      "reason": "easy_lowrisk_short_no_tool_verified_interval",
+      "difficulty": "easy",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-holdout-complex_reasoning-004": {
+      "precision": "int8",
+      "reason": "easy_lowrisk_short_no_tool_verified_interval",
+      "difficulty": "easy",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-holdout-complex_reasoning-005": {
+      "precision": "int8",
+      "reason": "easy_lowrisk_short_no_tool_verified_interval",
+      "difficulty": "easy",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-holdout-complex_reasoning-006": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty",
+      "difficulty": "medium",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-holdout-complex_reasoning-007": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty",
+      "difficulty": "medium",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-holdout-complex_reasoning-008": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty",
+      "difficulty": "medium",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-holdout-complex_reasoning-009": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-holdout-complex_reasoning-010": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-holdout-complex_reasoning-011": {
+      "precision": "int8",
+      "reason": "easy_lowrisk_short_no_tool_verified_interval",
+      "difficulty": "easy",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-holdout-complex_reasoning-012": {
+      "precision": "int8",
+      "reason": "easy_lowrisk_short_no_tool_verified_interval",
+      "difficulty": "easy",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-holdout-complex_reasoning-013": {
+      "precision": "int8",
+      "reason": "easy_lowrisk_short_no_tool_verified_interval",
+      "difficulty": "easy",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-holdout-complex_reasoning-014": {
+      "precision": "int8",
+      "reason": "easy_lowrisk_short_no_tool_verified_interval",
+      "difficulty": "easy",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-holdout-complex_reasoning-015": {
+      "precision": "int8",
+      "reason": "easy_lowrisk_short_no_tool_verified_interval",
+      "difficulty": "easy",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-holdout-complex_reasoning-016": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty",
+      "difficulty": "medium",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-holdout-complex_reasoning-017": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty",
+      "difficulty": "medium",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-holdout-complex_reasoning-018": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty",
+      "difficulty": "medium",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-holdout-complex_reasoning-019": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-holdout-complex_reasoning-020": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-holdout-complex_reasoning-021": {
+      "precision": "int8",
+      "reason": "easy_lowrisk_short_no_tool_verified_interval",
+      "difficulty": "easy",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-holdout-complex_reasoning-022": {
+      "precision": "int8",
+      "reason": "easy_lowrisk_short_no_tool_verified_interval",
+      "difficulty": "easy",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-holdout-complex_reasoning-023": {
+      "precision": "int8",
+      "reason": "easy_lowrisk_short_no_tool_verified_interval",
+      "difficulty": "easy",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-holdout-complex_reasoning-024": {
+      "precision": "int8",
+      "reason": "easy_lowrisk_short_no_tool_verified_interval",
+      "difficulty": "easy",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-holdout-complex_reasoning-025": {
+      "precision": "int8",
+      "reason": "easy_lowrisk_short_no_tool_verified_interval",
+      "difficulty": "easy",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-holdout-complex_reasoning-026": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty",
+      "difficulty": "medium",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-holdout-complex_reasoning-027": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty",
+      "difficulty": "medium",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-holdout-complex_reasoning-028": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty",
+      "difficulty": "medium",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-holdout-complex_reasoning-029": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-holdout-complex_reasoning-030": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-holdout-complex_reasoning-031": {
+      "precision": "int8",
+      "reason": "easy_lowrisk_short_no_tool_verified_interval",
+      "difficulty": "easy",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-holdout-complex_reasoning-032": {
+      "precision": "int8",
+      "reason": "easy_lowrisk_short_no_tool_verified_interval",
+      "difficulty": "easy",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-holdout-complex_reasoning-033": {
+      "precision": "int8",
+      "reason": "easy_lowrisk_short_no_tool_verified_interval",
+      "difficulty": "easy",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-holdout-complex_reasoning-034": {
+      "precision": "int8",
+      "reason": "easy_lowrisk_short_no_tool_verified_interval",
+      "difficulty": "easy",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-holdout-complex_reasoning-035": {
+      "precision": "int8",
+      "reason": "easy_lowrisk_short_no_tool_verified_interval",
+      "difficulty": "easy",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-holdout-complex_reasoning-036": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty",
+      "difficulty": "medium",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-holdout-complex_reasoning-037": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty",
+      "difficulty": "medium",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-holdout-complex_reasoning-038": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty",
+      "difficulty": "medium",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-holdout-complex_reasoning-039": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-holdout-complex_reasoning-040": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-holdout-failure_retry-001": {
+      "precision": "int8",
+      "reason": "easy_lowrisk_short_no_tool_verified_interval",
+      "difficulty": "easy",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-holdout-failure_retry-002": {
+      "precision": "int8",
+      "reason": "easy_lowrisk_short_no_tool_verified_interval",
+      "difficulty": "easy",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-holdout-failure_retry-003": {
+      "precision": "int8",
+      "reason": "easy_lowrisk_short_no_tool_verified_interval",
+      "difficulty": "easy",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-holdout-failure_retry-004": {
+      "precision": "int8",
+      "reason": "easy_lowrisk_short_no_tool_verified_interval",
+      "difficulty": "easy",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-holdout-failure_retry-005": {
+      "precision": "int8",
+      "reason": "easy_lowrisk_short_no_tool_verified_interval",
+      "difficulty": "easy",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-holdout-failure_retry-006": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty",
+      "difficulty": "medium",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-holdout-failure_retry-007": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty",
+      "difficulty": "medium",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-holdout-failure_retry-008": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty",
+      "difficulty": "medium",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-holdout-failure_retry-009": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-holdout-failure_retry-010": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-holdout-failure_retry-011": {
+      "precision": "int8",
+      "reason": "easy_lowrisk_short_no_tool_verified_interval",
+      "difficulty": "easy",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-holdout-failure_retry-012": {
+      "precision": "int8",
+      "reason": "easy_lowrisk_short_no_tool_verified_interval",
+      "difficulty": "easy",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-holdout-failure_retry-013": {
+      "precision": "int8",
+      "reason": "easy_lowrisk_short_no_tool_verified_interval",
+      "difficulty": "easy",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-holdout-failure_retry-014": {
+      "precision": "int8",
+      "reason": "easy_lowrisk_short_no_tool_verified_interval",
+      "difficulty": "easy",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-holdout-failure_retry-015": {
+      "precision": "int8",
+      "reason": "easy_lowrisk_short_no_tool_verified_interval",
+      "difficulty": "easy",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-holdout-failure_retry-016": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty",
+      "difficulty": "medium",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-holdout-failure_retry-017": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty",
+      "difficulty": "medium",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-holdout-failure_retry-018": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty",
+      "difficulty": "medium",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-holdout-failure_retry-019": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-holdout-failure_retry-020": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-holdout-failure_retry-021": {
+      "precision": "int8",
+      "reason": "easy_lowrisk_short_no_tool_verified_interval",
+      "difficulty": "easy",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-holdout-failure_retry-022": {
+      "precision": "int8",
+      "reason": "easy_lowrisk_short_no_tool_verified_interval",
+      "difficulty": "easy",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-holdout-failure_retry-023": {
+      "precision": "int8",
+      "reason": "easy_lowrisk_short_no_tool_verified_interval",
+      "difficulty": "easy",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-holdout-failure_retry-024": {
+      "precision": "int8",
+      "reason": "easy_lowrisk_short_no_tool_verified_interval",
+      "difficulty": "easy",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-holdout-failure_retry-025": {
+      "precision": "int8",
+      "reason": "easy_lowrisk_short_no_tool_verified_interval",
+      "difficulty": "easy",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-holdout-failure_retry-026": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty",
+      "difficulty": "medium",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-holdout-failure_retry-027": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty",
+      "difficulty": "medium",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-holdout-failure_retry-028": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty",
+      "difficulty": "medium",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-holdout-failure_retry-029": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-holdout-failure_retry-030": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-holdout-failure_retry-031": {
+      "precision": "int8",
+      "reason": "easy_lowrisk_short_no_tool_verified_interval",
+      "difficulty": "easy",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-holdout-failure_retry-032": {
+      "precision": "int8",
+      "reason": "easy_lowrisk_short_no_tool_verified_interval",
+      "difficulty": "easy",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-holdout-failure_retry-033": {
+      "precision": "int8",
+      "reason": "easy_lowrisk_short_no_tool_verified_interval",
+      "difficulty": "easy",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-holdout-failure_retry-034": {
+      "precision": "int8",
+      "reason": "easy_lowrisk_short_no_tool_verified_interval",
+      "difficulty": "easy",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-holdout-failure_retry-035": {
+      "precision": "int8",
+      "reason": "easy_lowrisk_short_no_tool_verified_interval",
+      "difficulty": "easy",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-holdout-failure_retry-036": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty",
+      "difficulty": "medium",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-holdout-failure_retry-037": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty",
+      "difficulty": "medium",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-holdout-failure_retry-038": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty",
+      "difficulty": "medium",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-holdout-failure_retry-039": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-holdout-failure_retry-040": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    }
+  }
+}

@@ -1,0 +1,282 @@
+{
+  "label": "dev-trace-off",
+  "n": 40,
+  "paired_ids_sha256": "269ac13b6ffe3e9064d67dc6b5512683daaf8bc3e4572ed539704ffe6eaa94dc",
+  "lost": [],
+  "lost_count": 0,
+  "gained": [],
+  "gained_count": 0,
+  "delta_pp": 0.0,
+  "conservative_lower95pp": -7.2158,
+  "base_mean_total_s": 4.656011,
+  "routed_mean_total_s": 5.606334,
+  "wall_clock_saved_pct": -20.4107,
+  "both_ok": 35,
+  "both_ok_base_mean_s": 5.263207,
+  "both_ok_routed_mean_s": 6.180723,
+  "both_ok_time_ratio_base_over_routed": 0.8516,
+  "by_difficulty": {
+    "easy": {
+      "n": 10,
+      "base_success": 10,
+      "routed_success": 10,
+      "base_mean_s": 1.461376,
+      "routed_mean_s": 3.170274
+    },
+    "hard": {
+      "n": 24,
+      "base_success": 22,
+      "routed_success": 22,
+      "base_mean_s": 7.065607,
+      "routed_mean_s": 7.62111
+    },
+    "medium": {
+      "n": 6,
+      "base_success": 3,
+      "routed_success": 3,
+      "base_mean_s": 0.342018,
+      "routed_mean_s": 1.60733
+    }
+  },
+  "by_task": {
+    "complex_reasoning": {
+      "n": 10,
+      "base_success": 6,
+      "routed_success": 6,
+      "base_mean_s": 1.547921,
+      "routed_mean_s": 3.051635
+    },
+    "failure_retry": {
+      "n": 10,
+      "base_success": 9,
+      "routed_success": 9,
+      "base_mean_s": 0.239816,
+      "routed_mean_s": 1.541047
+    },
+    "long_retrieval": {
+      "n": 10,
+      "base_success": 10,
+      "routed_success": 10,
+      "base_mean_s": 6.79705,
+      "routed_mean_s": 6.602599
+    },
+    "tool_refill": {
+      "n": 10,
+      "base_success": 10,
+      "routed_success": 10,
+      "base_mean_s": 10.039256,
+      "routed_mean_s": 11.230054
+    }
+  },
+  "by_routing_precision": {
+    "bf16": {
+      "n": 30,
+      "base_success": 25,
+      "routed_success": 25,
+      "base_mean_s": 5.720889,
+      "routed_mean_s": 6.418354,
+      "saved_pct": -12.1915
+    },
+    "int8": {
+      "n": 10,
+      "base_success": 10,
+      "routed_success": 10,
+      "base_mean_s": 1.461376,
+      "routed_mean_s": 3.170274,
+      "saved_pct": -116.9377
+    }
+  },
+  "criteria": {
+    "wall_clock_reduction_ge_10pct": false,
+    "success_lower95pp_ge_minus_2pp": false,
+    "round_precision_all_consistent": true,
+    "trace_formats_all_match": true
+  },
+  "base": {
+    "dataset": "pr62/MixPrecision/dataset/pr62-routing-dev.jsonl",
+    "tag": "m4-dev-B0",
+    "routing_manifest_sha256": null,
+    "count": 40,
+    "completed": 40,
+    "task_success": 35,
+    "success_rate": 0.875,
+    "mean_total_seconds": 4.656011,
+    "total_seconds_distribution": {
+      "mean": 4.656011,
+      "p50": 3.653581,
+      "p95": 10.334754
+    },
+    "model_seconds_total": 186.225626,
+    "tool_seconds_total": 0.013949,
+    "retry_seconds_total": 0.0,
+    "overhead_seconds_total": 0.000857,
+    "model_requests": 50,
+    "retries": 0,
+    "routing_precision_counts": {
+      "native": 40
+    },
+    "precision_consistent_all_rounds": true,
+    "round_precision_checks_ok": 50,
+    "round_precision_checks_bad": [],
+    "trace": {
+      "available": false,
+      "reason": "trace log missing"
+    },
+    "trace_actual_format_mismatches": [],
+    "by_task": {
+      "complex_reasoning": {
+        "count": 10,
+        "completed": 10,
+        "task_success": 6,
+        "answer_match": 6,
+        "mean_total_seconds": 1.547921
+      },
+      "failure_retry": {
+        "count": 10,
+        "completed": 10,
+        "task_success": 9,
+        "answer_match": 9,
+        "mean_total_seconds": 0.239816
+      },
+      "long_retrieval": {
+        "count": 10,
+        "completed": 10,
+        "task_success": 10,
+        "answer_match": 10,
+        "mean_total_seconds": 6.79705
+      },
+      "tool_refill": {
+        "count": 10,
+        "completed": 10,
+        "task_success": 10,
+        "answer_match": 10,
+        "mean_total_seconds": 10.039256
+      }
+    },
+    "by_difficulty": {
+      "easy": {
+        "count": 10,
+        "completed": 10,
+        "task_success": 10,
+        "mean_total_seconds": 1.461376
+      },
+      "medium": {
+        "count": 6,
+        "completed": 6,
+        "task_success": 3,
+        "mean_total_seconds": 0.342018
+      },
+      "hard": {
+        "count": 24,
+        "completed": 24,
+        "task_success": 22,
+        "mean_total_seconds": 7.065607
+      }
+    },
+    "by_routing_precision": {
+      "native": {
+        "count": 40,
+        "completed": 40,
+        "task_success": 35,
+        "mean_total_seconds": 4.656011
+      }
+    }
+  },
+  "routed": {
+    "dataset": "pr62/MixPrecision/dataset/pr62-routing-dev.jsonl",
+    "tag": "m4-dev-routed-off",
+    "routing_manifest_sha256": "7f50e97c7ee1046af5e1b00d8a64f1be2baae7ba0e0ad65cbb5ff45b7e804c78",
+    "count": 40,
+    "completed": 40,
+    "task_success": 35,
+    "success_rate": 0.875,
+    "mean_total_seconds": 5.606334,
+    "total_seconds_distribution": {
+      "mean": 5.606334,
+      "p50": 4.428943,
+      "p95": 13.225618
+    },
+    "model_seconds_total": 224.22696,
+    "tool_seconds_total": 0.025331,
+    "retry_seconds_total": 0.0,
+    "overhead_seconds_total": 0.001067,
+    "model_requests": 50,
+    "retries": 0,
+    "routing_precision_counts": {
+      "bf16": 30,
+      "int8": 10
+    },
+    "precision_consistent_all_rounds": true,
+    "round_precision_checks_ok": 50,
+    "round_precision_checks_bad": [],
+    "trace": {
+      "available": false,
+      "reason": "trace log missing"
+    },
+    "trace_actual_format_mismatches": [],
+    "by_task": {
+      "complex_reasoning": {
+        "count": 10,
+        "completed": 10,
+        "task_success": 6,
+        "answer_match": 6,
+        "mean_total_seconds": 3.051635
+      },
+      "failure_retry": {
+        "count": 10,
+        "completed": 10,
+        "task_success": 9,
+        "answer_match": 9,
+        "mean_total_seconds": 1.541047
+      },
+      "long_retrieval": {
+        "count": 10,
+        "completed": 10,
+        "task_success": 10,
+        "answer_match": 10,
+        "mean_total_seconds": 6.602599
+      },
+      "tool_refill": {
+        "count": 10,
+        "completed": 10,
+        "task_success": 10,
+        "answer_match": 10,
+        "mean_total_seconds": 11.230054
+      }
+    },
+    "by_difficulty": {
+      "easy": {
+        "count": 10,
+        "completed": 10,
+        "task_success": 10,
+        "mean_total_seconds": 3.170274
+      },
+      "medium": {
+        "count": 6,
+        "completed": 6,
+        "task_success": 3,
+        "mean_total_seconds": 1.60733
+      },
+      "hard": {
+        "count": 24,
+        "completed": 24,
+        "task_success": 22,
+        "mean_total_seconds": 7.62111
+      }
+    },
+    "by_routing_precision": {
+      "bf16": {
+        "count": 30,
+        "completed": 30,
+        "task_success": 25,
+        "mean_total_seconds": 6.418354
+      },
+      "int8": {
+        "count": 10,
+        "completed": 10,
+        "task_success": 10,
+        "mean_total_seconds": 3.170274
+      }
+    }
+  }
+}
