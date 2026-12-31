@@ -1,0 +1,33 @@
+{
+  "per_rank": {
+    "0": {
+      "decode_records": 31,
+      "graph_replayed": 31,
+      "sync_calls": 31,
+      "sync_total_mean_ms": 4.3419
+    },
+    "1": {
+      "decode_records": 31,
+      "graph_replayed": 31,
+      "sync_calls": 31,
+      "sync_total_mean_ms": 3.3784
+    }
+  },
+  "hccl": {
+    "canonical_equal": true,
+    "exact_equal": true,
+    "sequence_lengths": {
+      "0": 2143,
+      "1": 2143
+    },
+    "canonical_sha256": {
+      "0": "e26ef6da7d3a839a7b2121d5f597bdbba0fd93a09e73b295010de1d24b9e3020",
+      "1": "e26ef6da7d3a839a7b2121d5f597bdbba0fd93a09e73b295010de1d24b9e3020"
+    },
+    "count1_fp32_allreduce": {
+      "0": 0,
+      "1": 0
+    },
+    "tokens_equal_parent": true
+  }
+}

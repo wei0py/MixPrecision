@@ -1,0 +1,2101 @@
+{
+  "summary": {
+    "dataset": "pr60/MixPrecision/dataset/long-context-16k-holdout.jsonl",
+    "model": "Qwen3.5-4B",
+    "base_url": "http://127.0.0.1:18531",
+    "concurrency": 1,
+    "tag": "q60-holdout-I2A",
+    "retry_rule": "one retry after 1s on transport/timeout/429/5xx/invalid JSON",
+    "max_model_rounds": "2 for tool tasks, 1 otherwise",
+    "max_tokens": 128,
+    "temperature": 0,
+    "kv_cache_precision": "int8",
+    "count": 24,
+    "completed": 24,
+    "task_success": 22,
+    "answer_match": 22,
+    "completion_rate": 1.0,
+    "success_rate": 0.9167,
+    "model_requests": 36,
+    "retries": 0,
+    "mean_total_seconds": 1.58646,
+    "total_seconds_distribution": {
+      "count": 24,
+      "mean": 1.58646,
+      "p50": 1.596563,
+      "p95": 1.770913
+    },
+    "model_seconds_total": 38.069143,
+    "tool_seconds_total": 0.005139,
+    "retry_seconds_total": 0.0,
+    "overhead_seconds_total": 0.00075,
+    "model_seconds_distribution": {
+      "count": 24,
+      "mean": 1.586214,
+      "p50": 1.596322,
+      "p95": 1.770451
+    },
+    "tool_seconds_distribution": {
+      "count": 12,
+      "mean": 0.000428,
+      "p50": 0.000428,
+      "p95": 0.000451
+    },
+    "context_tokens_after_distribution": {
+      "count": 36,
+      "mean": 10507.0,
+      "p50": 15374.0,
+      "p95": 15757
+    },
+    "by_task": {
+      "retrieval_16k": {
+        "count": 12,
+        "completed": 12,
+        "task_success": 10,
+        "answer_match": 10,
+        "mean_total_seconds": 1.403568
+      },
+      "tool_refill_16k": {
+        "count": 12,
+        "completed": 12,
+        "task_success": 12,
+        "answer_match": 12,
+        "mean_total_seconds": 1.769351
+      }
+    },
+    "by_difficulty": {
+      "hard": {
+        "count": 24,
+        "completed": 24,
+        "task_success": 22,
+        "mean_total_seconds": 1.58646
+      }
+    },
+    "trace": {
+      "available": true,
+      "trace_forward_records_rank0": 796,
+      "real_forward_records_rank0": 792,
+      "requests_with_trace": 36,
+      "requests_without_trace": 0,
+      "decode_step_batch_histogram": {
+        "1": 588
+      },
+      "graph_replays": 588,
+      "graph_fallbacks": 0,
+      "graph_fallback_reasons": {},
+      "actual_kv_formats_histogram": {
+        "int8": 792
+      },
+      "executed_formats_histogram": {
+        "int8": 792
+      },
+      "max_native_c8_decode_layers": 8,
+      "max_fia_calls": 8,
+      "total_history_gathers": 0
+    }
+  },
+  "results": [
+    {
+      "id": "lc16k-retrieval_16k-holdout-begin-01",
+      "task": "retrieval_16k",
+      "difficulty": "hard",
+      "risk": "low",
+      "input_chars": 18460,
+      "fixture_chars": 0,
+      "answer": "T610152,T821789",
+      "expected": "T610152,T821789",
+      "answer_match": true,
+      "required_tool": null,
+      "required_tool_ok": null,
+      "completed": true,
+      "task_success": true,
+      "error": null,
+      "rounds": [
+        {
+          "round": 1,
+          "request_id": "chatcmpl-bc4ec21e421c7955",
+          "prompt_tokens": 15742,
+          "completion_tokens": 15,
+          "context_tokens_before": 15742,
+          "context_tokens_after": 15757,
+          "finish_reason": "stop",
+          "tool_call_count": 0,
+          "content": "T610152,T821789",
+          "retries": 0,
+          "kv_cache_precision_sent": "int8",
+          "trace_matched": true,
+          "decode_steps": 15,
+          "prefill_records": 8,
+          "decode_batch_sizes": {
+            "1": 15
+          },
+          "graph_replays": 15,
+          "graph_fallbacks": 0,
+          "graph_fallback_reasons": {},
+          "actual_kv_formats": [
+            "int8"
+          ],
+          "executed_formats": [
+            "int8"
+          ],
+          "native_c8_decode_layers_max": 8,
+          "fia_calls_max": 8
+        }
+      ],
+      "model_rounds": 1,
+      "model_seconds": 1.427898,
+      "tool_seconds": 0.0,
+      "retry_seconds": 0.0,
+      "retries": 0,
+      "total_seconds": 1.427919,
+      "overhead_seconds": 2.1e-05,
+      "decode_steps": 15,
+      "decode_batch_sizes": {
+        "1": 15
+      },
+      "max_decode_batch": 1,
+      "graph_replays": 15,
+      "graph_fallbacks": 0,
+      "actual_kv_formats": [
+        "int8"
+      ],
+      "executed_formats": [
+        "int8"
+      ]
+    },
+    {
+      "id": "lc16k-retrieval_16k-holdout-begin-02",
+      "task": "retrieval_16k",
+      "difficulty": "hard",
+      "risk": "low",
+      "input_chars": 18460,
+      "fixture_chars": 0,
+      "answer": "T810400,T887585",
+      "expected": "T810400,T887585",
+      "answer_match": true,
+      "required_tool": null,
+      "required_tool_ok": null,
+      "completed": true,
+      "task_success": true,
+      "error": null,
+      "rounds": [
+        {
+          "round": 1,
+          "request_id": "chatcmpl-b54a79fec7ccaccf",
+          "prompt_tokens": 15742,
+          "completion_tokens": 15,
+          "context_tokens_before": 15742,
+          "context_tokens_after": 15757,
+          "finish_reason": "stop",
+          "tool_call_count": 0,
+          "content": "T810400,T887585",
+          "retries": 0,
+          "kv_cache_precision_sent": "int8",
+          "trace_matched": true,
+          "decode_steps": 15,
+          "prefill_records": 8,
+          "decode_batch_sizes": {
+            "1": 15
+          },
+          "graph_replays": 15,
+          "graph_fallbacks": 0,
+          "graph_fallback_reasons": {},
+          "actual_kv_formats": [
+            "int8"
+          ],
+          "executed_formats": [
+            "int8"
+          ],
+          "native_c8_decode_layers_max": 8,
+          "fia_calls_max": 8
+        }
+      ],
+      "model_rounds": 1,
+      "model_seconds": 1.407804,
+      "tool_seconds": 0.0,
+      "retry_seconds": 0.0,
+      "retries": 0,
+      "total_seconds": 1.407826,
+      "overhead_seconds": 2.2e-05,
+      "decode_steps": 15,
+      "decode_batch_sizes": {
+        "1": 15
+      },
+      "max_decode_batch": 1,
+      "graph_replays": 15,
+      "graph_fallbacks": 0,
+      "actual_kv_formats": [
+        "int8"
+      ],
+      "executed_formats": [
+        "int8"
+      ]
+    },
+    {
+      "id": "lc16k-retrieval_16k-holdout-begin-03",
+      "task": "retrieval_16k",
+      "difficulty": "hard",
+      "risk": "low",
+      "input_chars": 18460,
+      "fixture_chars": 0,
+      "answer": "T736525,T979224",
+      "expected": "T736525,T979224",
+      "answer_match": true,
+      "required_tool": null,
+      "required_tool_ok": null,
+      "completed": true,
+      "task_success": true,
+      "error": null,
+      "rounds": [
+        {
+          "round": 1,
+          "request_id": "chatcmpl-90c0539df438bbf4",
+          "prompt_tokens": 15742,
+          "completion_tokens": 15,
+          "context_tokens_before": 15742,
+          "context_tokens_after": 15757,
+          "finish_reason": "stop",
+          "tool_call_count": 0,
+          "content": "T736525,T979224",
+          "retries": 0,
+          "kv_cache_precision_sent": "int8",
+          "trace_matched": true,
+          "decode_steps": 15,
+          "prefill_records": 8,
+          "decode_batch_sizes": {
+            "1": 15
+          },
+          "graph_replays": 15,
+          "graph_fallbacks": 0,
+          "graph_fallback_reasons": {},
+          "actual_kv_formats": [
+            "int8"
+          ],
+          "executed_formats": [
+            "int8"
+          ],
+          "native_c8_decode_layers_max": 8,
+          "fia_calls_max": 8
+        }
+      ],
+      "model_rounds": 1,
+      "model_seconds": 1.40078,
+      "tool_seconds": 0.0,
+      "retry_seconds": 0.0,
+      "retries": 0,
+      "total_seconds": 1.400795,
+      "overhead_seconds": 1.5e-05,
+      "decode_steps": 15,
+      "decode_batch_sizes": {
+        "1": 15
+      },
+      "max_decode_batch": 1,
+      "graph_replays": 15,
+      "graph_fallbacks": 0,
+      "actual_kv_formats": [
+        "int8"
+      ],
+      "executed_formats": [
+        "int8"
+      ]
+    },
+    {
+      "id": "lc16k-retrieval_16k-holdout-begin-04",
+      "task": "retrieval_16k",
+      "difficulty": "hard",
+      "risk": "low",
+      "input_chars": 18460,
+      "fixture_chars": 0,
+      "answer": "T332682,T107336",
+      "expected": "T332682,T107336",
+      "answer_match": true,
+      "required_tool": null,
+      "required_tool_ok": null,
+      "completed": true,
+      "task_success": true,
+      "error": null,
+      "rounds": [
+        {
+          "round": 1,
+          "request_id": "chatcmpl-aa916a94f43a1b92",
+          "prompt_tokens": 15742,
+          "completion_tokens": 15,
+          "context_tokens_before": 15742,
+          "context_tokens_after": 15757,
+          "finish_reason": "stop",
+          "tool_call_count": 0,
+          "content": "T332682,T107336",
+          "retries": 0,
+          "kv_cache_precision_sent": "int8",
+          "trace_matched": true,
+          "decode_steps": 15,
+          "prefill_records": 8,
+          "decode_batch_sizes": {
+            "1": 15
+          },
+          "graph_replays": 15,
+          "graph_fallbacks": 0,
+          "graph_fallback_reasons": {},
+          "actual_kv_formats": [
+            "int8"
+          ],
+          "executed_formats": [
+            "int8"
+          ],
+          "native_c8_decode_layers_max": 8,
+          "fia_calls_max": 8
+        }
+      ],
+      "model_rounds": 1,
+      "model_seconds": 1.407158,
+      "tool_seconds": 0.0,
+      "retry_seconds": 0.0,
+      "retries": 0,
+      "total_seconds": 1.407172,
+      "overhead_seconds": 1.5e-05,
+      "decode_steps": 15,
+      "decode_batch_sizes": {
+        "1": 15
+      },
+      "max_decode_batch": 1,
+      "graph_replays": 15,
+      "graph_fallbacks": 0,
+      "actual_kv_formats": [
+        "int8"
+      ],
+      "executed_formats": [
+        "int8"
+      ]
+    },
+    {
+      "id": "lc16k-retrieval_16k-holdout-middle-01",
+      "task": "retrieval_16k",
+      "difficulty": "hard",
+      "risk": "low",
+      "input_chars": 18460,
+      "fixture_chars": 0,
+      "answer": "T482628,T360813",
+      "expected": "T482628,T360813",
+      "answer_match": true,
+      "required_tool": null,
+      "required_tool_ok": null,
+      "completed": true,
+      "task_success": true,
+      "error": null,
+      "rounds": [
+        {
+          "round": 1,
+          "request_id": "chatcmpl-b4e181b5dd866e86",
+          "prompt_tokens": 15742,
+          "completion_tokens": 15,
+          "context_tokens_before": 15742,
+          "context_tokens_after": 15757,
+          "finish_reason": "stop",
+          "tool_call_count": 0,
+          "content": "T482628,T360813",
+          "retries": 0,
+          "kv_cache_precision_sent": "int8",
+          "trace_matched": true,
+          "decode_steps": 15,
+          "prefill_records": 8,
+          "decode_batch_sizes": {
+            "1": 15
+          },
+          "graph_replays": 15,
+          "graph_fallbacks": 0,
+          "graph_fallback_reasons": {},
+          "actual_kv_formats": [
+            "int8"
+          ],
+          "executed_formats": [
+            "int8"
+          ],
+          "native_c8_decode_layers_max": 8,
+          "fia_calls_max": 8
+        }
+      ],
+      "model_rounds": 1,
+      "model_seconds": 1.401911,
+      "tool_seconds": 0.0,
+      "retry_seconds": 0.0,
+      "retries": 0,
+      "total_seconds": 1.401927,
+      "overhead_seconds": 1.5e-05,
+      "decode_steps": 15,
+      "decode_batch_sizes": {
+        "1": 15
+      },
+      "max_decode_batch": 1,
+      "graph_replays": 15,
+      "graph_fallbacks": 0,
+      "actual_kv_formats": [
+        "int8"
+      ],
+      "executed_formats": [
+        "int8"
+      ]
+    },
+    {
+      "id": "lc16k-retrieval_16k-holdout-middle-02",
+      "task": "retrieval_16k",
+      "difficulty": "hard",
+      "risk": "low",
+      "input_chars": 18460,
+      "fixture_chars": 0,
+      "answer": "T683864,T942358",
+      "expected": "T683864,T942358",
+      "answer_match": true,
+      "required_tool": null,
+      "required_tool_ok": null,
+      "completed": true,
+      "task_success": true,
+      "error": null,
+      "rounds": [
+        {
+          "round": 1,
+          "request_id": "chatcmpl-8a3ccd5bb577a7a4",
+          "prompt_tokens": 15742,
+          "completion_tokens": 15,
+          "context_tokens_before": 15742,
+          "context_tokens_after": 15757,
+          "finish_reason": "stop",
+          "tool_call_count": 0,
+          "content": "T683864,T942358",
+          "retries": 0,
+          "kv_cache_precision_sent": "int8",
+          "trace_matched": true,
+          "decode_steps": 15,
+          "prefill_records": 8,
+          "decode_batch_sizes": {
+            "1": 15
+          },
+          "graph_replays": 15,
+          "graph_fallbacks": 0,
+          "graph_fallback_reasons": {},
+          "actual_kv_formats": [
+            "int8"
+          ],
+          "executed_formats": [
+            "int8"
+          ],
+          "native_c8_decode_layers_max": 8,
+          "fia_calls_max": 8
+        }
+      ],
+      "model_rounds": 1,
+      "model_seconds": 1.399325,
+      "tool_seconds": 0.0,
+      "retry_seconds": 0.0,
+      "retries": 0,
+      "total_seconds": 1.399339,
+      "overhead_seconds": 1.4e-05,
+      "decode_steps": 15,
+      "decode_batch_sizes": {
+        "1": 15
+      },
+      "max_decode_batch": 1,
+      "graph_replays": 15,
+      "graph_fallbacks": 0,
+      "actual_kv_formats": [
+        "int8"
+      ],
+      "executed_formats": [
+        "int8"
+      ]
+    },
+    {
+      "id": "lc16k-retrieval_16k-holdout-middle-03",
+      "task": "retrieval_16k",
+      "difficulty": "hard",
+      "risk": "low",
+      "input_chars": 18460,
+      "fixture_chars": 0,
+      "answer": "T611563,T286418",
+      "expected": "T611563,T286418",
+      "answer_match": true,
+      "required_tool": null,
+      "required_tool_ok": null,
+      "completed": true,
+      "task_success": true,
+      "error": null,
+      "rounds": [
+        {
+          "round": 1,
+          "request_id": "chatcmpl-83a296e4e90d96dd",
+          "prompt_tokens": 15742,
+          "completion_tokens": 15,
+          "context_tokens_before": 15742,
+          "context_tokens_after": 15757,
+          "finish_reason": "stop",
+          "tool_call_count": 0,
+          "content": "T611563,T286418",
+          "retries": 0,
+          "kv_cache_precision_sent": "int8",
+          "trace_matched": true,
+          "decode_steps": 15,
+          "prefill_records": 8,
+          "decode_batch_sizes": {
+            "1": 15
+          },
+          "graph_replays": 15,
+          "graph_fallbacks": 0,
+          "graph_fallback_reasons": {},
+          "actual_kv_formats": [
+            "int8"
+          ],
+          "executed_formats": [
+            "int8"
+          ],
+          "native_c8_decode_layers_max": 8,
+          "fia_calls_max": 8
+        }
+      ],
+      "model_rounds": 1,
+      "model_seconds": 1.399028,
+      "tool_seconds": 0.0,
+      "retry_seconds": 0.0,
+      "retries": 0,
+      "total_seconds": 1.399043,
+      "overhead_seconds": 1.4e-05,
+      "decode_steps": 15,
+      "decode_batch_sizes": {
+        "1": 15
+      },
+      "max_decode_batch": 1,
+      "graph_replays": 15,
+      "graph_fallbacks": 0,
+      "actual_kv_formats": [
+        "int8"
+      ],
+      "executed_formats": [
+        "int8"
+      ]
+    },
+    {
+      "id": "lc16k-retrieval_16k-holdout-middle-04",
+      "task": "retrieval_16k",
+      "difficulty": "hard",
+      "risk": "low",
+      "input_chars": 18460,
+      "fixture_chars": 0,
+      "answer": "T130845,T130845",
+      "expected": "T500757,T130845",
+      "answer_match": false,
+      "required_tool": null,
+      "required_tool_ok": null,
+      "completed": true,
+      "task_success": false,
+      "error": null,
+      "rounds": [
+        {
+          "round": 1,
+          "request_id": "chatcmpl-a96ae74e78d792a4",
+          "prompt_tokens": 15742,
+          "completion_tokens": 15,
+          "context_tokens_before": 15742,
+          "context_tokens_after": 15757,
+          "finish_reason": "stop",
+          "tool_call_count": 0,
+          "content": "T130845,T130845",
+          "retries": 0,
+          "kv_cache_precision_sent": "int8",
+          "trace_matched": true,
+          "decode_steps": 15,
+          "prefill_records": 8,
+          "decode_batch_sizes": {
+            "1": 15
+          },
+          "graph_replays": 15,
+          "graph_fallbacks": 0,
+          "graph_fallback_reasons": {},
+          "actual_kv_formats": [
+            "int8"
+          ],
+          "executed_formats": [
+            "int8"
+          ],
+          "native_c8_decode_layers_max": 8,
+          "fia_calls_max": 8
+        }
+      ],
+      "model_rounds": 1,
+      "model_seconds": 1.399293,
+      "tool_seconds": 0.0,
+      "retry_seconds": 0.0,
+      "retries": 0,
+      "total_seconds": 1.399307,
+      "overhead_seconds": 1.4e-05,
+      "decode_steps": 15,
+      "decode_batch_sizes": {
+        "1": 15
+      },
+      "max_decode_batch": 1,
+      "graph_replays": 15,
+      "graph_fallbacks": 0,
+      "actual_kv_formats": [
+        "int8"
+      ],
+      "executed_formats": [
+        "int8"
+      ]
+    },
+    {
+      "id": "lc16k-retrieval_16k-holdout-end-01",
+      "task": "retrieval_16k",
+      "difficulty": "hard",
+      "risk": "low",
+      "input_chars": 18460,
+      "fixture_chars": 0,
+      "answer": "T406264,T210249",
+      "expected": "T406264,T210249",
+      "answer_match": true,
+      "required_tool": null,
+      "required_tool_ok": null,
+      "completed": true,
+      "task_success": true,
+      "error": null,
+      "rounds": [
+        {
+          "round": 1,
+          "request_id": "chatcmpl-b0d646849f8805e3",
+          "prompt_tokens": 15742,
+          "completion_tokens": 15,
+          "context_tokens_before": 15742,
+          "context_tokens_after": 15757,
+          "finish_reason": "stop",
+          "tool_call_count": 0,
+          "content": "T406264,T210249",
+          "retries": 0,
+          "kv_cache_precision_sent": "int8",
+          "trace_matched": true,
+          "decode_steps": 15,
+          "prefill_records": 8,
+          "decode_batch_sizes": {
+            "1": 15
+          },
+          "graph_replays": 15,
+          "graph_fallbacks": 0,
+          "graph_fallback_reasons": {},
+          "actual_kv_formats": [
+            "int8"
+          ],
+          "executed_formats": [
+            "int8"
+          ],
+          "native_c8_decode_layers_max": 8,
+          "fia_calls_max": 8
+        }
+      ],
+      "model_rounds": 1,
+      "model_seconds": 1.398689,
+      "tool_seconds": 0.0,
+      "retry_seconds": 0.0,
+      "retries": 0,
+      "total_seconds": 1.398704,
+      "overhead_seconds": 1.5e-05,
+      "decode_steps": 15,
+      "decode_batch_sizes": {
+        "1": 15
+      },
+      "max_decode_batch": 1,
+      "graph_replays": 15,
+      "graph_fallbacks": 0,
+      "actual_kv_formats": [
+        "int8"
+      ],
+      "executed_formats": [
+        "int8"
+      ]
+    },
+    {
+      "id": "lc16k-retrieval_16k-holdout-end-02",
+      "task": "retrieval_16k",
+      "difficulty": "hard",
+      "risk": "low",
+      "input_chars": 18460,
+      "fixture_chars": 0,
+      "answer": "T423313,T553023",
+      "expected": "T423313,T553023",
+      "answer_match": true,
+      "required_tool": null,
+      "required_tool_ok": null,
+      "completed": true,
+      "task_success": true,
+      "error": null,
+      "rounds": [
+        {
+          "round": 1,
+          "request_id": "chatcmpl-b3a98cd9abc17f49",
+          "prompt_tokens": 15742,
+          "completion_tokens": 15,
+          "context_tokens_before": 15742,
+          "context_tokens_after": 15757,
+          "finish_reason": "stop",
+          "tool_call_count": 0,
+          "content": "T423313,T553023",
+          "retries": 0,
+          "kv_cache_precision_sent": "int8",
+          "trace_matched": true,
+          "decode_steps": 15,
+          "prefill_records": 8,
+          "decode_batch_sizes": {
+            "1": 15
+          },
+          "graph_replays": 15,
+          "graph_fallbacks": 0,
+          "graph_fallback_reasons": {},
+          "actual_kv_formats": [
+            "int8"
+          ],
+          "executed_formats": [
+            "int8"
+          ],
+          "native_c8_decode_layers_max": 8,
+          "fia_calls_max": 8
+        }
+      ],
+      "model_rounds": 1,
+      "model_seconds": 1.402519,
+      "tool_seconds": 0.0,
+      "retry_seconds": 0.0,
+      "retries": 0,
+      "total_seconds": 1.402533,
+      "overhead_seconds": 1.5e-05,
+      "decode_steps": 15,
+      "decode_batch_sizes": {
+        "1": 15
+      },
+      "max_decode_batch": 1,
+      "graph_replays": 15,
+      "graph_fallbacks": 0,
+      "actual_kv_formats": [
+        "int8"
+      ],
+      "executed_formats": [
+        "int8"
+      ]
+    },
+    {
+      "id": "lc16k-retrieval_16k-holdout-end-03",
+      "task": "retrieval_16k",
+      "difficulty": "hard",
+      "risk": "low",
+      "input_chars": 18460,
+      "fixture_chars": 0,
+      "answer": "T200755,T414354",
+      "expected": "T889630,T414354",
+      "answer_match": false,
+      "required_tool": null,
+      "required_tool_ok": null,
+      "completed": true,
+      "task_success": false,
+      "error": null,
+      "rounds": [
+        {
+          "round": 1,
+          "request_id": "chatcmpl-955c864419391197",
+          "prompt_tokens": 15742,
+          "completion_tokens": 15,
+          "context_tokens_before": 15742,
+          "context_tokens_after": 15757,
+          "finish_reason": "stop",
+          "tool_call_count": 0,
+          "content": "T200755,T414354",
+          "retries": 0,
+          "kv_cache_precision_sent": "int8",
+          "trace_matched": true,
+          "decode_steps": 15,
+          "prefill_records": 8,
+          "decode_batch_sizes": {
+            "1": 15
+          },
+          "graph_replays": 15,
+          "graph_fallbacks": 0,
+          "graph_fallback_reasons": {},
+          "actual_kv_formats": [
+            "int8"
+          ],
+          "executed_formats": [
+            "int8"
+          ],
+          "native_c8_decode_layers_max": 8,
+          "fia_calls_max": 8
+        }
+      ],
+      "model_rounds": 1,
+      "model_seconds": 1.399773,
+      "tool_seconds": 0.0,
+      "retry_seconds": 0.0,
+      "retries": 0,
+      "total_seconds": 1.399788,
+      "overhead_seconds": 1.4e-05,
+      "decode_steps": 15,
+      "decode_batch_sizes": {
+        "1": 15
+      },
+      "max_decode_batch": 1,
+      "graph_replays": 15,
+      "graph_fallbacks": 0,
+      "actual_kv_formats": [
+        "int8"
+      ],
+      "executed_formats": [
+        "int8"
+      ]
+    },
+    {
+      "id": "lc16k-retrieval_16k-holdout-end-04",
+      "task": "retrieval_16k",
+      "difficulty": "hard",
+      "risk": "low",
+      "input_chars": 18460,
+      "fixture_chars": 0,
+      "answer": "T836229,T845947",
+      "expected": "T836229,T845947",
+      "answer_match": true,
+      "required_tool": null,
+      "required_tool_ok": null,
+      "completed": true,
+      "task_success": true,
+      "error": null,
+      "rounds": [
+        {
+          "round": 1,
+          "request_id": "chatcmpl-b936796cff063521",
+          "prompt_tokens": 15742,
+          "completion_tokens": 15,
+          "context_tokens_before": 15742,
+          "context_tokens_after": 15757,
+          "finish_reason": "stop",
+          "tool_call_count": 0,
+          "content": "T836229,T845947",
+          "retries": 0,
+          "kv_cache_precision_sent": "int8",
+          "trace_matched": true,
+          "decode_steps": 15,
+          "prefill_records": 8,
+          "decode_batch_sizes": {
+            "1": 15
+          },
+          "graph_replays": 15,
+          "graph_fallbacks": 0,
+          "graph_fallback_reasons": {},
+          "actual_kv_formats": [
+            "int8"
+          ],
+          "executed_formats": [
+            "int8"
+          ],
+          "native_c8_decode_layers_max": 8,
+          "fia_calls_max": 8
+        }
+      ],
+      "model_rounds": 1,
+      "model_seconds": 1.398448,
+      "tool_seconds": 0.0,
+      "retry_seconds": 0.0,
+      "retries": 0,
+      "total_seconds": 1.398463,
+      "overhead_seconds": 1.5e-05,
+      "decode_steps": 15,
+      "decode_batch_sizes": {
+        "1": 15
+      },
+      "max_decode_batch": 1,
+      "graph_replays": 15,
+      "graph_fallbacks": 0,
+      "actual_kv_formats": [
+        "int8"
+      ],
+      "executed_formats": [
+        "int8"
+      ]
+    },
+    {
+      "id": "lc16k-tool_refill_16k-holdout-begin-01",
+      "task": "tool_refill_16k",
+      "difficulty": "hard",
+      "risk": "low",
+      "input_chars": 76,
+      "fixture_chars": 18480,
+      "answer": "C680452",
+      "expected": "C680452",
+      "answer_match": true,
+      "required_tool": "read_file",
+      "required_tool_ok": true,
+      "completed": true,
+      "task_success": true,
+      "error": null,
+      "rounds": [
+        {
+          "round": 1,
+          "request_id": "chatcmpl-a09d20772db9b5e7",
+          "prompt_tokens": 364,
+          "completion_tokens": 26,
+          "context_tokens_before": 364,
+          "context_tokens_after": 390,
+          "finish_reason": "tool_calls",
+          "tool_call_count": 1,
+          "content": null,
+          "retries": 0,
+          "kv_cache_precision_sent": "int8",
+          "trace_matched": true,
+          "decode_steps": 26,
+          "prefill_records": 1,
+          "decode_batch_sizes": {
+            "1": 26
+          },
+          "graph_replays": 26,
+          "graph_fallbacks": 0,
+          "graph_fallback_reasons": {},
+          "actual_kv_formats": [
+            "int8"
+          ],
+          "executed_formats": [
+            "int8"
+          ],
+          "native_c8_decode_layers_max": 8,
+          "fia_calls_max": 8
+        },
+        {
+          "round": 2,
+          "request_id": "chatcmpl-966e6612d377e6af",
+          "prompt_tokens": 15366,
+          "completion_tokens": 8,
+          "context_tokens_before": 15366,
+          "context_tokens_after": 15374,
+          "finish_reason": "stop",
+          "tool_call_count": 0,
+          "content": "C680452",
+          "retries": 0,
+          "kv_cache_precision_sent": "int8",
+          "trace_matched": true,
+          "decode_steps": 8,
+          "prefill_records": 8,
+          "decode_batch_sizes": {
+            "1": 8
+          },
+          "graph_replays": 8,
+          "graph_fallbacks": 0,
+          "graph_fallback_reasons": {},
+          "actual_kv_formats": [
+            "int8"
+          ],
+          "executed_formats": [
+            "int8"
+          ],
+          "native_c8_decode_layers_max": 8,
+          "fia_calls_max": 8
+        }
+      ],
+      "model_rounds": 2,
+      "model_seconds": 1.788563,
+      "tool_seconds": 0.000437,
+      "retry_seconds": 0.0,
+      "retries": 0,
+      "total_seconds": 1.789052,
+      "overhead_seconds": 5.1e-05,
+      "decode_steps": 34,
+      "decode_batch_sizes": {
+        "1": 34
+      },
+      "max_decode_batch": 1,
+      "graph_replays": 34,
+      "graph_fallbacks": 0,
+      "actual_kv_formats": [
+        "int8"
+      ],
+      "executed_formats": [
+        "int8"
+      ]
+    },
+    {
+      "id": "lc16k-tool_refill_16k-holdout-begin-02",
+      "task": "tool_refill_16k",
+      "difficulty": "hard",
+      "risk": "low",
+      "input_chars": 76,
+      "fixture_chars": 18480,
+      "answer": "C242081",
+      "expected": "C242081",
+      "answer_match": true,
+      "required_tool": "read_file",
+      "required_tool_ok": true,
+      "completed": true,
+      "task_success": true,
+      "error": null,
+      "rounds": [
+        {
+          "round": 1,
+          "request_id": "chatcmpl-ae10894697331bba",
+          "prompt_tokens": 364,
+          "completion_tokens": 26,
+          "context_tokens_before": 364,
+          "context_tokens_after": 390,
+          "finish_reason": "tool_calls",
+          "tool_call_count": 1,
+          "content": null,
+          "retries": 0,
+          "kv_cache_precision_sent": "int8",
+          "trace_matched": true,
+          "decode_steps": 26,
+          "prefill_records": 1,
+          "decode_batch_sizes": {
+            "1": 26
+          },
+          "graph_replays": 26,
+          "graph_fallbacks": 0,
+          "graph_fallback_reasons": {},
+          "actual_kv_formats": [
+            "int8"
+          ],
+          "executed_formats": [
+            "int8"
+          ],
+          "native_c8_decode_layers_max": 8,
+          "fia_calls_max": 8
+        },
+        {
+          "round": 2,
+          "request_id": "chatcmpl-8605c7cd8daf25bb",
+          "prompt_tokens": 15366,
+          "completion_tokens": 8,
+          "context_tokens_before": 15366,
+          "context_tokens_after": 15374,
+          "finish_reason": "stop",
+          "tool_call_count": 0,
+          "content": "C242081",
+          "retries": 0,
+          "kv_cache_precision_sent": "int8",
+          "trace_matched": true,
+          "decode_steps": 8,
+          "prefill_records": 8,
+          "decode_batch_sizes": {
+            "1": 8
+          },
+          "graph_replays": 8,
+          "graph_fallbacks": 0,
+          "graph_fallback_reasons": {},
+          "actual_kv_formats": [
+            "int8"
+          ],
+          "executed_formats": [
+            "int8"
+          ],
+          "native_c8_decode_layers_max": 8,
+          "fia_calls_max": 8
+        }
+      ],
+      "model_rounds": 2,
+      "model_seconds": 1.765109,
+      "tool_seconds": 0.000434,
+      "retry_seconds": 0.0,
+      "retries": 0,
+      "total_seconds": 1.765593,
+      "overhead_seconds": 5e-05,
+      "decode_steps": 34,
+      "decode_batch_sizes": {
+        "1": 34
+      },
+      "max_decode_batch": 1,
+      "graph_replays": 34,
+      "graph_fallbacks": 0,
+      "actual_kv_formats": [
+        "int8"
+      ],
+      "executed_formats": [
+        "int8"
+      ]
+    },
+    {
+      "id": "lc16k-tool_refill_16k-holdout-begin-03",
+      "task": "tool_refill_16k",
+      "difficulty": "hard",
+      "risk": "low",
+      "input_chars": 76,
+      "fixture_chars": 18480,
+      "answer": "C517050",
+      "expected": "C517050",
+      "answer_match": true,
+      "required_tool": "read_file",
+      "required_tool_ok": true,
+      "completed": true,
+      "task_success": true,
+      "error": null,
+      "rounds": [
+        {
+          "round": 1,
+          "request_id": "chatcmpl-b08bae6e9b7a8946",
+          "prompt_tokens": 364,
+          "completion_tokens": 26,
+          "context_tokens_before": 364,
+          "context_tokens_after": 390,
+          "finish_reason": "tool_calls",
+          "tool_call_count": 1,
+          "content": null,
+          "retries": 0,
+          "kv_cache_precision_sent": "int8",
+          "trace_matched": true,
+          "decode_steps": 26,
+          "prefill_records": 1,
+          "decode_batch_sizes": {
+            "1": 26
+          },
+          "graph_replays": 26,
+          "graph_fallbacks": 0,
+          "graph_fallback_reasons": {},
+          "actual_kv_formats": [
+            "int8"
+          ],
+          "executed_formats": [
+            "int8"
+          ],
+          "native_c8_decode_layers_max": 8,
+          "fia_calls_max": 8
+        },
+        {
+          "round": 2,
+          "request_id": "chatcmpl-a0b758be2b48c11f",
+          "prompt_tokens": 15366,
+          "completion_tokens": 8,
+          "context_tokens_before": 15366,
+          "context_tokens_after": 15374,
+          "finish_reason": "stop",
+          "tool_call_count": 0,
+          "content": "C517050",
+          "retries": 0,
+          "kv_cache_precision_sent": "int8",
+          "trace_matched": true,
+          "decode_steps": 8,
+          "prefill_records": 8,
+          "decode_batch_sizes": {
+            "1": 8
+          },
+          "graph_replays": 8,
+          "graph_fallbacks": 0,
+          "graph_fallback_reasons": {},
+          "actual_kv_formats": [
+            "int8"
+          ],
+          "executed_formats": [
+            "int8"
+          ],
+          "native_c8_decode_layers_max": 8,
+          "fia_calls_max": 8
+        }
+      ],
+      "model_rounds": 2,
+      "model_seconds": 1.770288,
+      "tool_seconds": 0.00043,
+      "retry_seconds": 0.0,
+      "retries": 0,
+      "total_seconds": 1.770764,
+      "overhead_seconds": 4.7e-05,
+      "decode_steps": 34,
+      "decode_batch_sizes": {
+        "1": 34
+      },
+      "max_decode_batch": 1,
+      "graph_replays": 34,
+      "graph_fallbacks": 0,
+      "actual_kv_formats": [
+        "int8"
+      ],
+      "executed_formats": [
+        "int8"
+      ]
+    },
+    {
+      "id": "lc16k-tool_refill_16k-holdout-begin-04",
+      "task": "tool_refill_16k",
+      "difficulty": "hard",
+      "risk": "low",
+      "input_chars": 76,
+      "fixture_chars": 18480,
+      "answer": "C142659",
+      "expected": "C142659",
+      "answer_match": true,
+      "required_tool": "read_file",
+      "required_tool_ok": true,
+      "completed": true,
+      "task_success": true,
+      "error": null,
+      "rounds": [
+        {
+          "round": 1,
+          "request_id": "chatcmpl-8c968564a06e883a",
+          "prompt_tokens": 364,
+          "completion_tokens": 26,
+          "context_tokens_before": 364,
+          "context_tokens_after": 390,
+          "finish_reason": "tool_calls",
+          "tool_call_count": 1,
+          "content": null,
+          "retries": 0,
+          "kv_cache_precision_sent": "int8",
+          "trace_matched": true,
+          "decode_steps": 26,
+          "prefill_records": 1,
+          "decode_batch_sizes": {
+            "1": 26
+          },
+          "graph_replays": 26,
+          "graph_fallbacks": 0,
+          "graph_fallback_reasons": {},
+          "actual_kv_formats": [
+            "int8"
+          ],
+          "executed_formats": [
+            "int8"
+          ],
+          "native_c8_decode_layers_max": 8,
+          "fia_calls_max": 8
+        },
+        {
+          "round": 2,
+          "request_id": "chatcmpl-971d7b137e5cb35d",
+          "prompt_tokens": 15366,
+          "completion_tokens": 8,
+          "context_tokens_before": 15366,
+          "context_tokens_after": 15374,
+          "finish_reason": "stop",
+          "tool_call_count": 0,
+          "content": "C142659",
+          "retries": 0,
+          "kv_cache_precision_sent": "int8",
+          "trace_matched": true,
+          "decode_steps": 8,
+          "prefill_records": 8,
+          "decode_batch_sizes": {
+            "1": 8
+          },
+          "graph_replays": 8,
+          "graph_fallbacks": 0,
+          "graph_fallback_reasons": {},
+          "actual_kv_formats": [
+            "int8"
+          ],
+          "executed_formats": [
+            "int8"
+          ],
+          "native_c8_decode_layers_max": 8,
+          "fia_calls_max": 8
+        }
+      ],
+      "model_rounds": 2,
+      "model_seconds": 1.765314,
+      "tool_seconds": 0.000451,
+      "retry_seconds": 0.0,
+      "retries": 0,
+      "total_seconds": 1.76581,
+      "overhead_seconds": 4.5e-05,
+      "decode_steps": 34,
+      "decode_batch_sizes": {
+        "1": 34
+      },
+      "max_decode_batch": 1,
+      "graph_replays": 34,
+      "graph_fallbacks": 0,
+      "actual_kv_formats": [
+        "int8"
+      ],
+      "executed_formats": [
+        "int8"
+      ]
+    },
+    {
+      "id": "lc16k-tool_refill_16k-holdout-middle-01",
+      "task": "tool_refill_16k",
+      "difficulty": "hard",
+      "risk": "low",
+      "input_chars": 76,
+      "fixture_chars": 18480,
+      "answer": "C468009",
+      "expected": "C468009",
+      "answer_match": true,
+      "required_tool": "read_file",
+      "required_tool_ok": true,
+      "completed": true,
+      "task_success": true,
+      "error": null,
+      "rounds": [
+        {
+          "round": 1,
+          "request_id": "chatcmpl-8cc9b97a13ceceea",
+          "prompt_tokens": 364,
+          "completion_tokens": 26,
+          "context_tokens_before": 364,
+          "context_tokens_after": 390,
+          "finish_reason": "tool_calls",
+          "tool_call_count": 1,
+          "content": null,
+          "retries": 0,
+          "kv_cache_precision_sent": "int8",
+          "trace_matched": true,
+          "decode_steps": 26,
+          "prefill_records": 1,
+          "decode_batch_sizes": {
+            "1": 26
+          },
+          "graph_replays": 26,
+          "graph_fallbacks": 0,
+          "graph_fallback_reasons": {},
+          "actual_kv_formats": [
+            "int8"
+          ],
+          "executed_formats": [
+            "int8"
+          ],
+          "native_c8_decode_layers_max": 8,
+          "fia_calls_max": 8
+        },
+        {
+          "round": 2,
+          "request_id": "chatcmpl-aedf72e650458918",
+          "prompt_tokens": 15366,
+          "completion_tokens": 8,
+          "context_tokens_before": 15366,
+          "context_tokens_after": 15374,
+          "finish_reason": "stop",
+          "tool_call_count": 0,
+          "content": "C468009",
+          "retries": 0,
+          "kv_cache_precision_sent": "int8",
+          "trace_matched": true,
+          "decode_steps": 8,
+          "prefill_records": 8,
+          "decode_batch_sizes": {
+            "1": 8
+          },
+          "graph_replays": 8,
+          "graph_fallbacks": 0,
+          "graph_fallback_reasons": {},
+          "actual_kv_formats": [
+            "int8"
+          ],
+          "executed_formats": [
+            "int8"
+          ],
+          "native_c8_decode_layers_max": 8,
+          "fia_calls_max": 8
+        }
+      ],
+      "model_rounds": 2,
+      "model_seconds": 1.766204,
+      "tool_seconds": 0.000432,
+      "retry_seconds": 0.0,
+      "retries": 0,
+      "total_seconds": 1.766682,
+      "overhead_seconds": 4.7e-05,
+      "decode_steps": 34,
+      "decode_batch_sizes": {
+        "1": 34
+      },
+      "max_decode_batch": 1,
+      "graph_replays": 34,
+      "graph_fallbacks": 0,
+      "actual_kv_formats": [
+        "int8"
+      ],
+      "executed_formats": [
+        "int8"
+      ]
+    },
+    {
+      "id": "lc16k-tool_refill_16k-holdout-middle-02",
+      "task": "tool_refill_16k",
+      "difficulty": "hard",
+      "risk": "low",
+      "input_chars": 76,
+      "fixture_chars": 18480,
+      "answer": "C641307",
+      "expected": "C641307",
+      "answer_match": true,
+      "required_tool": "read_file",
+      "required_tool_ok": true,
+      "completed": true,
+      "task_success": true,
+      "error": null,
+      "rounds": [
+        {
+          "round": 1,
+          "request_id": "chatcmpl-b84c1ddefa398bd1",
+          "prompt_tokens": 364,
+          "completion_tokens": 26,
+          "context_tokens_before": 364,
+          "context_tokens_after": 390,
+          "finish_reason": "tool_calls",
+          "tool_call_count": 1,
+          "content": null,
+          "retries": 0,
+          "kv_cache_precision_sent": "int8",
+          "trace_matched": true,
+          "decode_steps": 26,
+          "prefill_records": 1,
+          "decode_batch_sizes": {
+            "1": 26
+          },
+          "graph_replays": 26,
+          "graph_fallbacks": 0,
+          "graph_fallback_reasons": {},
+          "actual_kv_formats": [
+            "int8"
+          ],
+          "executed_formats": [
+            "int8"
+          ],
+          "native_c8_decode_layers_max": 8,
+          "fia_calls_max": 8
+        },
+        {
+          "round": 2,
+          "request_id": "chatcmpl-9d121d3c19f55b42",
+          "prompt_tokens": 15366,
+          "completion_tokens": 8,
+          "context_tokens_before": 15366,
+          "context_tokens_after": 15374,
+          "finish_reason": "stop",
+          "tool_call_count": 0,
+          "content": "C641307",
+          "retries": 0,
+          "kv_cache_precision_sent": "int8",
+          "trace_matched": true,
+          "decode_steps": 8,
+          "prefill_records": 8,
+          "decode_batch_sizes": {
+            "1": 8
+          },
+          "graph_replays": 8,
+          "graph_fallbacks": 0,
+          "graph_fallback_reasons": {},
+          "actual_kv_formats": [
+            "int8"
+          ],
+          "executed_formats": [
+            "int8"
+          ],
+          "native_c8_decode_layers_max": 8,
+          "fia_calls_max": 8
+        }
+      ],
+      "model_rounds": 2,
+      "model_seconds": 1.769521,
+      "tool_seconds": 0.000436,
+      "retry_seconds": 0.0,
+      "retries": 0,
+      "total_seconds": 1.770003,
+      "overhead_seconds": 4.5e-05,
+      "decode_steps": 34,
+      "decode_batch_sizes": {
+        "1": 34
+      },
+      "max_decode_batch": 1,
+      "graph_replays": 34,
+      "graph_fallbacks": 0,
+      "actual_kv_formats": [
+        "int8"
+      ],
+      "executed_formats": [
+        "int8"
+      ]
+    },
+    {
+      "id": "lc16k-tool_refill_16k-holdout-middle-03",
+      "task": "tool_refill_16k",
+      "difficulty": "hard",
+      "risk": "low",
+      "input_chars": 76,
+      "fixture_chars": 18480,
+      "answer": "C902150",
+      "expected": "C902150",
+      "answer_match": true,
+      "required_tool": "read_file",
+      "required_tool_ok": true,
+      "completed": true,
+      "task_success": true,
+      "error": null,
+      "rounds": [
+        {
+          "round": 1,
+          "request_id": "chatcmpl-bc305a1cfb030c79",
+          "prompt_tokens": 364,
+          "completion_tokens": 26,
+          "context_tokens_before": 364,
+          "context_tokens_after": 390,
+          "finish_reason": "tool_calls",
+          "tool_call_count": 1,
+          "content": null,
+          "retries": 0,
+          "kv_cache_precision_sent": "int8",
+          "trace_matched": true,
+          "decode_steps": 26,
+          "prefill_records": 1,
+          "decode_batch_sizes": {
+            "1": 26
+          },
+          "graph_replays": 26,
+          "graph_fallbacks": 0,
+          "graph_fallback_reasons": {},
+          "actual_kv_formats": [
+            "int8"
+          ],
+          "executed_formats": [
+            "int8"
+          ],
+          "native_c8_decode_layers_max": 8,
+          "fia_calls_max": 8
+        },
+        {
+          "round": 2,
+          "request_id": "chatcmpl-96231087da2974c2",
+          "prompt_tokens": 15366,
+          "completion_tokens": 8,
+          "context_tokens_before": 15366,
+          "context_tokens_after": 15374,
+          "finish_reason": "stop",
+          "tool_call_count": 0,
+          "content": "C902150",
+          "retries": 0,
+          "kv_cache_precision_sent": "int8",
+          "trace_matched": true,
+          "decode_steps": 8,
+          "prefill_records": 8,
+          "decode_batch_sizes": {
+            "1": 8
+          },
+          "graph_replays": 8,
+          "graph_fallbacks": 0,
+          "graph_fallback_reasons": {},
+          "actual_kv_formats": [
+            "int8"
+          ],
+          "executed_formats": [
+            "int8"
+          ],
+          "native_c8_decode_layers_max": 8,
+          "fia_calls_max": 8
+        }
+      ],
+      "model_rounds": 2,
+      "model_seconds": 1.76625,
+      "tool_seconds": 0.000418,
+      "retry_seconds": 0.0,
+      "retries": 0,
+      "total_seconds": 1.766713,
+      "overhead_seconds": 4.5e-05,
+      "decode_steps": 34,
+      "decode_batch_sizes": {
+        "1": 34
+      },
+      "max_decode_batch": 1,
+      "graph_replays": 34,
+      "graph_fallbacks": 0,
+      "actual_kv_formats": [
+        "int8"
+      ],
+      "executed_formats": [
+        "int8"
+      ]
+    },
+    {
+      "id": "lc16k-tool_refill_16k-holdout-middle-04",
+      "task": "tool_refill_16k",
+      "difficulty": "hard",
+      "risk": "low",
+      "input_chars": 76,
+      "fixture_chars": 18480,
+      "answer": "C945600",
+      "expected": "C945600",
+      "answer_match": true,
+      "required_tool": "read_file",
+      "required_tool_ok": true,
+      "completed": true,
+      "task_success": true,
+      "error": null,
+      "rounds": [
+        {
+          "round": 1,
+          "request_id": "chatcmpl-9e2595d3a51ff85a",
+          "prompt_tokens": 364,
+          "completion_tokens": 26,
+          "context_tokens_before": 364,
+          "context_tokens_after": 390,
+          "finish_reason": "tool_calls",
+          "tool_call_count": 1,
+          "content": null,
+          "retries": 0,
+          "kv_cache_precision_sent": "int8",
+          "trace_matched": true,
+          "decode_steps": 26,
+          "prefill_records": 1,
+          "decode_batch_sizes": {
+            "1": 26
+          },
+          "graph_replays": 26,
+          "graph_fallbacks": 0,
+          "graph_fallback_reasons": {},
+          "actual_kv_formats": [
+            "int8"
+          ],
+          "executed_formats": [
+            "int8"
+          ],
+          "native_c8_decode_layers_max": 8,
+          "fia_calls_max": 8
+        },
+        {
+          "round": 2,
+          "request_id": "chatcmpl-9fa0b57134999297",
+          "prompt_tokens": 15366,
+          "completion_tokens": 8,
+          "context_tokens_before": 15366,
+          "context_tokens_after": 15374,
+          "finish_reason": "stop",
+          "tool_call_count": 0,
+          "content": "C945600",
+          "retries": 0,
+          "kv_cache_precision_sent": "int8",
+          "trace_matched": true,
+          "decode_steps": 8,
+          "prefill_records": 8,
+          "decode_batch_sizes": {
+            "1": 8
+          },
+          "graph_replays": 8,
+          "graph_fallbacks": 0,
+          "graph_fallback_reasons": {},
+          "actual_kv_formats": [
+            "int8"
+          ],
+          "executed_formats": [
+            "int8"
+          ],
+          "native_c8_decode_layers_max": 8,
+          "fia_calls_max": 8
+        }
+      ],
+      "model_rounds": 2,
+      "model_seconds": 1.766068,
+      "tool_seconds": 0.000426,
+      "retry_seconds": 0.0,
+      "retries": 0,
+      "total_seconds": 1.766541,
+      "overhead_seconds": 4.7e-05,
+      "decode_steps": 34,
+      "decode_batch_sizes": {
+        "1": 34
+      },
+      "max_decode_batch": 1,
+      "graph_replays": 34,
+      "graph_fallbacks": 0,
+      "actual_kv_formats": [
+        "int8"
+      ],
+      "executed_formats": [
+        "int8"
+      ]
+    },
+    {
+      "id": "lc16k-tool_refill_16k-holdout-end-01",
+      "task": "tool_refill_16k",
+      "difficulty": "hard",
+      "risk": "low",
+      "input_chars": 76,
+      "fixture_chars": 18480,
+      "answer": "C350083",
+      "expected": "C350083",
+      "answer_match": true,
+      "required_tool": "read_file",
+      "required_tool_ok": true,
+      "completed": true,
+      "task_success": true,
+      "error": null,
+      "rounds": [
+        {
+          "round": 1,
+          "request_id": "chatcmpl-8632c7212980278b",
+          "prompt_tokens": 364,
+          "completion_tokens": 26,
+          "context_tokens_before": 364,
+          "context_tokens_after": 390,
+          "finish_reason": "tool_calls",
+          "tool_call_count": 1,
+          "content": null,
+          "retries": 0,
+          "kv_cache_precision_sent": "int8",
+          "trace_matched": true,
+          "decode_steps": 26,
+          "prefill_records": 1,
+          "decode_batch_sizes": {
+            "1": 26
+          },
+          "graph_replays": 26,
+          "graph_fallbacks": 0,
+          "graph_fallback_reasons": {},
+          "actual_kv_formats": [
+            "int8"
+          ],
+          "executed_formats": [
+            "int8"
+          ],
+          "native_c8_decode_layers_max": 8,
+          "fia_calls_max": 8
+        },
+        {
+          "round": 2,
+          "request_id": "chatcmpl-abc7eaa2b938d6b2",
+          "prompt_tokens": 15366,
+          "completion_tokens": 8,
+          "context_tokens_before": 15366,
+          "context_tokens_after": 15374,
+          "finish_reason": "stop",
+          "tool_call_count": 0,
+          "content": "C350083",
+          "retries": 0,
+          "kv_cache_precision_sent": "int8",
+          "trace_matched": true,
+          "decode_steps": 8,
+          "prefill_records": 8,
+          "decode_batch_sizes": {
+            "1": 8
+          },
+          "graph_replays": 8,
+          "graph_fallbacks": 0,
+          "graph_fallback_reasons": {},
+          "actual_kv_formats": [
+            "int8"
+          ],
+          "executed_formats": [
+            "int8"
+          ],
+          "native_c8_decode_layers_max": 8,
+          "fia_calls_max": 8
+        }
+      ],
+      "model_rounds": 2,
+      "model_seconds": 1.770451,
+      "tool_seconds": 0.000416,
+      "retry_seconds": 0.0,
+      "retries": 0,
+      "total_seconds": 1.770913,
+      "overhead_seconds": 4.6e-05,
+      "decode_steps": 34,
+      "decode_batch_sizes": {
+        "1": 34
+      },
+      "max_decode_batch": 1,
+      "graph_replays": 34,
+      "graph_fallbacks": 0,
+      "actual_kv_formats": [
+        "int8"
+      ],
+      "executed_formats": [
+        "int8"
+      ]
+    },
+    {
+      "id": "lc16k-tool_refill_16k-holdout-end-02",
+      "task": "tool_refill_16k",
+      "difficulty": "hard",
+      "risk": "low",
+      "input_chars": 76,
+      "fixture_chars": 18480,
+      "answer": "C866887",
+      "expected": "C866887",
+      "answer_match": true,
+      "required_tool": "read_file",
+      "required_tool_ok": true,
+      "completed": true,
+      "task_success": true,
+      "error": null,
+      "rounds": [
+        {
+          "round": 1,
+          "request_id": "chatcmpl-819603bac490ff1f",
+          "prompt_tokens": 364,
+          "completion_tokens": 26,
+          "context_tokens_before": 364,
+          "context_tokens_after": 390,
+          "finish_reason": "tool_calls",
+          "tool_call_count": 1,
+          "content": null,
+          "retries": 0,
+          "kv_cache_precision_sent": "int8",
+          "trace_matched": true,
+          "decode_steps": 26,
+          "prefill_records": 1,
+          "decode_batch_sizes": {
+            "1": 26
+          },
+          "graph_replays": 26,
+          "graph_fallbacks": 0,
+          "graph_fallback_reasons": {},
+          "actual_kv_formats": [
+            "int8"
+          ],
+          "executed_formats": [
+            "int8"
+          ],
+          "native_c8_decode_layers_max": 8,
+          "fia_calls_max": 8
+        },
+        {
+          "round": 2,
+          "request_id": "chatcmpl-ae978df3b3c0cec2",
+          "prompt_tokens": 15366,
+          "completion_tokens": 8,
+          "context_tokens_before": 15366,
+          "context_tokens_after": 15374,
+          "finish_reason": "stop",
+          "tool_call_count": 0,
+          "content": "C866887",
+          "retries": 0,
+          "kv_cache_precision_sent": "int8",
+          "trace_matched": true,
+          "decode_steps": 8,
+          "prefill_records": 8,
+          "decode_batch_sizes": {
+            "1": 8
+          },
+          "graph_replays": 8,
+          "graph_fallbacks": 0,
+          "graph_fallback_reasons": {},
+          "actual_kv_formats": [
+            "int8"
+          ],
+          "executed_formats": [
+            "int8"
+          ],
+          "native_c8_decode_layers_max": 8,
+          "fia_calls_max": 8
+        }
+      ],
+      "model_rounds": 2,
+      "model_seconds": 1.768887,
+      "tool_seconds": 0.000426,
+      "retry_seconds": 0.0,
+      "retries": 0,
+      "total_seconds": 1.769359,
+      "overhead_seconds": 4.6e-05,
+      "decode_steps": 34,
+      "decode_batch_sizes": {
+        "1": 34
+      },
+      "max_decode_batch": 1,
+      "graph_replays": 34,
+      "graph_fallbacks": 0,
+      "actual_kv_formats": [
+        "int8"
+      ],
+      "executed_formats": [
+        "int8"
+      ]
+    },
+    {
+      "id": "lc16k-tool_refill_16k-holdout-end-03",
+      "task": "tool_refill_16k",
+      "difficulty": "hard",
+      "risk": "low",
+      "input_chars": 76,
+      "fixture_chars": 18480,
+      "answer": "C598086",
+      "expected": "C598086",
+      "answer_match": true,
+      "required_tool": "read_file",
+      "required_tool_ok": true,
+      "completed": true,
+      "task_success": true,
+      "error": null,
+      "rounds": [
+        {
+          "round": 1,
+          "request_id": "chatcmpl-822a767f2ef75115",
+          "prompt_tokens": 364,
+          "completion_tokens": 26,
+          "context_tokens_before": 364,
+          "context_tokens_after": 390,
+          "finish_reason": "tool_calls",
+          "tool_call_count": 1,
+          "content": null,
+          "retries": 0,
+          "kv_cache_precision_sent": "int8",
+          "trace_matched": true,
+          "decode_steps": 26,
+          "prefill_records": 1,
+          "decode_batch_sizes": {
+            "1": 26
+          },
+          "graph_replays": 26,
+          "graph_fallbacks": 0,
+          "graph_fallback_reasons": {},
+          "actual_kv_formats": [
+            "int8"
+          ],
+          "executed_formats": [
+            "int8"
+          ],
+          "native_c8_decode_layers_max": 8,
+          "fia_calls_max": 8
+        },
+        {
+          "round": 2,
+          "request_id": "chatcmpl-910c5efb150aa7b3",
+          "prompt_tokens": 15366,
+          "completion_tokens": 8,
+          "context_tokens_before": 15366,
+          "context_tokens_after": 15374,
+          "finish_reason": "stop",
+          "tool_call_count": 0,
+          "content": "C598086",
+          "retries": 0,
+          "kv_cache_precision_sent": "int8",
+          "trace_matched": true,
+          "decode_steps": 8,
+          "prefill_records": 8,
+          "decode_batch_sizes": {
+            "1": 8
+          },
+          "graph_replays": 8,
+          "graph_fallbacks": 0,
+          "graph_fallback_reasons": {},
+          "actual_kv_formats": [
+            "int8"
+          ],
+          "executed_formats": [
+            "int8"
+          ],
+          "native_c8_decode_layers_max": 8,
+          "fia_calls_max": 8
+        }
+      ],
+      "model_rounds": 2,
+      "model_seconds": 1.764747,
+      "tool_seconds": 0.000414,
+      "retry_seconds": 0.0,
+      "retries": 0,
+      "total_seconds": 1.765206,
+      "overhead_seconds": 4.5e-05,
+      "decode_steps": 34,
+      "decode_batch_sizes": {
+        "1": 34
+      },
+      "max_decode_batch": 1,
+      "graph_replays": 34,
+      "graph_fallbacks": 0,
+      "actual_kv_formats": [
+        "int8"
+      ],
+      "executed_formats": [
+        "int8"
+      ]
+    },
+    {
+      "id": "lc16k-tool_refill_16k-holdout-end-04",
+      "task": "tool_refill_16k",
+      "difficulty": "hard",
+      "risk": "low",
+      "input_chars": 76,
+      "fixture_chars": 18480,
+      "answer": "C171175",
+      "expected": "C171175",
+      "answer_match": true,
+      "required_tool": "read_file",
+      "required_tool_ok": true,
+      "completed": true,
+      "task_success": true,
+      "error": null,
+      "rounds": [
+        {
+          "round": 1,
+          "request_id": "chatcmpl-ad75c1103d5d172c",
+          "prompt_tokens": 364,
+          "completion_tokens": 26,
+          "context_tokens_before": 364,
+          "context_tokens_after": 390,
+          "finish_reason": "tool_calls",
+          "tool_call_count": 1,
+          "content": null,
+          "retries": 0,
+          "kv_cache_precision_sent": "int8",
+          "trace_matched": true,
+          "decode_steps": 26,
+          "prefill_records": 1,
+          "decode_batch_sizes": {
+            "1": 26
+          },
+          "graph_replays": 26,
+          "graph_fallbacks": 0,
+          "graph_fallback_reasons": {},
+          "actual_kv_formats": [
+            "int8"
+          ],
+          "executed_formats": [
+            "int8"
+          ],
+          "native_c8_decode_layers_max": 8,
+          "fia_calls_max": 8
+        },
+        {
+          "round": 2,
+          "request_id": "chatcmpl-829745fcbb7cfcda",
+          "prompt_tokens": 15366,
+          "completion_tokens": 8,
+          "context_tokens_before": 15366,
+          "context_tokens_after": 15374,
+          "finish_reason": "stop",
+          "tool_call_count": 0,
+          "content": "C171175",
+          "retries": 0,
+          "kv_cache_precision_sent": "int8",
+          "trace_matched": true,
+          "decode_steps": 8,
+          "prefill_records": 8,
+          "decode_batch_sizes": {
+            "1": 8
+          },
+          "graph_replays": 8,
+          "graph_fallbacks": 0,
+          "graph_fallback_reasons": {},
+          "actual_kv_formats": [
+            "int8"
+          ],
+          "executed_formats": [
+            "int8"
+          ],
+          "native_c8_decode_layers_max": 8,
+          "fia_calls_max": 8
+        }
+      ],
+      "model_rounds": 2,
+      "model_seconds": 1.765115,
+      "tool_seconds": 0.000419,
+      "retry_seconds": 0.0,
+      "retries": 0,
+      "total_seconds": 1.765581,
+      "overhead_seconds": 4.7e-05,
+      "decode_steps": 34,
+      "decode_batch_sizes": {
+        "1": 34
+      },
+      "max_decode_batch": 1,
+      "graph_replays": 34,
+      "graph_fallbacks": 0,
+      "actual_kv_formats": [
+        "int8"
+      ],
+      "executed_formats": [
+        "int8"
+      ]
+    }
+  ],
+  "runtime_stamp": {
+    "runtime_dir_label": "pr60/vllm-ascend-joint",
+    "git_head": "df2e83b58148260344f4cdd4c8441326e6dbde85",
+    "git_branch": "goal/pr60-joint",
+    "git_status_porcelain": [],
+    "dirty_summary": "clean",
+    "vllm_head_expected": "08bdd9040dae60bc38b6ff925f0237a8b7ba62f3",
+    "calibration_sha256": "bb40fad78001dd68db90e0bd5f724b6fbaa31d169de2097dc6ba8c609d919650",
+    "hardware_profile": "910B4-32GiB"
+  }
+}

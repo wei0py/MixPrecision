@@ -1,0 +1,466 @@
+{
+  "runtime_stamp": {
+    "runtime_dir_label": "pr60/vllm-ascend-joint",
+    "git_head": "df2e83b58148260344f4cdd4c8441326e6dbde85",
+    "git_branch": "goal/pr60-joint",
+    "git_status_porcelain": [],
+    "dirty_summary": "clean",
+    "vllm_head_expected": "08bdd9040dae60bc38b6ff925f0237a8b7ba62f3",
+    "calibration_sha256": "bb40fad78001dd68db90e0bd5f724b6fbaa31d169de2097dc6ba8c609d919650",
+    "hardware_profile": "910B4-32GiB"
+  },
+  "missing_target_c4": {
+    "injection": "VLLM_ASCEND_TEST_NATIVE_C8_GRAPH_MISSING_TARGET_TP_RANK=1 REQS=4 (rank1 lacks only c4 shape; other shapes valid)",
+    "client_batches": {
+      "warm1": {
+        "requests": 1,
+        "ok": 1
+      },
+      "batch1": {
+        "requests": 1,
+        "ok": 1
+      },
+      "batch3_pad_c4": {
+        "requests": 3,
+        "ok": 3
+      },
+      "batch4_c4": {
+        "requests": 4,
+        "ok": 4
+      },
+      "batch8_c8": {
+        "requests": 8,
+        "ok": 8
+      }
+    },
+    "per_rank": {
+      "0": {
+        "c60-warm": {
+          "decode_steps": 15,
+          "descriptors_decisions": {
+            "(1, 1, 1, True, None, True, 'replay')": 15
+          },
+          "graph_replayed": {
+            "True": 15
+          },
+          "fallback_reasons": {
+            "None": 15
+          },
+          "sync_success_calls": 15,
+          "sync_mean_ms": 5.0276
+        },
+        "c60-b1": {
+          "decode_steps": 15,
+          "descriptors_decisions": {
+            "(1, 1, 1, True, None, True, 'replay')": 15
+          },
+          "graph_replayed": {
+            "True": 15
+          },
+          "fallback_reasons": {
+            "None": 15
+          },
+          "sync_success_calls": 15,
+          "sync_mean_ms": 4.6501
+        },
+        "c60-b3": {
+          "decode_steps": 15,
+          "descriptors_decisions": {
+            "(4, 4, 1, True, None, False, 'native_c8_graph_peer_unavailable')": 15
+          },
+          "graph_replayed": {
+            "False": 15
+          },
+          "fallback_reasons": {
+            "native_c8_graph_peer_unavailable": 15
+          },
+          "sync_success_calls": 15,
+          "sync_mean_ms": 0.7396
+        },
+        "c60-b4": {
+          "decode_steps": 15,
+          "descriptors_decisions": {
+            "(4, 4, 1, True, None, False, 'native_c8_graph_peer_unavailable')": 15
+          },
+          "graph_replayed": {
+            "False": 15
+          },
+          "fallback_reasons": {
+            "native_c8_graph_peer_unavailable": 15
+          },
+          "sync_success_calls": 15,
+          "sync_mean_ms": 1.7495
+        },
+        "c60-b8": {
+          "decode_steps": 17,
+          "descriptors_decisions": {
+            "(None, None, None, None, None, None, None)": 2,
+            "(8, 8, 1, True, None, True, 'replay')": 13,
+            "(4, 4, 1, True, None, False, 'native_c8_graph_peer_unavailable')": 1,
+            "(1, 1, 1, True, None, True, 'replay')": 1
+          },
+          "graph_replayed": {
+            "False": 3,
+            "True": 14
+          },
+          "fallback_reasons": {
+            "prefill": 2,
+            "None": 14,
+            "native_c8_graph_peer_unavailable": 1
+          },
+          "sync_success_calls": 15,
+          "sync_mean_ms": 5.8374
+        }
+      },
+      "1": {
+        "c60-warm": {
+          "decode_steps": 15,
+          "descriptors_decisions": {
+            "(1, 1, 1, True, None, True, 'replay')": 15
+          },
+          "graph_replayed": {
+            "True": 15
+          },
+          "fallback_reasons": {
+            "None": 15
+          },
+          "sync_success_calls": 15,
+          "sync_mean_ms": 5.0045
+        },
+        "c60-b1": {
+          "decode_steps": 15,
+          "descriptors_decisions": {
+            "(1, 1, 1, True, None, True, 'replay')": 15
+          },
+          "graph_replayed": {
+            "True": 15
+          },
+          "fallback_reasons": {
+            "None": 15
+          },
+          "sync_success_calls": 15,
+          "sync_mean_ms": 5.6817
+        },
+        "c60-b3": {
+          "decode_steps": 15,
+          "descriptors_decisions": {
+            "(4, 4, 1, False, 'native_c8_graph_unavailable', False, 'native_c8_graph_unavailable')": 15
+          },
+          "graph_replayed": {
+            "False": 15
+          },
+          "fallback_reasons": {
+            "native_c8_graph_unavailable": 15
+          },
+          "sync_success_calls": 15,
+          "sync_mean_ms": 9.9796
+        },
+        "c60-b4": {
+          "decode_steps": 15,
+          "descriptors_decisions": {
+            "(4, 4, 1, False, 'native_c8_graph_unavailable', False, 'native_c8_graph_unavailable')": 15
+          },
+          "graph_replayed": {
+            "False": 15
+          },
+          "fallback_reasons": {
+            "native_c8_graph_unavailable": 15
+          },
+          "sync_success_calls": 15,
+          "sync_mean_ms": 7.9146
+        },
+        "c60-b8": {
+          "decode_steps": 17,
+          "descriptors_decisions": {
+            "(None, None, None, None, None, None, None)": 2,
+            "(8, 8, 1, True, None, True, 'replay')": 13,
+            "(4, 4, 1, False, 'native_c8_graph_unavailable', False, 'native_c8_graph_unavailable')": 1,
+            "(1, 1, 1, True, None, True, 'replay')": 1
+          },
+          "graph_replayed": {
+            "False": 3,
+            "True": 14
+          },
+          "fallback_reasons": {
+            "prefill": 2,
+            "None": 14,
+            "native_c8_graph_unavailable": 1
+          },
+          "sync_success_calls": 15,
+          "sync_mean_ms": 6.3353
+        }
+      }
+    }
+  },
+  "one_sided_failure": {
+    "injection": "SYNC_FAIL_ONCE=1 SYNC_FAIL_TP_RANK=1 NATIVE_C8_SYNC_TIMEOUT_S=3",
+    "first_request": [
+      {
+        "rid": "c60-fail-0",
+        "ok": false,
+        "status": 500,
+        "error": "{\"error\":{\"message\":\"The server had an error while processing your request.\",\"type\":\"InternalServerError\",\"param\":null,\"code\":500}}",
+        "seconds": 8.031
+      }
+    ],
+    "runlog": [
+      "[10:55:32] START failure server",
+      "READY pid=835427 port=18506 arm=I2A log=pr60/logs/c60-onesided.server.log",
+      "[10:58:52] SEND first request",
+      "[10:59:14] FIRST_CLIENT_DONE rc=0",
+      "[10:59:18] DEAD=1 elapsed=4s health=000",
+      "[10:59:19] START recovery server",
+      "READY pid=844943 port=18506 arm=I2A log=pr60/logs/c60-recover.server.log",
+      "[11:02:58] RECOVER_CLIENT_DONE rc=0",
+      "[11:03:03] DONE"
+    ],
+    "rank1_injected_error_count": 2,
+    "rank0_watchdog_timeout_count": 1,
+    "engine_core_error_count": 1,
+    "no_rank_continued": false,
+    "fail_stop_wall_seconds": 4
+  },
+  "recovery_first_batch": {
+    "client_batches": {
+      "first_batch8": {
+        "requests": 8,
+        "ok": 8
+      },
+      "batch3_after": {
+        "requests": 3,
+        "ok": 3
+      }
+    },
+    "per_rank": {
+      "0": {
+        "c60-recover": {
+          "decode_steps": 35,
+          "descriptors_decisions": {
+            "(1, 1, 1, True, None, True, 'replay')": 2,
+            "(None, None, None, None, None, None, None)": 3,
+            "(8, 8, 1, True, None, True, 'replay')": 14,
+            "(4, 4, 1, True, None, True, 'replay')": 14,
+            "(2, 2, 1, True, None, True, 'replay')": 2
+          },
+          "graph_replayed": {
+            "True": 32,
+            "False": 3
+          },
+          "fallback_reasons": {
+            "None": 32,
+            "prefill": 3
+          },
+          "sync_success_calls": 32,
+          "sync_mean_ms": 5.4708
+        },
+        "c60-recover-b3": {
+          "decode_steps": 17,
+          "descriptors_decisions": {
+            "(1, 1, 1, True, None, True, 'replay')": 1,
+            "(None, None, None, None, None, None, None)": 1,
+            "(4, 4, 1, True, None, True, 'replay')": 13,
+            "(2, 2, 1, True, None, True, 'replay')": 2
+          },
+          "graph_replayed": {
+            "True": 16,
+            "False": 1
+          },
+          "fallback_reasons": {
+            "None": 16,
+            "prefill": 1
+          },
+          "sync_success_calls": 16,
+          "sync_mean_ms": 4.9864
+        }
+      },
+      "1": {
+        "c60-recover": {
+          "decode_steps": 35,
+          "descriptors_decisions": {
+            "(1, 1, 1, True, None, True, 'replay')": 2,
+            "(None, None, None, None, None, None, None)": 3,
+            "(8, 8, 1, True, None, True, 'replay')": 14,
+            "(4, 4, 1, True, None, True, 'replay')": 14,
+            "(2, 2, 1, True, None, True, 'replay')": 2
+          },
+          "graph_replayed": {
+            "True": 32,
+            "False": 3
+          },
+          "fallback_reasons": {
+            "None": 32,
+            "prefill": 3
+          },
+          "sync_success_calls": 32,
+          "sync_mean_ms": 6.2853
+        },
+        "c60-recover-b3": {
+          "decode_steps": 17,
+          "descriptors_decisions": {
+            "(1, 1, 1, True, None, True, 'replay')": 1,
+            "(None, None, None, None, None, None, None)": 1,
+            "(4, 4, 1, True, None, True, 'replay')": 13,
+            "(2, 2, 1, True, None, True, 'replay')": 2
+          },
+          "graph_replayed": {
+            "True": 16,
+            "False": 1
+          },
+          "fallback_reasons": {
+            "None": 16,
+            "prefill": 1
+          },
+          "sync_success_calls": 16,
+          "sync_mean_ms": 5.4777
+        }
+      }
+    },
+    "tokens_equal_to_pre_crash_run": true,
+    "output_tokens_first_batch": [
+      [
+        7189,
+        321,
+        460,
+        279,
+        1534,
+        2552,
+        13,
+        220,
+        4310,
+        279,
+        7189,
+        321,
+        460,
+        279,
+        1534,
+        2552
+      ],
+      [
+        7189,
+        321,
+        460,
+        279,
+        1534,
+        2552,
+        13,
+        220,
+        4310,
+        279,
+        7189,
+        321,
+        460,
+        279,
+        1534,
+        2552
+      ],
+      [
+        7189,
+        321,
+        460,
+        279,
+        1534,
+        2552,
+        13,
+        220,
+        4310,
+        279,
+        7189,
+        321,
+        460,
+        279,
+        1534,
+        2552
+      ],
+      [
+        7189,
+        321,
+        460,
+        279,
+        1534,
+        2552,
+        13,
+        220,
+        4310,
+        279,
+        7189,
+        321,
+        460,
+        279,
+        1534,
+        2552
+      ],
+      [
+        7189,
+        321,
+        460,
+        279,
+        1534,
+        2552,
+        13,
+        220,
+        4310,
+        279,
+        7189,
+        321,
+        460,
+        279,
+        1534,
+        2552
+      ],
+      [
+        7189,
+        321,
+        460,
+        279,
+        1534,
+        2552,
+        13,
+        220,
+        4310,
+        279,
+        7189,
+        321,
+        460,
+        279,
+        1534,
+        2552
+      ],
+      [
+        7189,
+        321,
+        460,
+        279,
+        1534,
+        2552,
+        13,
+        220,
+        4310,
+        279,
+        7189,
+        321,
+        460,
+        279,
+        1534,
+        2552
+      ],
+      [
+        7189,
+        321,
+        460,
+        279,
+        1534,
+        2552,
+        13,
+        220,
+        4310,
+        279,
+        7189,
+        321,
+        460,
+        279,
+        1534,
+        2552
+      ]
+    ]
+  }
+}

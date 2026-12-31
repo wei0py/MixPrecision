@@ -1,0 +1,81 @@
+{
+  "inputs": [
+    "q60-holdout-B0.json",
+    "q60-holdout-I2A.json"
+  ],
+  "rows": [
+    {
+      "report": "q60-holdout-B0",
+      "type": "local-agent",
+      "difficulty": "ALL",
+      "n": 24,
+      "completed": 24,
+      "success": 22,
+      "success%": 91.66666666666667,
+      "lost": 0,
+      "gained": 0,
+      "Δpp": 0.0,
+      "lower95pp": null,
+      "mean_s": 1.5690652916666668,
+      "p95_s": 1.746456,
+      "saved%": 0.0,
+      "both_ok": 22,
+      "both_ok_time×": 1.0
+    },
+    {
+      "report": "q60-holdout-B0",
+      "type": "local-agent",
+      "difficulty": "hard",
+      "n": 24,
+      "completed": 24,
+      "success": 22,
+      "success%": 91.66666666666667,
+      "lost": 0,
+      "gained": 0,
+      "Δpp": 0.0,
+      "lower95pp": null,
+      "mean_s": 1.5690652916666668,
+      "p95_s": 1.746456,
+      "saved%": 0.0,
+      "both_ok": 22,
+      "both_ok_time×": 1.0
+    },
+    {
+      "report": "q60-holdout-I2A",
+      "type": "local-agent",
+      "difficulty": "ALL",
+      "n": 24,
+      "completed": 24,
+      "success": 22,
+      "success%": 91.66666666666667,
+      "lost": 0,
+      "gained": 0,
+      "Δpp": 0.0,
+      "lower95pp": -11.734615615494882,
+      "mean_s": 1.5864597083333332,
+      "p95_s": 1.770913,
+      "saved%": -1.1085846305471492,
+      "both_ok": 22,
+      "both_ok_time×": 1.0115522938987254
+    },
+    {
+      "report": "q60-holdout-I2A",
+      "type": "local-agent",
+      "difficulty": "hard",
+      "n": 24,
+      "completed": 24,
+      "success": 22,
+      "success%": 91.66666666666667,
+      "lost": 0,
+      "gained": 0,
+      "Δpp": 0.0,
+      "lower95pp": -11.734615615494882,
+      "mean_s": 1.5864597083333332,
+      "p95_s": 1.770913,
+      "saved%": -1.1085846305471492,
+      "both_ok": 22,
+      "both_ok_time×": 1.0115522938987254
+    }
+  ],
+  "capacity": []
+}

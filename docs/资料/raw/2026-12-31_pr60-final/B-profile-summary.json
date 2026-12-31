@@ -1,0 +1,332 @@
+{
+  "runtime_stamp": {
+    "runtime_dir_label": "pr60/vllm-ascend-joint",
+    "git_head": "df2e83b58148260344f4cdd4c8441326e6dbde85",
+    "git_branch": "goal/pr60-joint",
+    "git_status_porcelain": [],
+    "dirty_summary": "clean",
+    "vllm_head_expected": "08bdd9040dae60bc38b6ff925f0237a8b7ba62f3",
+    "calibration_sha256": "bb40fad78001dd68db90e0bd5f724b6fbaa31d169de2097dc6ba8c609d919650",
+    "hardware_profile": "910B4-32GiB"
+  },
+  "arms": {
+    "B2A": {
+      "profile": {
+        "step_trace_ms": {
+          "Computing": 4028.016,
+          "Free": 27.017,
+          "Stage": 4055.034,
+          "Preparing": 0.959
+        },
+        "profiled_decode_steps": 171,
+        "device_free_pct": 0.666,
+        "device_free_ms_per_step": 0.158,
+        "computing_ms_per_step": 23.5557,
+        "kernel_count": 89775,
+        "kernel_total_ms": 4028.016,
+        "fia_kernel": {
+          "name": "aclnnFusedInferAttentionScoreV3_FusedInferAttentionScore_FusedInferAttentionScore",
+          "calls": 1368,
+          "total_ms": 1058.182,
+          "ms_per_decode_step": 6.1882,
+          "share_of_computing_pct": 26.271
+        },
+        "host_self_total_ms": 668.877,
+        "host_self_ms_per_step": 3.9116,
+        "operator_count": 62244,
+        "fia_update_op_count": 1368,
+        "fia_update_host_self_ms": 239.222,
+        "fia_update_host_self_ms_per_step": 1.399,
+        "top_kernels": {
+          "aclnnMatmul_MatMulCommon_MatMulV2": {
+            "count": 26163,
+            "ms": 2428.171
+          },
+          "aclnnFusedInferAttentionScoreV3_FusedInferAttentionScore_FusedInferAttentionScore": {
+            "count": 1368,
+            "ms": 1058.182
+          },
+          "aclnnRecurrentGatedDeltaRuleV2_RecurrentGatedDeltaRuleV2_RecurrentGatedDeltaRule": {
+            "count": 4104,
+            "ms": 199.485
+          },
+          "CausalConv1d": {
+            "count": 4104,
+            "ms": 62.753
+          },
+          "aclnnAddRmsNorm_AddRmsNorm_AddRmsNorm": {
+            "count": 10944,
+            "ms": 42.378
+          },
+          "SwiGlu": {
+            "count": 5472,
+            "ms": 41.578
+          },
+          "aclnnIndex_IndexAiCore_Index": {
+            "count": 1881,
+            "ms": 30.833
+          },
+          "aclnnAdds_AddAiCore_Add": {
+            "count": 13680,
+            "ms": 25.374
+          },
+          "_layer_norm_fwd_1pass_kernel_npu": {
+            "count": 4104,
+            "ms": 25.149
+          },
+          "_categorical_sample_kernel": {
+            "count": 171,
+            "ms": 14.62
+          },
+          "aclnnMul_MulAiCore_Mul": {
+            "count": 1368,
+            "ms": 13.128
+          },
+          "fused_gdn_prepare_kernel": {
+            "count": 4104,
+            "ms": 12.778
+          }
+        }
+      },
+      "trace": {
+        "full": {
+          "counts": {
+            "prefill_only": 16,
+            "pure_decode_replay": 4950,
+            "mixed_prefill_decode_fallback": 255
+          },
+          "pure_decode_batch_sizes": {
+            "1": 1031,
+            "8": 3864,
+            "7": 15,
+            "6": 8,
+            "5": 8,
+            "4": 8,
+            "3": 8,
+            "2": 8
+          },
+          "prefill_only": {
+            "forward_mean_ms": 87.562,
+            "forward_max_ms": 121.601,
+            "fia_sum": 0,
+            "formats": {
+              "bf16": 16
+            }
+          },
+          "pure_decode_replay": {
+            "forward_mean_ms": 7.163,
+            "forward_max_ms": 27.836,
+            "fia_sum": 39600,
+            "formats": {
+              "bf16": 4950
+            }
+          },
+          "mixed_prefill_decode_fallback": {
+            "forward_mean_ms": 102.373,
+            "forward_max_ms": 115.42,
+            "fia_sum": 0,
+            "formats": {
+              "bf16": 255
+            }
+          }
+        },
+        "slice": {
+          "counts": {
+            "pure_decode_replay": 205
+          },
+          "pure_decode_batch_sizes": {
+            "8": 205
+          },
+          "pure_decode_replay": {
+            "forward_mean_ms": 8.935,
+            "forward_max_ms": 14.399,
+            "fia_sum": 1640,
+            "formats": {
+              "bf16": 205
+            }
+          }
+        },
+        "queue": {
+          "wait_peak": 7.0,
+          "running_peak": 8.0,
+          "preemptions": 0.0,
+          "kv_peak": 0.4298
+        }
+      }
+    },
+    "I2A": {
+      "profile": {
+        "step_trace_ms": {
+          "Computing": 4040.266,
+          "Free": 28.699,
+          "Stage": 4068.965,
+          "Preparing": 1.162
+        },
+        "profiled_decode_steps": 174,
+        "device_free_pct": 0.705,
+        "device_free_ms_per_step": 0.1649,
+        "computing_ms_per_step": 23.2199,
+        "kernel_count": 112230,
+        "kernel_total_ms": 4040.266,
+        "fia_kernel": {
+          "name": "aclnnFusedInferAttentionScoreV3_FusedInferAttentionScore_FusedInferAttentionScore",
+          "calls": 1392,
+          "total_ms": 831.141,
+          "ms_per_decode_step": 4.7767,
+          "share_of_computing_pct": 20.571
+        },
+        "host_self_total_ms": 743.461,
+        "host_self_ms_per_step": 4.2728,
+        "operator_count": 63336,
+        "fia_update_op_count": 1392,
+        "fia_update_host_self_ms": 281.742,
+        "fia_update_host_self_ms_per_step": 1.6192,
+        "top_kernels": {
+          "aclnnMatmul_MatMulCommon_MatMulV2": {
+            "count": 26622,
+            "ms": 2484.589
+          },
+          "aclnnFusedInferAttentionScoreV3_FusedInferAttentionScore_FusedInferAttentionScore": {
+            "count": 1392,
+            "ms": 831.141
+          },
+          "aclnnRecurrentGatedDeltaRuleV2_RecurrentGatedDeltaRuleV2_RecurrentGatedDeltaRule": {
+            "count": 4176,
+            "ms": 204.382
+          },
+          "ScatterUpdate": {
+            "count": 2784,
+            "ms": 100.988
+          },
+          "CausalConv1d": {
+            "count": 4176,
+            "ms": 70.742
+          },
+          "aclnnAddRmsNorm_AddRmsNorm_AddRmsNorm": {
+            "count": 11136,
+            "ms": 43.148
+          },
+          "SwiGlu": {
+            "count": 5568,
+            "ms": 41.855
+          },
+          "aclnnIndex_IndexAiCore_Index": {
+            "count": 1914,
+            "ms": 28.542
+          },
+          "aclnnMul_MulAiCore_Mul": {
+            "count": 4176,
+            "ms": 28.039
+          },
+          "_layer_norm_fwd_1pass_kernel_npu": {
+            "count": 4176,
+            "ms": 26.131
+          },
+          "aclnnAdds_AddAiCore_Add": {
+            "count": 13920,
+            "ms": 25.801
+          },
+          "aclnnInplaceCopy_CastAiCore_Cast": {
+            "count": 7308,
+            "ms": 19.381
+          }
+        }
+      },
+      "trace": {
+        "full": {
+          "counts": {
+            "prefill_only": 16,
+            "pure_decode_replay": 4952,
+            "mixed_prefill_decode_fallback": 253
+          },
+          "pure_decode_batch_sizes": {
+            "1": 1031,
+            "8": 3866,
+            "7": 15,
+            "6": 8,
+            "5": 8,
+            "4": 8,
+            "3": 8,
+            "2": 8
+          },
+          "prefill_only": {
+            "forward_mean_ms": 136.345,
+            "forward_max_ms": 158.923,
+            "fia_sum": 128,
+            "formats": {
+              "int8": 16
+            }
+          },
+          "pure_decode_replay": {
+            "forward_mean_ms": 7.48,
+            "forward_max_ms": 18.663,
+            "fia_sum": 39616,
+            "formats": {
+              "int8": 4952
+            }
+          },
+          "mixed_prefill_decode_fallback": {
+            "forward_mean_ms": 148.926,
+            "forward_max_ms": 179.407,
+            "fia_sum": 4048,
+            "formats": {
+              "int8": 253
+            }
+          }
+        },
+        "slice": {
+          "counts": {
+            "pure_decode_replay": 213
+          },
+          "pure_decode_batch_sizes": {
+            "8": 213
+          },
+          "pure_decode_replay": {
+            "forward_mean_ms": 8.689,
+            "forward_max_ms": 14.976,
+            "fia_sum": 1704,
+            "formats": {
+              "int8": 213
+            }
+          }
+        },
+        "queue": {
+          "wait_peak": 7.0,
+          "running_peak": 8.0,
+          "preemptions": 0.0,
+          "kv_peak": 0.4298
+        }
+      }
+    }
+  },
+  "s3_reference": {
+    "B0_tok_s": 248.89,
+    "B2A_tok_s": 250.72,
+    "I2A_tok_s": 251.44,
+    "I2A_to_B0": 1.0102,
+    "I2A_to_B2A": 1.0029,
+    "target_1_20x_B0_tok_s": 298.66,
+    "required_wall_reduction_pct_for_1_20x": 15.81
+  },
+  "analysis": {
+    "profile_slice": "4-5 s steady decode window during full fixed S3 (32x16384/1024 c8) trace run; trace on, profiler only for attribution",
+    "device_free_pct_B2A_I2A": [
+      0.666,
+      0.705
+    ],
+    "fia_share_pct_B2A_I2A": [
+      26.271,
+      20.571
+    ],
+    "fia_ms_per_step_B2A_I2A": [
+      6.1882,
+      4.7767
+    ],
+    "fia_update_host_ms_per_step_B2A_I2A": [
+      1.399,
+      1.6192
+    ],
+    "clear_removable_nonoverlap": "device free <=0.71% of stage; host param-update ops (~1.4-1.6 ms/step) are overlapped by async device work; graph replay/decode path already direct single BNSD FIA kernel with no separate copy/workspace kernels in profile",
+    "stop_decision": "Even optimistic elimination of all device free (<1%) plus a hypothetical 50% FIA reduction (~10% of device time for I2A at 20.6% share) totals ~10.8% < required 15.8% wall reduction; actual removable non-overlap is <=0.7% and model matmul/GDN dominate 67% of device time. Per PR #44 final-round stop condition, stop the sole throughput candidate, no 6 cross-block repeats; keep BF16 default and INT8 disabled."
+  }
+}
