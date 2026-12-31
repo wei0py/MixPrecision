@@ -9,6 +9,19 @@
 - [ ] **M7 · NPU 2、3，双卡与显存**　先实现跨 rank 校验与显存预算，接入 M5/M6 后验证尾批、故障重建及真正的 TP2 混批性能。
 - [ ] **M8 · CPU → 0，质量归因和路由**　复核统计脚本，隔离三道 BF16 退化。先证明有可获益的任务区间，再开发选档规则。
 
+## 交接与认领
+
+在[进度](../进度.md)填负责人、卡位与分支。每个任务只交付一个可关闭候选及其对照。合入文档不代表后端或质量放行。
+
+| 任务 | 第一份交付 | 何时交接 |
+| --- | --- | --- |
+| M5 | 4+4、7+1、1+7、8→3 的逐页对照及各形状历史搬运字节 | 输出一致且稳态零历史搬运后发布同布局 eager SHA，供 M6、M7 和 A3 复用 |
+| M6 | 动态行排列单测、捕获显存、4+4 实际回放计数 | 与 M5 同输入同输出且整步更快才交 M7 |
+| M7 | 两个 rank 的同一步格式、描述符、峰值显存和故障恢复记录 | 默认预算安全后报告真正的混精 S3；纯精度结果单列 |
+| M8 | 配对下界单测、三题归因表、开发集按耗时权重的可获益区间 | 若无实测净收益，交付停止结论，不扩大 INT8 覆盖 |
+
+第一轮证据已在 main：[M1](2026-12-31_mixkv-pr62-m1.md) · [M2](2026-12-31_mixkv-pr62-m2.md) · [M3](2026-12-31_mixkv-pr62-m3.md) · [M4](2026-12-31_mixkv-pr62-m4.md)。以下历史链接锁定原始结果提交。
+
 ## 第一轮结论与边界
 
 | 来源 | 可复核结果 | 决策 |
@@ -23,7 +36,7 @@
 
 - [调度记录](https://github.com/wei0py/MixPrecision/blob/b076c000f422a76f15acd3dc9f5636f2451da4e2/docs/资料/raw/2026-12-31_pr62-m2/M2-sched-trace-summary.json) 有 4174 个混合接纳步，运行前 4+4 共 4039 步，优先覆盖该形状。[部分 trace](https://github.com/wei0py/MixPrecision/blob/b076c000f422a76f15acd3dc9f5636f2451da4e2/docs/资料/raw/2026-12-31_pr62-m2/M2-M0-S3-trace-partial.json) 仅用于区分 prefill 与 mixed_formats，完整吞吐取关 trace 的 32 条请求。不要据此把全部损失归给图回放。
 - [M1 配置](https://github.com/wei0py/MixPrecision/blob/16a83d118f2fd371592c78555c8da434069313f3/docs/资料/raw/2026-12-31_pr62-m1/run-config.json) 的 split_mixed_layout=false。[布局冻结](https://github.com/wei0py/vllm-ascend/blob/df2e83b58148260344f4cdd4c8441326e6dbde85/vllm_ascend/attention/mixed_kv.py#L2252) 在未拆分时会让混合请求走 legacy。[图选择](https://github.com/wei0py/vllm-ascend/blob/df2e83b58148260344f4cdd4c8441326e6dbde85/vllm_ascend/worker/v2/model_runner.py) 对多精度返回 mixed_formats。两处需分开治理。仅开启已有 split 不能证明 BF16 也分页直读，不能恢复混批图。
-- #64–67 为独立回传 PR，未在本轮合并。M8 从 [#65 固定快照](https://github.com/wei0py/MixPrecision/tree/5083878f07b738149f87cac788d3ab88fda88904/dataset) 取 runner、清单与数据，记录 SHA。M5–M7 从联合版开独立分支。所有开关默认关闭，不依赖 #14 排队策略，不修改公共 vLLM 核心。
+- #64–67 已合入 main `c496bff`。M8 直接使用仓库内的 [runner](../../dataset/harness/run_local_agent_baseline.py)、[开发集](../../dataset/pr62-routing-dev.jsonl) 和[冻结清单](../../dataset/pr62-routing-holdout-routed.json)。记录实际运行 SHA。M5–M7 从联合版开独立分支。所有开关默认关闭，不依赖 #14 排队策略，不修改公共 vLLM 核心。
 
 ## M5　优先去掉历史数据搬运
 
