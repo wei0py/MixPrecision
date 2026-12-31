@@ -1,0 +1,10 @@
+{
+  "runtime_dir_label": "pr62/vllm-ascend-m2",
+  "git_head": "8fb803c028c4ae4d186eeb35b9aba07f6bc2fa07",
+  "git_branch": "goal/pr62-m2-batch-wait",
+  "git_status_porcelain": [],
+  "dirty_summary": "clean",
+  "vllm_head_expected": "08bdd9040dae60bc38b6ff925f0237a8b7ba62f3",
+  "calibration_sha256": "bb40fad78001dd68db90e0bd5f724b6fbaa31d169de2097dc6ba8c609d919650",
+  "hardware_profile": "910B4-32GiB"
+}

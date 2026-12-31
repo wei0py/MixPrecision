@@ -1,0 +1,146 @@
+{
+  "lines": 576,
+  "reordered_steps": 3,
+  "restored_fair_order_steps": 0,
+  "preferred_counts": {
+    "bf16": 3
+  },
+  "reorder_examples": [
+    {
+      "step": 73,
+      "preferred": "bf16",
+      "oldest_wait_ms": 10.781,
+      "order_before": [
+        [
+          "cmpl-m2r-burst-0-0-0-9539213b",
+          "int8"
+        ],
+        [
+          "cmpl-m2r-burst-0-1-0-a8690a46",
+          "bf16"
+        ],
+        [
+          "cmpl-m2r-burst-0-2-0-91d596fd",
+          "bf16"
+        ],
+        [
+          "cmpl-m2r-burst-0-3-0-b580568a",
+          "bf16"
+        ]
+      ],
+      "order_after": [
+        [
+          "cmpl-m2r-burst-0-1-0-a8690a46",
+          "bf16"
+        ],
+        [
+          "cmpl-m2r-burst-0-2-0-91d596fd",
+          "bf16"
+        ],
+        [
+          "cmpl-m2r-burst-0-3-0-b580568a",
+          "bf16"
+        ],
+        [
+          "cmpl-m2r-burst-0-0-0-9539213b",
+          "int8"
+        ]
+      ],
+      "running_before": {
+        "bf16": 4,
+        "int8": 0
+      }
+    },
+    {
+      "step": 270,
+      "preferred": "bf16",
+      "oldest_wait_ms": 9.846,
+      "order_before": [
+        [
+          "cmpl-m2r-burst-1-0-0-84865dba",
+          "int8"
+        ],
+        [
+          "cmpl-m2r-burst-1-1-0-b65fcb91",
+          "bf16"
+        ],
+        [
+          "cmpl-m2r-burst-1-2-0-bad8102b",
+          "bf16"
+        ],
+        [
+          "cmpl-m2r-burst-1-3-0-8baad37e",
+          "bf16"
+        ]
+      ],
+      "order_after": [
+        [
+          "cmpl-m2r-burst-1-1-0-b65fcb91",
+          "bf16"
+        ],
+        [
+          "cmpl-m2r-burst-1-2-0-bad8102b",
+          "bf16"
+        ],
+        [
+          "cmpl-m2r-burst-1-3-0-8baad37e",
+          "bf16"
+        ],
+        [
+          "cmpl-m2r-burst-1-0-0-84865dba",
+          "int8"
+        ]
+      ],
+      "running_before": {
+        "bf16": 4,
+        "int8": 0
+      }
+    },
+    {
+      "step": 466,
+      "preferred": "bf16",
+      "oldest_wait_ms": 6.713,
+      "order_before": [
+        [
+          "cmpl-m2r-burst-2-0-0-b80f4341",
+          "int8"
+        ],
+        [
+          "cmpl-m2r-burst-2-1-0-812dba16",
+          "bf16"
+        ],
+        [
+          "cmpl-m2r-burst-2-2-0-97e6c8a2",
+          "bf16"
+        ],
+        [
+          "cmpl-m2r-burst-2-3-0-9408f620",
+          "bf16"
+        ]
+      ],
+      "order_after": [
+        [
+          "cmpl-m2r-burst-2-1-0-812dba16",
+          "bf16"
+        ],
+        [
+          "cmpl-m2r-burst-2-2-0-97e6c8a2",
+          "bf16"
+        ],
+        [
+          "cmpl-m2r-burst-2-3-0-9408f620",
+          "bf16"
+        ],
+        [
+          "cmpl-m2r-burst-2-0-0-b80f4341",
+          "int8"
+        ]
+      ],
+      "running_before": {
+        "bf16": 4,
+        "int8": 0
+      }
+    }
+  ],
+  "note": "NPU integration test: max_num_seqs=4, one bf16 hold request + 4-request burst [int8 oldest, bf16 x3]; reorder admitted pure bf16 batch and delayed int8 within 30.6ms budget; all requests succeeded."
+}
