@@ -99,6 +99,8 @@ def task_work(row):
                 if tools:
                     payload["tools"] = tools
                     payload["tool_choice"] = "auto"
+                if ARGS.kv_cache_precision != "native":
+                    payload["vllm_xargs"] = {"kv_cache_precision": ARGS.kv_cache_precision}
                 data, r, rs, errs, call_seconds = request_with_retry(
                     ARGS.base_url.rstrip("/") + "/v1/chat/completions",
                     payload, ARGS.timeout)
@@ -123,6 +125,9 @@ def task_work(row):
                     "tool_call_count": len(tool_calls),
                     "content": message.get("content"),
                     "retries": r,
+                    "kv_cache_precision_sent": (
+                        None if ARGS.kv_cache_precision == "native" else ARGS.kv_cache_precision
+                    ),
                 }
                 rounds.append(round_info)
                 if tool_calls:
@@ -202,9 +207,10 @@ def task_work(row):
     }
 
 def timed_model_seconds_reconcile(rows, trace_log):
-    # Parse per-rank-0 mixed_kv_forward records from server log and map decode steps by request id prefix.
+    # Parse per-rank-0 mixed_kv_forward records from the server log and map
+    # decode/prefill/execution evidence by response request id prefix.
     if not trace_log or not Path(trace_log).is_file():
-        return {"available": False}
+        return {"available": False, "reason": "trace log missing"}
     forward_records = []
     with open(trace_log, errors="replace") as f:
         for line in f:
@@ -220,29 +226,58 @@ def timed_model_seconds_reconcile(rows, trace_log):
             if rec.get("tp_rank", 0) != 0:
                 continue
             forward_records.append(rec)
-    # Exclude warmup records and track decode batch sizes for real requests.
     real = [r for r in forward_records if r.get("requests") and not all(str(x).startswith("_warmup") for x in r["requests"])]
-    # map response id prefix -> request id set in trace
     rounds = [rd for row in rows for rd in row["rounds"]]
     prefix_to_round = {rd["request_id"]: rd for rd in rounds if rd.get("request_id")}
     step_hist = Counter()
     graph_hits = 0
     graph_misses = 0
     fallback_reasons = Counter()
-    per_request = defaultdict(lambda: {"decode_steps": 0, "batch_sizes": Counter(), "graph_replays": 0,
-                                       "graph_fallbacks": 0})
-    for rec in real:
-        dec = rec.get("decode") or []
-        if not dec:
-            continue
+    format_hist = Counter()
+    exec_format_hist = Counter()
+    max_native_c8_decode_layers = 0
+    max_fia_calls = 0
+    total_history_gathers = 0
+    per_request = defaultdict(lambda: {
+        "decode_steps": 0, "prefill_records": 0, "batch_sizes": Counter(),
+        "graph_replays": 0, "graph_fallbacks": 0, "fallback_reasons": Counter(),
+        "actual_formats": Counter(), "executed_formats": Counter(),
+        "native_c8_decode_layers_max": 0, "fia_calls_max": 0,
+    })
+
+    def match_prefixes(rids):
         matched = []
-        for rid in dec:
-            # internal id is response id plus "-" + 8 hex chars (or exact)
+        for rid in rids or []:
             for prefix in prefix_to_round:
                 if rid == prefix or rid.startswith(prefix + "-"):
-                    matched.append(prefix)
+                    matched.append((prefix, rid))
                     break
-        if not matched:
+        return matched
+
+    for rec in real:
+        matched = match_prefixes(rec.get("requests") or [])
+        dec = rec.get("decode") or []
+        for prefix, rid in matched:
+            st = per_request[prefix]
+            fmt = (rec.get("formats") or {}).get(rid)
+            if isinstance(fmt, list) and fmt:
+                st["actual_formats"][str(fmt[0])] += 1
+                format_hist[str(fmt[0])] += 1
+            for k, v in (rec.get("executed_formats") or {}).items():
+                if v:
+                    st["executed_formats"][k] += 1
+                    exec_format_hist[k] += 1
+            st["native_c8_decode_layers_max"] = max(st["native_c8_decode_layers_max"], int(rec.get("native_c8_decode_layers") or 0))
+            st["fia_calls_max"] = max(st["fia_calls_max"], int(rec.get("fia_calls") or 0))
+        max_native_c8_decode_layers = max(max_native_c8_decode_layers, int(rec.get("native_c8_decode_layers") or 0))
+        max_fia_calls = max(max_fia_calls, int(rec.get("fia_calls") or 0))
+        total_history_gathers += int(rec.get("native_c8_history_gathers") or 0)
+        if not dec:
+            for prefix, _ in matched:
+                per_request[prefix]["prefill_records"] += 1
+            continue
+        decode_matched = match_prefixes(dec)
+        if not decode_matched:
             continue
         b = len(dec)
         step_hist[b] += 1
@@ -252,26 +287,46 @@ def timed_model_seconds_reconcile(rows, trace_log):
         else:
             graph_misses += 1
             fallback_reasons[rec.get("graph_fallback_reason") or "unknown"] += 1
-        for matching in matched:
-            st = per_request[matching]
+        reason = rec.get("graph_fallback_reason") or "unknown"
+        for prefix, _ in decode_matched:
+            st = per_request[prefix]
             st["decode_steps"] += 1
             st["batch_sizes"][b] += 1
             if replayed:
                 st["graph_replays"] += 1
             else:
                 st["graph_fallbacks"] += 1
+                st["fallback_reasons"][reason] += 1
+    with_trace = 0
+    without_trace = 0
     for prefix, rd in prefix_to_round.items():
         st = per_request.get(prefix)
         if st:
+            with_trace += 1
+            rd["trace_matched"] = True
             rd["decode_steps"] = st["decode_steps"]
+            rd["prefill_records"] = st["prefill_records"]
             rd["decode_batch_sizes"] = {str(k): v for k, v in sorted(st["batch_sizes"].items())}
             rd["graph_replays"] = st["graph_replays"]
             rd["graph_fallbacks"] = st["graph_fallbacks"]
+            rd["graph_fallback_reasons"] = dict(sorted(st["fallback_reasons"].items()))
+            rd["actual_kv_formats"] = sorted(st["actual_formats"])
+            rd["executed_formats"] = sorted(st["executed_formats"])
+            rd["native_c8_decode_layers_max"] = st["native_c8_decode_layers_max"]
+            rd["fia_calls_max"] = st["fia_calls_max"]
         else:
+            without_trace += 1
+            rd["trace_matched"] = False
             rd["decode_steps"] = 0
+            rd["prefill_records"] = 0
             rd["decode_batch_sizes"] = {}
             rd["graph_replays"] = 0
             rd["graph_fallbacks"] = 0
+            rd["graph_fallback_reasons"] = {}
+            rd["actual_kv_formats"] = []
+            rd["executed_formats"] = []
+            rd["native_c8_decode_layers_max"] = 0
+            rd["fia_calls_max"] = 0
     for row in rows:
         sizes = Counter()
         for rd in row["rounds"]:
@@ -282,14 +337,23 @@ def timed_model_seconds_reconcile(rows, trace_log):
         row["max_decode_batch"] = max(sizes) if sizes else 0
         row["graph_replays"] = sum(rd.get("graph_replays", 0) for rd in row["rounds"])
         row["graph_fallbacks"] = sum(rd.get("graph_fallbacks", 0) for rd in row["rounds"])
+        row["actual_kv_formats"] = sorted({f for rd in row["rounds"] for f in rd.get("actual_kv_formats", [])})
+        row["executed_formats"] = sorted({f for rd in row["rounds"] for f in rd.get("executed_formats", [])})
     return {
         "available": True,
         "trace_forward_records_rank0": len(forward_records),
         "real_forward_records_rank0": len(real),
+        "requests_with_trace": with_trace,
+        "requests_without_trace": without_trace,
         "decode_step_batch_histogram": {str(k): v for k, v in sorted(step_hist.items())},
         "graph_replays": graph_hits,
         "graph_fallbacks": graph_misses,
         "graph_fallback_reasons": dict(sorted(fallback_reasons.items())),
+        "actual_kv_formats_histogram": dict(sorted(format_hist.items())),
+        "executed_formats_histogram": dict(sorted(exec_format_hist.items())),
+        "max_native_c8_decode_layers": max_native_c8_decode_layers,
+        "max_fia_calls": max_fia_calls,
+        "total_history_gathers": total_history_gathers,
     }
 
 def summarize(rows, trace_summary, meta):
@@ -358,6 +422,7 @@ def main():
     p.add_argument("--trace-log", default="")
     p.add_argument("--output", type=Path, required=True)
     p.add_argument("--tag", default="")
+    p.add_argument("--kv-cache-precision", choices=["native", "bf16", "int8"], default="native")
     ARGS = p.parse_args()
     dataset = [json.loads(line) for line in ARGS.dataset.read_text(encoding="utf-8").splitlines() if line.strip()]
     results = []
@@ -385,6 +450,7 @@ def main():
         "max_model_rounds": "2 for tool tasks, 1 otherwise",
         "max_tokens": 128,
         "temperature": 0,
+        "kv_cache_precision": ARGS.kv_cache_precision,
     }
     summary = summarize(results, trace_summary, meta)
     ARGS.output.parent.mkdir(parents=True, exist_ok=True)
