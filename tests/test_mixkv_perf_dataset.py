@@ -149,6 +149,14 @@ class MixKVPerfDatasetTest(unittest.TestCase):
         self.assertEqual(summarize(prefill)["fused"]["tiled_rows"], [4096] * 3)
         fresh = [r | {"fresh_kv": True, "fresh_rows": r["tiled_rows"]} for r in prefill]
         self.assertEqual(summarize(fresh)["fused"]["fresh_rows"], [4096] * 3)
+        half = [r | {"bf16_requests": 4} for r in fresh]
+        self.assertEqual(summarize(half)["bf16_requests"], 4)
+        for change in ({"bf16_requests": 8}, {"bf16_requests": 0}, {"balance_order": 2},
+                       {"interleave": True}, {"bf16_requests": True}):
+            with self.assertRaisesRegex(ValueError, "BF16 group"):
+                summarize([r | change for r in half])
+        with self.assertRaisesRegex(ValueError, "INT8 assignment"):
+            summarize([r | {"fresh_rows": 65537} if r["path"] == "fused" else r for r in half])
         for change in ({"fresh_rows": 4095}, {"fresh_rows": 0}, {"prefill_tile": False}):
             with self.assertRaises(ValueError):
                 summarize([r | change if r["path"] == "fused" else r for r in fresh])
@@ -288,6 +296,7 @@ class MixKVPerfDatasetTest(unittest.TestCase):
             route = runpy.run_path(str(PERF / "capacity_quality.py"))["quality_modes"]
         check = runpy.run_path(str(PERF / "check_capacity_quality.py"))["summarize"]
         inputs = [({}, None)] * 12 + [({"tools": ["tool"]}, None)] * 16
+        self.assertEqual(route(inputs[:8], 8, False, bf16_requests=4), ["bf16"]*4 + ["int8"]*4)
         modes = route(inputs, 8, True)
         self.assertEqual(modes, ["int8"] * 12 + ["bf16"] * 16)
         self.assertEqual(route(inputs[:8], 8, False), ["bf16"] * 2 + ["int8"] * 6)

@@ -104,10 +104,15 @@ class CapacityWorker(BudgetWorker):
         prefill_span=False,
         prefill_tile=False,
         fresh_kv=False,
+        bf16_requests=None,
     ):
         from vllm_ascend.attention.mixed_kv import active_mixed_kv_step
 
         self.select_budget_path(path, batch, batch >= 24)
+        if bf16_requests is not None and path == "fused":
+            if not hasattr(self._mixed_graph, "bf16_requests"):
+                raise RuntimeError("Missing custom BF16 group support")
+            self._mixed_graph.bf16_requests = bf16_requests
         if prefill_span or prefill_tile:
             if not hasattr(self._mixed_graph, "prefill_tile"):
                 raise RuntimeError("Missing ND prefill patch")
@@ -252,6 +257,7 @@ def main():
         help="BF16 requests per group of one-quarter BF16 and three-quarters INT8",
     )
     p.add_argument("--active-limit", type=int, default=32)
+    p.add_argument("--bf16-requests", type=int)
     p.add_argument("--interleave", action="store_true")
     a = p.parse_args()
     if a.single_gate and not a.short_events:
@@ -312,6 +318,18 @@ def main():
         p.error("Async ND requires --unpad-gdn and --reserve-generation")
     if a.state_ids and not (a.unpad_gdn and a.reserve_generation):
         p.error("Extra state IDs require --unpad-gdn and --reserve-generation")
+    if a.bf16_requests is not None and (
+        not 0 < a.bf16_requests < a.batch
+        or a.interleave
+        or a.balance_order
+        or a.protect_tools
+        or a.probe_state
+        or not a.compact_static_nd
+        or a.eager
+    ):
+        p.error(
+            "--bf16-requests needs a mixed, contiguous, fixed-policy ND graph batch"
+        )
     if a.active_limit != 32 and not (a.settle and 1 <= a.active_limit <= a.batch):
         p.error("Custom active limit requires a settled batch at least as large")
     if not 0 <= a.balance_order <= a.batch // 4:
@@ -386,6 +404,7 @@ def main():
                 a.prefill_span,
                 a.prefill_tile,
                 a.fresh_kv,
+                a.bf16_requests,
             ),
         )
         params = SamplingParams(
@@ -442,6 +461,7 @@ def main():
                     a.prefill_span,
                     a.prefill_tile,
                     a.fresh_kv,
+                    a.bf16_requests,
                 ),
             )
             prompts = prompts_for(pool, a.length, a.batch)
@@ -454,7 +474,7 @@ def main():
                     extra_args={
                         "kv_cache_precision": "bf16"
                         if path == "bf16"
-                        else precision(i, a.batch, a.interleave)
+                        else precision(i, a.batch, a.interleave, a.bf16_requests)
                     },
                 )
                 for i in range(a.batch)
@@ -498,6 +518,7 @@ def main():
                 prefill_span=a.prefill_span,
                 prefill_tile=a.prefill_tile,
                 fresh_kv=a.fresh_kv,
+                bf16_requests=a.bf16_requests,
                 async_nd=a.async_nd,
                 align_prefill=a.align_prefill,
                 eager_only=a.eager,
@@ -546,6 +567,7 @@ def main():
                                 "prefill_span": a.prefill_span,
                                 "prefill_tile": a.prefill_tile,
                                 "fresh_kv": a.fresh_kv,
+                                "bf16_requests": a.bf16_requests,
                                 "async_nd": a.async_nd,
                                 "align_prefill": a.align_prefill,
                                 "chunk": chunk,

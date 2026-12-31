@@ -38,6 +38,7 @@ def summarize(rows):
             ("interleave", False),
             ("balance_order", False),
             ("active_limit", 32),
+            ("bf16_requests", None),
             ("state_ids", False),
             ("weight_nz", False),
             ("capture_map", False),
@@ -65,6 +66,16 @@ def summarize(rows):
         and options["compact_static_nd"]
     ):
         raise ValueError("Expected compact GDN and generation reservation")
+    high = options["bf16_requests"]
+    if high is not None and (
+        type(high) is not int
+        or not 0 < high < batch
+        or eager
+        or options["interleave"]
+        or options["balance_order"]
+        or not options["compact_static_nd"]
+    ):
+        raise ValueError("Invalid BF16 group")
     width = options["balance_order"]
     if not isinstance(width, int) or width < 0 or width > batch // 4:
         raise ValueError("Invalid number of BF16 rows per group")
@@ -171,6 +182,12 @@ def summarize(rows):
                     n < r["tiled_rows"] for n, r in zip(counts, series, strict=True)
                 ):
                     raise ValueError("Missing fresh KV coverage for tiled rows")
+                if (
+                    option == "fresh_kv"
+                    and high is not None
+                    and any(n > length * (batch - high) for n in counts)
+                ):
+                    raise ValueError("Fresh KV coverage exceeds INT8 assignment")
                 values[key] = counts
         if options["settle"]:
             values["captures"] = [r["capture"] + r["tail_capture"] for r in series]
@@ -216,6 +233,7 @@ def read_log(log):
                         "unpad_gdn",
                         "state_ids",
                         "physical_units",
+                        "bf16_requests",
                     )
                 )
                 or any(

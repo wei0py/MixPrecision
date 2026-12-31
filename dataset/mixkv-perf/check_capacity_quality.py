@@ -47,11 +47,20 @@ def summarize(record, *, steady=False):
     batch = record.get("batch", 8)
     if batch not in (8, 16, 24, 32) or record["kind"] not in ("offline", "retrieval"):
         raise ValueError("Unknown batch or task type")
+    count = record.get("bf16_requests")
+    if count is not None and (
+        type(count) is not int
+        or not 0 < count < batch
+        or record.get("protect_tools")
+        or record.get("balance_order")
+        or not record.get("compact_static_nd")
+    ):
+        raise ValueError("Invalid BF16 group")
     expected = 28 if record["kind"] == "offline" else max(24, batch)
     if len(rows) != expected or len({r["id"] for r in rows}) != expected:
         raise ValueError("Missing or duplicate task")
     for i, r in enumerate(rows):
-        high = i % batch < batch // 4
+        high = i % batch < (batch // 4 if count is None else count)
         if record.get("protect_tools") and record["kind"] == "offline":
             high = r["benchmark"] in (
                 "bfcl-offline",
@@ -109,6 +118,7 @@ def summarize(record, *, steady=False):
         "long_quality": record.get("long_quality", False),
         "prompt_range": record.get("prompt_range"),
         "batch": batch,
+        "bf16_requests": count,
         "kind": record["kind"],
         "resident": record.get("resident", 12),
         "min_steps": record.get("min_steps", 1),
@@ -155,6 +165,7 @@ def check(path):
             "min_steps",
             "nd_tile",
             "balance_order",
+            "bf16_requests",
             "state_ids",
             "weight_nz",
             "capture_map",

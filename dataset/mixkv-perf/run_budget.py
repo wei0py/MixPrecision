@@ -16,7 +16,11 @@ def context_limit(length, tokens):
     return max(2048, length + max(WARMUP_TOKENS, tokens))
 
 
-def precision(i, batch, interleave=False):
+def precision(i, batch, interleave=False, bf16_requests=None):
+    if bf16_requests is not None:
+        if interleave or not 0 < bf16_requests < batch:
+            raise ValueError("Expected a contiguous mixed precision assignment")
+        return "bf16" if i < bf16_requests else "int8"
     high = i % 4 == 0 if interleave else i < batch // 4
     return "bf16" if high else "int8"
 

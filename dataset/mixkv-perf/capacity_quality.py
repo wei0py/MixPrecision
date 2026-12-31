@@ -89,7 +89,12 @@ def protect_schema(row, allow_readonly):
 
 
 def quality_modes(
-    items, batch, protect_tools, protect_order=False, allow_readonly=False
+    items,
+    batch,
+    protect_tools,
+    protect_order=False,
+    allow_readonly=False,
+    bf16_requests=None,
 ):
     """Route only from tool declarations before generation, without scoring data."""
     if protect_tools:
@@ -100,7 +105,7 @@ def quality_modes(
             else "int8"
             for row, _ in items
         ]
-    return [precision(i, batch) for i in range(len(items))]
+    return [precision(i, batch, bf16_requests=bf16_requests) for i in range(len(items))]
 
 
 def evaluate(engine, a, pool):
@@ -125,6 +130,7 @@ def evaluate(engine, a, pool):
                 a.prefill_span,
                 a.prefill_tile,
                 a.fresh_kv,
+                a.bf16_requests,
             ),
         )
         params = [
@@ -226,7 +232,11 @@ def evaluate(engine, a, pool):
             padded = group + items[: a.batch - len(group)]
             prompts = [{"prompt_token_ids": ids} for _, ids in padded]
             modes = quality_modes(
-                padded, a.batch, a.protect_tools and kind == "offline", a.protect_order
+                padded,
+                a.batch,
+                a.protect_tools and kind == "offline",
+                a.protect_order,
+                bf16_requests=a.bf16_requests,
             )
             outputs = {}
             for path in (
@@ -264,6 +274,7 @@ def evaluate(engine, a, pool):
                     "prefill_span": a.prefill_span,
                     "prefill_tile": a.prefill_tile,
                     "fresh_kv": a.fresh_kv,
+                    "bf16_requests": a.bf16_requests,
                     "async_nd": a.async_nd,
                     "align_prefill": a.align_prefill,
                     "chunk": a.chunk if a.chunk is not None else a.length // 2,

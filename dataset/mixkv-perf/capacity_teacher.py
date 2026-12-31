@@ -93,6 +93,7 @@ def evaluate(engine, a, pool):
                 a.prefill_span,
                 a.prefill_tile,
                 a.fresh_kv,
+                a.bf16_requests,
             ),
         )
         if target is not None:
@@ -108,7 +109,7 @@ def evaluate(engine, a, pool):
                 extra_args={
                     "kv_cache_precision": "bf16"
                     if path == "bf16"
-                    else precision(i, a.batch)
+                    else precision(i, a.batch, bf16_requests=a.bf16_requests)
                 },
             )
             for i in range(a.batch)
@@ -148,6 +149,7 @@ def evaluate(engine, a, pool):
                         "prefill_span": a.prefill_span,
                         "prefill_tile": a.prefill_tile,
                         "fresh_kv": a.fresh_kv,
+                        "bf16_requests": a.bf16_requests,
                         "async_nd": a.async_nd,
                         "align_prefill": a.align_prefill,
                         "unpad_gdn": a.unpad_gdn,
