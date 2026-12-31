@@ -1,0 +1,37 @@
+{
+  "milestone": "PR #62 M3 TP2 safety regression on M0/M2 same SHA, page/output parity, HCCL overhead",
+  "backend_branch": "goal/pr62-m2-batch-wait",
+  "backend_head": "8fb803c028c4ae4d186eeb35b9aba07f6bc2fa07",
+  "backend_dir_label": "pr62/vllm-ascend-m2",
+  "vllm_head": "08bdd9040dae60bc38b6ff925f0237a8b7ba62f3",
+  "hardware": "Ascend 910B4 32GiB x2 (NPU2,3) TP2",
+  "model": "Qwen3.5-4B",
+  "cann": "9.3.0.P253",
+  "calibration_sha256": "bb40fad78001dd68db90e0bd5f724b6fbaa31d169de2097dc6ba8c609d919650",
+  "switches": {
+    "arms": "I2A fixed-page explicit precision, async scheduling, prefix off, FULL_DECODE_ONLY, trace on for safety",
+    "M0": {
+      "same_precision_wait_ms": 0.0
+    },
+    "M2": {
+      "same_precision_wait_ms": 25.1,
+      "note": "TP2 B0 same-machine decode step ≈8/318.22=25.14 ms (PR60), TPOT P95 24.16 ms"
+    },
+    "missing_target_env": "VLLM_ASCEND_TEST_NATIVE_C8_GRAPH_MISSING_TARGET_TP_RANK=1, REQS=4, SYNC_TIMEOUT_S=5, --kv-cache-memory-bytes 1900000000",
+    "onesided_env": "VLLM_ASCEND_TEST_NATIVE_C8_GRAPH_SYNC_FAIL_ONCE=1, FAIL_TP_RANK=1, SYNC_TIMEOUT_S=3",
+    "state": "state_compare_i2.py graph/eager TP2 on same SHA with debug-only worker helper (not committed)"
+  },
+  "card_time_s": {
+    "m3_M0_phaseA_s": 293,
+    "m3_M2_phaseA_s": 290,
+    "m3_M0_phaseB_s": 437,
+    "m3_M2_phaseB_s": 444,
+    "m3_M0_missing4p_s": 236,
+    "m3_M0_recover2_s": 229,
+    "m3_M2_recover2_s": 227,
+    "m3_hccl_m0_s": 233,
+    "m3_hccl_m2_s": 219,
+    "m3_B2A_S3_s": 725
+  },
+  "exceptions": "First recovery attempts (m3-M0/M2-phaseB-recover) had no KV memory cap and OOM on 502MB migration temp; rerun with same 1.9GB cap as phaseA passed (M3-M0/M2-recover2). Not a code regression."
+}
