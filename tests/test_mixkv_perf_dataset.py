@@ -293,6 +293,38 @@ class MixKVPerfDatasetTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "assignment"):
             check(record)
 
+    def test_transfer_quality(self):
+        with patch.object(sys, "path", [str(PERF), str(ROOT / "dataset/harness"), *sys.path]):
+            cases = runpy.run_path(str(PERF / "transfer_quality.py"))["cases"]
+            route = runpy.run_path(str(PERF / "capacity_quality.py"))["quality_modes"]
+            score = runpy.run_path(str(ROOT / "dataset/harness/score.py"))["score_item"]
+        check = runpy.run_path(str(PERF / "check_capacity_quality.py"))["summarize"]
+        suite = cases()
+        self.assertEqual(suite, cases())
+        self.assertEqual(len({r["id"] for r in suite}), 28)
+        for item in suite:
+            if item["score"] == "exact":
+                text = item["expected"]
+            else:
+                text = json.dumps(item["expected_calls"][0]) if item["expected_calls"] else "NO_CALL"
+            self.assertTrue(score(item, text)["ok"])
+        read = {"annotations": {"readOnlyHint": True}}
+        for other in ({}, {"annotations": None}, {"annotations": {"readOnlyHint": 1}}, "unknown"):
+            self.assertEqual(route([({"tools": [read, other]}, None)], 8, True, False, True), ["bf16"])
+        for allow in (False, True):
+            modes = route([({"tools": r.get("tools")}, None) for r in suite], 16, True, False, allow)
+            self.assertEqual(modes.count("int8"), 21 if allow else 12)
+            tasks = [dict(id=r["id"], benchmark=r["benchmark"], precision=m,
+                          bf16=True, fused=True, exact=True) for r, m in zip(suite, modes)]
+            record = dict(transfer_suite=True, long_quality=True, protect_tools=True,
+                          allow_readonly_int8=allow, length=16384, prompt_range=[16384]*2,
+                          kind="offline", tasks=tasks, replay={})
+            self.assertEqual(check(record, steady=True)["summary"]["curation"]["int8"], 0)
+            with self.assertRaises(ValueError):
+                check(record | {"allow_readonly_int8": not allow}, steady=True)
+            with self.assertRaises(ValueError):
+                check(record | {"transfer_suite": False, "allow_readonly_int8": True}, steady=True)
+
     def test_long_quality_preserves_task(self):
         tokenizer = SimpleNamespace(
             apply_chat_template=lambda messages, **kw: messages[0]["content"] + "<answer>",

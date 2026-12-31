@@ -21,6 +21,23 @@ def summarize(record, *, steady=False):
         record.get("protect_tools") and record.get("quality_holdout")
     ):
         raise ValueError("Invalid event-order policy")
+    transfer = record.get("transfer_suite", False)
+    readonly = record.get("allow_readonly_int8", False)
+    if (
+        type(transfer) is not bool
+        or type(readonly) is not bool
+        or (readonly and not transfer)
+    ):
+        raise ValueError("Unexpected read-only policy")
+    if transfer and (
+        not steady
+        or not record.get("protect_tools")
+        or not record.get("long_quality")
+        or record.get("quality_holdout")
+        or record.get("protect_order")
+        or record.get("prompt_range") != [record["length"]] * 2
+    ):
+        raise ValueError("Invalid transfer suite")
     batch = record.get("batch", 8)
     if batch not in (8, 16, 24, 32) or record["kind"] not in ("offline", "retrieval"):
         raise ValueError("Unknown batch or task type")
@@ -36,6 +53,10 @@ def summarize(record, *, steady=False):
                 "room",
                 "parcel",
             )
+            if transfer:
+                high = r["benchmark"] == "curation" or (
+                    r["benchmark"] == "catalog" and not readonly
+                )
             if record.get("protect_order") and r["benchmark"] == "latest":
                 high = True
         if r["precision"] != ("bf16" if high else "int8"):
@@ -64,7 +85,11 @@ def summarize(record, *, steady=False):
         )
     ):
         raise ValueError("Unexpected holdout composition")
+    if transfer and composition != {"curation": 7, "catalog": 9, "join": 6, "gates": 6}:
+        raise ValueError("Unexpected transfer suite composition")
     return {
+        "transfer_suite": transfer,
+        "allow_readonly_int8": readonly,
         "length": record["length"],
         "calibration_peak": record.get("calibration_peak"),
         "quality_holdout": record.get("quality_holdout", False),
@@ -183,6 +208,7 @@ def task_summary(record):
     }
     if (
         not record.get("quality_holdout")
+        and not record.get("transfer_suite")
         and {k: v["completed"] for k, v in result["summary"].items()} != expected
     ):
         raise ValueError("Unexpected suite composition")

@@ -76,12 +76,27 @@ def needle(tokenizer, n, index):
     }, ids
 
 
-def quality_modes(items, batch, protect_tools, protect_order=False):
+def protect_schema(row, allow_readonly):
+    tools = row.get("tools")
+    if not tools:
+        return False
+    return not allow_readonly or not all(
+        isinstance(schema, dict)
+        and isinstance(schema.get("annotations"), dict)
+        and schema["annotations"].get("readOnlyHint") is True
+        for schema in tools
+    )
+
+
+def quality_modes(
+    items, batch, protect_tools, protect_order=False, allow_readonly=False
+):
     """Route only from tool declarations before generation, without scoring data."""
     if protect_tools:
         return [
             "bf16"
-            if row.get("tools") or (protect_order and row.get("requires_event_order"))
+            if protect_schema(row, allow_readonly)
+            or (protect_order and row.get("requires_event_order"))
             else "int8"
             for row, _ in items
         ]
@@ -162,7 +177,11 @@ def evaluate(engine, a, pool):
         )
         background = tok.encode(archive, add_special_tokens=False)
     cases = []
-    if a.quality_holdout:
+    if a.transfer_suite:
+        from transfer_quality import cases as transfer_cases
+
+        records = transfer_cases()
+    elif a.quality_holdout:
         from holdout_quality import cases as held_out
 
         records = held_out(a.holdout_seed)
@@ -271,7 +290,7 @@ def measure_tasks(a, cases, run, score_item, peak):
         len(ids) != a.length for _, ids in cases
     ):
         raise ValueError("Expected 28 distinct exact-length tasks")
-    modes = quality_modes(cases, a.batch, True, a.protect_order)
+    modes = quality_modes(cases, a.batch, True, a.protect_order, a.allow_readonly_int8)
     paths = ("bf16", "fused")
     stable = {path: [] for path in paths}
     reference = {}
@@ -346,6 +365,8 @@ def measure_tasks(a, cases, run, score_item, peak):
             "align_prefill",
             "protect_tools",
             "quality_holdout",
+            "transfer_suite",
+            "allow_readonly_int8",
             "protect_order",
             "long_quality",
             "unpad_gdn",
