@@ -1,0 +1,22 @@
+diff --git a/vllm_ascend/ops/triton/mixed_kv_decode.py b/vllm_ascend/ops/triton/mixed_kv_decode.py
+index b05cf1e..02d5ec6 100644
+--- a/vllm_ascend/ops/triton/mixed_kv_decode.py
++++ b/vllm_ascend/ops/triton/mixed_kv_decode.py
+@@ -76,10 +76,12 @@ def _restore_rows(cache_ptr, bytes_ptr, scale_ptr, rows, valid, precision, HEAD_
+         if precision == 1:
+             codes = tl.load(payload + cols[None, :], valid[:, None], other=0).to(tl.float32)
+         else:
+-            packed = tl.load(payload + (cols // 2)[None, :], valid[:, None], other=0).to(tl.int32)
+-            shift = (cols % 2)[None, :] * 4
+-            nibble = (packed >> shift) & 15
+-            codes = ((nibble ^ 8) - 8).to(tl.float32)
++            # Fetch each packed byte once, then interleave signed nibbles.
++            pairs = tl.arange(0, HEAD_SIZE // 2)
++            packed = tl.load(payload + pairs[None, :], valid[:, None], other=0).to(tl.int32)
++            low = ((packed & 15) ^ 8) - 8
++            high = packed >> 4
++            codes = tl.reshape(tl.join(low, high), (rows.shape[0], HEAD_SIZE)).to(tl.float32)
+         result = (codes * scale[:, None]).to(tl.bfloat16)
+     return result
+
+# End of patch

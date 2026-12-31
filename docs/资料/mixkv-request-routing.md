@@ -1,13 +1,15 @@
 # PR #69｜混合解码优化与 Qwen3-8B 对照
 
+**现行调度**　[四卡持续优化执行单](mixkv-910b4-iteration.md) 含 #71 移植和 M10–M12。以下保留 M5–M9 的详细实验协议。M5 先复核已有 [9a86ffe](https://github.com/wei0py/vllm-ascend/commit/9a86ffe43f7178e3292b05ea9bb385e9102ae102)；M8 以 [#70](https://github.com/wei0py/MixPrecision/pull/70) 的复核结论为准。
+
 **开发基线** [Ascend #13 `goal/pr60-joint` @ `df2e83b`](https://github.com/wei0py/vllm-ascend/commit/df2e83b58148260344f4cdd4c8441326e6dbde85) + [vLLM `08bdd90`](https://github.com/wei0py/vllm/commit/08bdd9040dae60bc38b6ff925f0237a8b7ba62f3)。[Ascend #14 `8fb803c`](https://github.com/wei0py/vllm-ascend/pull/14) 仅作复现对照，等待设 0。
 
-**当前决策**　保留原生 BF16 默认，停止 M2 增大等待与 M4 原策略调参。优先修复同一步里不同请求精度导致的执行路径退化。A3 按 [#68](https://github.com/wei0py/MixPrecision/pull/68) 独立验证，不把换卡当作修复。以下均待认领。[进度](../进度.md)
+**当前决策**　保留原生 BF16 默认，停止 M2 增大等待与 M4 原策略调参。优先修复同一步里不同请求精度导致的执行路径退化。A3 按 [#68](https://github.com/wei0py/MixPrecision/pull/68) 独立验证，不把换卡当作修复。按 #69 最新认领续做。[进度](../进度.md)
 
 - [ ] **M5 · NPU 0，固定布局分组直读**　按请求拆分 attention 行，BF16 和 INT8 各读原生分页 KV，按原顺序写回。消除因邻居精度不同产生的历史迁移与展开。
 - [ ] **M6 · NPU 1，混批图回放**　先开发 4+4 形状的图描述符与缓冲区，M5 正确后接入。用同布局 eager 对照，保留安全退图。
 - [ ] **M7 · NPU 2、3，双卡与显存**　先实现跨 rank 校验与显存预算，接入 M5/M6 后验证尾批、故障重建及真正的 TP2 混批性能。
-- [ ] **M8 · CPU → 0，质量归因和路由**　复核统计脚本，隔离三道 BF16 退化。先证明有可获益的任务区间，再开发选档规则。
+- [x] **M8 · 已回传**　[#70](https://github.com/wei0py/MixPrecision/pull/70) 复核统计并停止扩选，待合入。原任务供复查。
 - [ ] **M9 · CPU → NPU 2、3，Qwen3-8B 对照**　先准备独立校准与容量核查，M7 释放双卡后用同版 TP2 对比 Qwen3.5-4B 和 Qwen3-8B，报告各自相对原生 BF16 的收益。
 
 ## 交接与认领
@@ -59,7 +61,7 @@
 
 正确后用相同 SHA 测 TP2 B0 和混合候选。B2A/I2A 只作精度归因。先做短样，若仍接近 M0 慢路径，不重跑完整慢基线。A3 使用 HardwareProfile 与实际算子探针，逐 rank 取能力交集，禁止固化 910B 等待值和内存预算。
 
-## M8　先核实风险与收益空间
+## M8　先核实风险与收益空间（历史协议，已回传）
 
 - 复用 compare_kv.py tasks，补 (160,3)、(160,0) 单测，核对有效 ID、置信方法和重试计入方式。200 轮请求不等于 200 道独立任务。核对原始结果与 #65 摘要，保留两种口径及差异原因。
 - 仅将 failure_retry-018、026、027 作为诊断回归，配相同类型未翻转样本。相同 prompt、模板、种子与到达顺序下，逐项比较 B0、原生关前缀、全显式 BF16、同批混精中的 BF16。先串行后 c8，定位首次输出分歧和同批邻居影响。未隔离前不把退化归因于量化或固定页数值。区分模拟失败题与真实工具重试。

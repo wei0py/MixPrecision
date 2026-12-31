@@ -1,0 +1,17 @@
+diff --git a/vllm_ascend/core/mixed_kv_scheduler.py b/vllm_ascend/core/mixed_kv_scheduler.py
+index 3d8e8a8..3fd69ee 100644
+--- a/vllm_ascend/core/mixed_kv_scheduler.py
++++ b/vllm_ascend/core/mixed_kv_scheduler.py
+@@ -71,4 +71,12 @@ class PackedKVCacheManager(KVCacheManager):
+     def allocate_slots(self, request, *args, **kwargs):
+         blocks = super().allocate_slots(request, *args, **kwargs)
++        if blocks is None and request.num_computed_tokens >= request.num_prompt_tokens:
++            import json
++            print("DEFICIT", json.dumps(dict(
++                used_units=self.arena.used_units, reserved_units=self.reserved_units,
++                free_blocks=self.block_pool.get_num_free_blocks(), total=self.arena.num_units,
++                groups=[sum(len(b) for b in m.req_to_blocks.values()) for m in self.coordinator.single_type_managers],
++                attention=self.attention_group_id, requests=len(self.reservations),
++                computed=request.num_computed_tokens)),flush=True)
+         if blocks is not None:
+             self.arena.allocate(blocks.get_block_ids()[self.attention_group_id], self.precision(request))

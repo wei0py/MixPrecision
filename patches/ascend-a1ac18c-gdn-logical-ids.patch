@@ -1,0 +1,197 @@
+diff --git a/docs/source/user_guide/configuration/additional_config.md b/docs/source/user_guide/configuration/additional_config.md
+index 63cb3ad..a777efe 100644
+--- a/docs/source/user_guide/configuration/additional_config.md
++++ b/docs/source/user_guide/configuration/additional_config.md
+@@ -98,4 +98,5 @@ transfer or offload. Recurrent GDN state uses the original cache layout.
+ | `compact_static_nd` | `false` | Omit unused per-row scales in experimental static ND mode only. Requires packed two-unit pages, 640 or 1024 rows, four KV heads and head size 256. Wide pages use paged decode. |
+ | `nd_c8_tile` | `128` | INT8 rows per attention tile. Compact static ND with 1024 rows also supports 256 and 512. |
++| `nd_state_ids` | `false` | Reserve three extra logical IDs per sequence for the shared GDN block pool. Requires unpadded compact GDN and generation reservation. The address table is charged to the same KV budget. |
+ | `nd_unpad_gdn` | `false` | Remove attention alignment padding from separate compact GDN slots. Requires compact static ND, fixed memory, synchronous TP1 and three unsharded recurrent groups without prefix sharing or speculation. |
+ | `packed_int4` | `false` | Split the packed pool into smaller units so BF16, INT8 and INT4 pages use four, two and one unit respectively. Requires `packed_pages`. |
+diff --git a/tests/ut/attention/test_compact_gdn.py b/tests/ut/attention/test_compact_gdn.py
+index efe21f6..50eb954 100644
+--- a/tests/ut/attention/test_compact_gdn.py
++++ b/tests/ut/attention/test_compact_gdn.py
+@@ -20,5 +20,12 @@ def test_compact_budget(count, monkeypatch):
+     monkeypatch.delenv("MIXKV_COMPACT_GDN", raising=False)
+     assert state_rows(config) is None
++    from vllm_ascend.core.compact_gdn import extra_state_ids
++
++    assert extra_state_ids(config) == 0
++    config.additional_config = {"mixed_kv_cache_config": {"nd_state_ids": True}}
++    with pytest.raises(ValueError, match="compact GDN"):
++        extra_state_ids(config)
+     monkeypatch.setenv("MIXKV_COMPACT_GDN", "1")
++    assert extra_state_ids(config) == count * 3
+     fixed = state_rows(config) * 8 * 640 * 4096
+     stride = 8 * 640 * 2080 + 16
+diff --git a/tests/ut/attention/test_packed_mixed_kv.py b/tests/ut/attention/test_packed_mixed_kv.py
+index 4b9dfa5..4844eb7 100644
+--- a/tests/ut/attention/test_packed_mixed_kv.py
++++ b/tests/ut/attention/test_packed_mixed_kv.py
+@@ -300,2 +300,43 @@ def test_generation_reservation_uses_physical_units_and_releases_on_free():
+     manager.free(second)
+     assert not manager.reservations and manager.reserved_units == 0
++
++
++
++def test_logical_ids_do_not_grow_physical_kv():
++    from vllm import SamplingParams
++    from vllm.v1.core.single_type_kv_cache_manager import FullAttentionManager
++    from vllm.v1.kv_cache_interface import AttentionSpec, KVCacheConfig, KVCacheGroup
++    from vllm.v1.request import Request
++
++    from vllm_ascend.core.mixed_kv_scheduler import PackedKVCacheManager
++
++    spec = AttentionSpec(block_size=4, num_kv_heads=1, head_size=8, dtype=torch.bfloat16)
++    group = KVCacheGroup.from_layers({"layer": FullAttentionManager.layer_config(spec)})
++    config = KVCacheConfig(num_blocks=7, kv_cache_tensors=[], kv_cache_groups=[group])
++    manager = PackedKVCacheManager(
++        config, max_model_len=8, scheduler_block_size=4, hash_block_size=4,
++        enable_caching=False, reserve_generation=True, state_ids=3,
++    )
++    assert config.num_blocks == 7
++    assert manager.arena.num_units == 6
++    assert manager.block_pool.get_num_free_blocks() == 9
++    states = manager.block_pool.get_new_blocks(3)
++    requests = [
++        Request(
++            request_id=str(i),
++            prompt_token_ids=[1] * 8,
++            sampling_params=SamplingParams(max_tokens=1, extra_args={"kv_cache_precision": "int8"}),
++            pooling_params=None,
++        )
++        for i in range(4)
++    ]
++    for req in requests[:3]:
++        assert manager.allocate_slots(req, 8) is not None
++    assert manager.arena.used_units == 6
++    assert max(manager.get_block_ids("2")[0]) > 6
++    manager.block_pool.free_blocks(states)
++    assert manager.allocate_slots(requests[3], 8) is None
++    for req in requests[:3]:
++        manager.free(req)
++    assert manager.block_pool.get_num_free_blocks() == 9
++    assert manager.arena.used_units == 0
+diff --git a/vllm_ascend/ascend_config.py b/vllm_ascend/ascend_config.py
+index 5da734f..0184e20 100644
+--- a/vllm_ascend/ascend_config.py
++++ b/vllm_ascend/ascend_config.py
+@@ -680,7 +680,10 @@ class MixedKVCacheConfig:
+     nd_c8_tile: int = 128
+     nd_unpad_gdn: bool = False
++    nd_state_ids: bool = False
+
+     @model_validator(mode="after")
+     def _validate_decode_paths(self):
++        if self.nd_state_ids and not (self.nd_unpad_gdn and self.reserve_generation):
++            raise ValueError("Separate GDN block IDs require unpadded states and generation reservation.")
+         if self.nd_unpad_gdn and not self.compact_static_nd:
+             raise ValueError("Unpadded GDN requires compact static ND")
+diff --git a/vllm_ascend/core/compact_gdn.py b/vllm_ascend/core/compact_gdn.py
+index e23b260..37a63ba 100644
+--- a/vllm_ascend/core/compact_gdn.py
++++ b/vllm_ascend/core/compact_gdn.py
+@@ -21,4 +21,15 @@ def state_rows(config):
+
+
++def extra_state_ids(config):
++    """Cover the three live state blocks per sequence in the shared logical pool."""
++    options = (getattr(config, "additional_config", None) or {}).get("mixed_kv_cache_config", {})
++    if not options.get("nd_state_ids"):
++        return 0
++    slots = state_rows(config)
++    if not slots:
++        raise ValueError("Extra state IDs require compact GDN.")
++    return slots - 1
++
++
+ def amortize(budget, fixed, stride):
+     blocks = (budget - fixed) // stride
+diff --git a/vllm_ascend/core/kv_cache_config_builder.py b/vllm_ascend/core/kv_cache_config_builder.py
+index d17d676..fff2b33 100644
+--- a/vllm_ascend/core/kv_cache_config_builder.py
++++ b/vllm_ascend/core/kv_cache_config_builder.py
+@@ -261,5 +261,5 @@ def _packed_kv_config(vllm_config, groups, num_blocks: int) -> KVCacheConfig:
+     specs = groups[attention_id].kv_cache_specs
+     recurrent = [group for i, group in enumerate(groups) if i != attention_id]
+-    from .compact_gdn import state_rows
++    from .compact_gdn import extra_state_ids, state_rows
+
+     slots = state_rows(vllm_config)
+@@ -273,5 +273,6 @@ def _packed_kv_config(vllm_config, groups, num_blocks: int) -> KVCacheConfig:
+     attention_bytes = num_units * sum(packed_page_bytes(spec, bf16_units, vllm_config) for spec in specs.values())
+     total_bytes = attention_bytes + (native.kv_cache_tensors[0].size if native.kv_cache_tensors else 0)
+-    if slots and total_bytes + num_blocks * 8 * bf16_units > vllm_config.cache_config.kv_cache_memory_bytes:
++    address_rows = num_blocks + extra_state_ids(vllm_config)
++    if slots and total_bytes + address_rows * 8 * bf16_units > vllm_config.cache_config.kv_cache_memory_bytes:
+         raise ValueError("Packed backing exceeds KV budget")
+     tensors = []
+@@ -449,5 +450,5 @@ class AscendKVCacheConfigBuilder(DefaultKVCacheConfigBuilder):
+             bf16_units = packed_bf16_units(vllm_config)
+             address_bytes = 8 * bf16_units
+-            from .compact_gdn import amortize, state_rows
++            from .compact_gdn import amortize, extra_state_ids, state_rows
+
+             slots = state_rows(vllm_config)
+@@ -456,5 +457,6 @@ class AscendKVCacheConfigBuilder(DefaultKVCacheConfigBuilder):
+                     packed_page_bytes(spec, bf16_units, vllm_config) for spec in attention.kv_cache_specs.values()
+                 )
+-                return amortize(vllm_config.cache_config.kv_cache_memory_bytes, slots * recurrent_bytes, stride)
++                fixed = slots * recurrent_bytes + extra_state_ids(vllm_config) * address_bytes
++                return amortize(vllm_config.cache_config.kv_cache_memory_bytes, fixed, stride)
+             return (
+                 address_bytes
+diff --git a/vllm_ascend/core/mixed_kv_scheduler.py b/vllm_ascend/core/mixed_kv_scheduler.py
+index 3d8e8a8..d64f633 100644
+--- a/vllm_ascend/core/mixed_kv_scheduler.py
++++ b/vllm_ascend/core/mixed_kv_scheduler.py
+@@ -2,4 +2,5 @@
+ # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
+
++from dataclasses import replace
+ from functools import partial
+
+@@ -10,4 +11,5 @@ from vllm.v1.core.sched.output import KVCachePackedMetadata
+ from vllm.v1.core.sched.scheduler import Scheduler
+
++from vllm_ascend.core.compact_gdn import extra_state_ids
+ from vllm_ascend.core.mixed_kv_arena import STORAGE_PRECISIONS, MixedKVArena, packed_attention_group_id, units_for_precision
+
+@@ -27,6 +29,13 @@ class PackedKVCacheManager(KVCacheManager):
+     """Charge each allocation based on the request's effective format."""
+
+-    def __init__(self, kv_cache_config, *args, bf16_units=2, reserve_generation=False, **kwargs):
+-        super().__init__(kv_cache_config, *args, **kwargs)
++    def __init__(
++        self, kv_cache_config, *args, bf16_units=2, reserve_generation=False, state_ids=0, **kwargs
++    ):
++        # Only the scheduler and address table need extra IDs. The worker's
++        # physical attention allocation and the arena stay at their original size.
++        logical = kv_cache_config
++        if state_ids:
++            logical = replace(kv_cache_config, num_blocks=kv_cache_config.num_blocks + state_ids)
++        super().__init__(logical, *args, **kwargs)
+         self.reserve_generation = reserve_generation
+         self.reservations: dict[str, int] = {}
+@@ -104,4 +113,5 @@ class MixedKVScheduler(Scheduler):
+                 bf16_units=4 if self.mixed_kv.packed_int4 else 2,
+                 reserve_generation=self.mixed_kv.reserve_generation,
++                state_ids=extra_state_ids(vllm_config),
+             )
+         super().__init__(vllm_config, *args, **kwargs)
+diff --git a/vllm_ascend/worker/v2/model_runner.py b/vllm_ascend/worker/v2/model_runner.py
+index 69199a5..d82a83e 100644
+--- a/vllm_ascend/worker/v2/model_runner.py
++++ b/vllm_ascend/worker/v2/model_runner.py
+@@ -585,6 +585,9 @@ class NPUModelRunner(GPUModelRunner):
+         if self.ascend_config.mixed_kv_cache_config.enabled and self.ascend_config.mixed_kv_cache_config.packed_pages:
+             self._packed_kv_attention_group_id = packed_attention_group_id(kv_cache_config.kv_cache_groups)
++            from vllm_ascend.core.compact_gdn import extra_state_ids
++
++            address_rows = kv_cache_config.num_blocks + extra_state_ids(self.vllm_config)
+             self._packed_kv_addresses = torch.empty(
+-                (kv_cache_config.num_blocks, packed_bf16_units(self.vllm_config)), dtype=torch.long, device=self.device
++                (address_rows, packed_bf16_units(self.vllm_config)), dtype=torch.long, device=self.device
+             )
+         # Match V1's physical buffer plan without mutating the scheduler's

@@ -1,0 +1,183 @@
+diff --git a/docs/source/user_guide/configuration/additional_config.md b/docs/source/user_guide/configuration/additional_config.md
+index c79e6b7..8c4b83d 100644
+--- a/docs/source/user_guide/configuration/additional_config.md
++++ b/docs/source/user_guide/configuration/additional_config.md
+@@ -95,6 +95,7 @@ transfer or offload. Recurrent GDN state uses the original cache layout.
+ | `enabled` | `false` | Enable per-request attention KV formats. |
+ | `packed_pages` | `false` | Use a shared variable-width KV pool for one full-attention group in a dense or GDN hybrid model. |
+ | `reserve_generation` | `false` | Reserve packed KV units through the last input token of each admitted generation. Requires enabled packed pages. Can reduce recomputation for fixed output lengths and overestimate memory for early stops. |
++| `compact_static_nd` | `false` | Omit unused per-row scales in experimental static ND mode only. Requires packed two-unit pages, 640 rows, four KV heads and head size 256. |
+ | `packed_int4` | `false` | Split the packed pool into smaller units so BF16, INT8 and INT4 pages use four, two and one unit respectively. Requires `packed_pages`. |
+ | `optimize_decode` | `false` | In a decode-only batch, read quantized data and scales together and merge formats into one FIA call per layer. Applies to fixed and packed pages. |
+ | `fuse_decode_kv` | `false` (bool) | Gather BF16, INT8 and INT4 fixed pages into BF16 with Triton-Ascend in single-token decode. Requires `enabled` and `optimize_decode`. Supports head size 64, 128 or 256. Cache stores use the reference typed views. Steps that convert resident KV use the existing decode path. |
+diff --git a/tests/ut/attention/test_experimental_nd.py b/tests/ut/attention/test_experimental_nd.py
+index 46c96e7..ec930e6 100644
+--- a/tests/ut/attention/test_experimental_nd.py
++++ b/tests/ut/attention/test_experimental_nd.py
+@@ -1,16 +1,18 @@
+ # SPDX-License-Identifier: Apache-2.0
+ from types import SimpleNamespace
+
++import pytest
+ import torch
+
+ from vllm_ascend.attention.experimental_nd import groups, packed_slots, packed_view, views
+
+
+-def test_mixed_planes_and_guards():
+-    volume = 3 * 2 * 640 * 1040
++@pytest.mark.parametrize("width", [256, 260])
++def test_mixed_planes_and_guards(width):
++    volume = 3 * 2 * 640 * 4 * width
+     guard = 64
+     buf = torch.full((volume + 2 * guard,), 91, dtype=torch.uint8)
+-    key = buf[guard:-guard].view(3, 2, 640, 4, 260)[:, 0]
++    key = buf[guard:-guard].view(3, 2, 640, 4, width)[:, 0]
+     for value in (0, 1):
+         full = packed_view(key, False, value)
+         low = packed_view(key, True, value)
+@@ -115,3 +117,17 @@ def test_bad_chunk_boundaries():
+     for q, k in [([2], [1]), ([1, 1], [2, 3]), ([1, 2], [2]), ([2, 4], [4, 5])]:
+         with pytest.raises(ValueError):
+             list(chunk_ranges(q, k))
++
++def test_compact_page_accounting(monkeypatch):
++    from vllm_ascend.core.mixed_kv_arena import packed_page_bytes
++
++    config = SimpleNamespace(additional_config={"mixed_kv_cache_config": {"compact_static_nd": True}})
++    spec = SimpleNamespace(block_size=640, num_kv_heads=4, head_size=256)
++    monkeypatch.delenv("MIXKV_EXPERIMENT_ND", raising=False)
++    assert packed_page_bytes(spec) == 2 * 640 * 4 * 260
++    with pytest.raises(ValueError):
++        packed_page_bytes(spec, 2, config)
++    monkeypatch.setenv("MIXKV_EXPERIMENT_ND", "1")
++    assert packed_page_bytes(spec, 2, config) == 2 * 640 * 4 * 256
++    with pytest.raises(ValueError):
++        packed_page_bytes(spec, 4, config)
+diff --git a/vllm_ascend/ascend_config.py b/vllm_ascend/ascend_config.py
+index acb8190..7da145a 100644
+--- a/vllm_ascend/ascend_config.py
++++ b/vllm_ascend/ascend_config.py
+@@ -676,9 +676,12 @@ class MixedKVCacheConfig:
+     min_downshift_tokens: int = Field(default=1024, ge=1)
+     trace: bool = False
+     reserve_generation: bool = False
++    compact_static_nd: bool = False
+
+     @model_validator(mode="after")
+     def _validate_decode_paths(self):
++        if self.compact_static_nd and not (self.enabled and self.packed_pages and not self.packed_int4):
++            raise ValueError("compact_static_nd requires enabled two-unit packed pages.")
+         if self.reserve_generation and not (self.enabled and self.packed_pages):
+             raise ValueError("reserve_generation requires enabled packed KV pages.")
+         if self.fuse_decode_kv and (not self.enabled or not self.optimize_decode or self.packed_pages):
+diff --git a/vllm_ascend/attention/experimental_nd.py b/vllm_ascend/attention/experimental_nd.py
+index 3b6e9b5..1899b2a 100644
+--- a/vllm_ascend/attention/experimental_nd.py
++++ b/vllm_ascend/attention/experimental_nd.py
+@@ -43,7 +43,9 @@ def packed_view(cache, low, value):
+     # Repartition only this layer's reservation as two contiguous planes.
+     # One unit holds 320 BF16 or 640 INT8 rows. Leave scale padding unused.
+     units = cache.shape[0]
+-    if cache.shape[1:] != (640, 4, 260) or cache.stride() != (1331200, 1040, 260, 1):
++    width = cache.shape[-1]
++    if (width not in (256, 260) or cache.shape[1:] != (640, 4, width)
++            or cache.stride() != (2 * 640 * 4 * width, 4 * width, width, 1)):
+         raise ValueError((cache.shape, cache.stride()))
+     offset = cache.storage_offset() + value * units * 640 * 1024
+     plane = cache.as_strided((units * 640, 1024), (1024, 1), offset)
+@@ -210,7 +212,7 @@ def forward_nd(impl, step, query, key, value, caches, metadata, output):
+     if packed:
+         if (step.packed.conversions is not None or step.packed.addresses.shape[1] != 2
+                 or caches[0].dtype != torch.uint8 or caches[0].shape != caches[1].shape
+-                or caches[1].data_ptr() - caches[0].data_ptr() != 640 * 1040):
++                or caches[1].data_ptr() - caches[0].data_ptr() != 640 * 4 * caches[0].shape[-1]):
+             raise ValueError("Expected two-unit packed layout without downshifts")
+     else:
+         if impl.use_bnsd_kv_cache:
+diff --git a/vllm_ascend/core/kv_cache_config_builder.py b/vllm_ascend/core/kv_cache_config_builder.py
+index 137807f..569dfbf 100644
+--- a/vllm_ascend/core/kv_cache_config_builder.py
++++ b/vllm_ascend/core/kv_cache_config_builder.py
+@@ -246,14 +246,14 @@ def _packed_kv_config(vllm_config, groups, num_blocks: int) -> KVCacheConfig:
+     num_units = num_blocks - 1  # Logical block zero remains vLLM's null block.
+     if num_units < bf16_units:
+         raise ValueError("Insufficient budget for a packed BF16 KV page.")
+-    attention_bytes = num_units * sum(packed_page_bytes(spec, bf16_units) for spec in specs.values())
++    attention_bytes = num_units * sum(packed_page_bytes(spec, bf16_units, vllm_config) for spec in specs.values())
+     total_bytes = attention_bytes + (native.kv_cache_tensors[0].size if native.kv_cache_tensors else 0)
+     if slots and total_bytes + num_blocks * 8 * bf16_units > vllm_config.cache_config.kv_cache_memory_bytes:
+         raise ValueError("Packed backing exceeds KV budget")
+     tensors = []
+     offset = 0
+     for name, spec in specs.items():
+-        stride = packed_page_bytes(spec, bf16_units)
++        stride = packed_page_bytes(spec, bf16_units, vllm_config)
+         layer_size = num_units * stride
+         tensors.append(
+             KVCacheTensor(size=total_bytes, layers=[name], layer_stride=layer_size, block_stride=stride, offset=offset)
+@@ -428,13 +428,13 @@ class AscendKVCacheConfigBuilder(DefaultKVCacheConfigBuilder):
+             slots = state_rows(vllm_config)
+             if slots:
+                 stride = address_bytes + sum(
+-                    packed_page_bytes(spec, bf16_units) for spec in attention.kv_cache_specs.values()
++                    packed_page_bytes(spec, bf16_units, vllm_config) for spec in attention.kv_cache_specs.values()
+                 )
+                 return amortize(vllm_config.cache_config.kv_cache_memory_bytes, slots * recurrent_bytes, stride)
+             return (
+                 address_bytes
+                 + recurrent_bytes
+-                + sum(packed_page_bytes(spec, bf16_units) for spec in attention.kv_cache_specs.values())
++                + sum(packed_page_bytes(spec, bf16_units, vllm_config) for spec in attention.kv_cache_specs.values())
+             )
+         extra_config = get_layerwise_offload_config(getattr(vllm_config, "kv_transfer_config", None))
+         if extra_config is not None and kv_cache_groups and get_cache_reuse_policy(vllm_config) is not None:
+diff --git a/vllm_ascend/core/mixed_kv_arena.py b/vllm_ascend/core/mixed_kv_arena.py
+index 746239e..6032412 100644
+--- a/vllm_ascend/core/mixed_kv_arena.py
++++ b/vllm_ascend/core/mixed_kv_arena.py
+@@ -67,8 +67,20 @@ def packed_unit_row_width(spec, bf16_units: int) -> int:
+     return payload_width + 4  # One aligned FP32 scale in every unit row.
+
+
+-def packed_page_bytes(spec, bf16_units: int = 2) -> int:
+-    return 2 * spec.block_size * spec.num_kv_heads * packed_unit_row_width(spec, bf16_units)
++def packed_page_bytes(spec, bf16_units: int = 2, config=None) -> int:
++    width = packed_unit_row_width(spec, bf16_units)
++    if config is not None:
++        options = (config.additional_config or {}).get("mixed_kv_cache_config", {})
++        if options.get("compact_static_nd"):
++            import os
++
++            if os.getenv("MIXKV_EXPERIMENT_ND") != "1" or (
++                bf16_units, spec.block_size, spec.num_kv_heads, spec.head_size
++            ) != (2, 640, 4, 256):
++                raise ValueError("Compact static scales require two-unit 640x4x256 experimental ND.")
++            # Per-channel scales are held by the layer, never in the KV plane.
++            width -= 4
++    return 2 * spec.block_size * spec.num_kv_heads * width
+
+
+ @dataclass(slots=True)
+diff --git a/vllm_ascend/worker/v2/attn_utils.py b/vllm_ascend/worker/v2/attn_utils.py
+index 9f2c29d..1aa7dcc 100644
+--- a/vllm_ascend/worker/v2/attn_utils.py
++++ b/vllm_ascend/worker/v2/attn_utils.py
+@@ -1732,9 +1732,14 @@ def _allocate_packed_kv_cache(kv_cache_config, device, bf16_units=2) -> dict[str
+                 caches[name] = create_cache_component_views(raw, shapes, spec.dtypes, descriptor.block_stride)
+             else:
+                 raw = backing.narrow(0, start, descriptor.layer_stride)
+-                raw = raw.view(
+-                    num_units, 2, spec.block_size, spec.num_kv_heads, packed_unit_row_width(spec, bf16_units)
+-                )
++                width = packed_unit_row_width(spec, bf16_units)
++                if descriptor.block_stride == 2 * spec.block_size * spec.num_kv_heads * (width - 4):
++                    import os
++
++                    if os.getenv("MIXKV_EXPERIMENT_ND") != "1" or bf16_units != 2:
++                        raise ValueError("Compact KV storage requires experimental ND on this worker")
++                    width -= 4
++                raw = raw.view(num_units, 2, spec.block_size, spec.num_kv_heads, width)
+                 caches[name] = raw.unbind(1)
+     if recurrent_offset < backing.numel():
+         backing[recurrent_offset:].zero_()

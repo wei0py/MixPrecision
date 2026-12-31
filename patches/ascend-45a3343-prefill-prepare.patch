@@ -1,0 +1,186 @@
+diff --git a/tests/e2e/nightly/single_node/ops/singlecard_ops/triton/test_nd_short_rows.py b/tests/e2e/nightly/single_node/ops/singlecard_ops/triton/test_nd_short_rows.py
+index 56195f8..ee049cd 100644
+--- a/tests/e2e/nightly/single_node/ops/singlecard_ops/triton/test_nd_short_rows.py
++++ b/tests/e2e/nightly/single_node/ops/singlecard_ops/triton/test_nd_short_rows.py
+@@ -41,3 +41,27 @@ def test_nd_short_rows():
+             ref = src[torch.where(pos < 320, first, second) + pos]
+             parts.append(ref.bfloat16() * scale if quant else ref)
+         torch.testing.assert_close(actual.cpu(), torch.cat(parts), atol=0, rtol=0)
++
++
++def test_nd_prefill():
++    """Check noncontiguous input, shuffled pages, partial tiles and untouched cache."""
++    from vllm_ascend.ops.triton.nd_prefill import prepare_prefill
++
++    torch.manual_seed(93)
++    for old, new in [(0, 256), (1, 7), (127, 3), (128, 9), (641, 1151), (8193, 8191)]:
++        n = old + new
++        x = torch.randn(new + 8, 8, 256, device="npu", dtype=torch.bfloat16)[:, 4:]
++        rows = torch.randperm(new + 8)[:new].npu()
++        scale = torch.rand(1, 4, 256, device="npu", dtype=torch.bfloat16) * 0.04 + 0.01
++        inv = scale.reciprocal()
++        pages = torch.randperm((n + 127) // 128 + 1).npu()
++        source = (pages[:, None] * 128 + torch.arange(128, device="npu")).flatten()[:n]
++        dst = source[old:]
++        cache = torch.randint(-128, 128, (pages.numel() * 128, 1024), device="npu", dtype=torch.int8)
++        expected = cache.clone()
++        data = (x.index_select(0, rows) * inv).round().clamp(-128, 127).to(torch.int8)
++        expected.index_copy_(0, dst, data.reshape(-1, 1024))
++        restored = expected.index_select(0, source).view(-1, 4, 256).bfloat16() * scale
++        actual = prepare_prefill(x, cache, scale, inv, rows, dst, source if old else None)
++        torch.testing.assert_close(cache, expected, rtol=0, atol=0)
++        torch.testing.assert_close(actual, restored, rtol=0, atol=0)
+diff --git a/vllm_ascend/attention/experimental_nd.py b/vllm_ascend/attention/experimental_nd.py
+index bb7092b..3b6e9b5 100644
+--- a/vllm_ascend/attention/experimental_nd.py
++++ b/vllm_ascend/attention/experimental_nd.py
+@@ -236,6 +236,7 @@ def forward_nd(impl, step, query, key, value, caches, metadata, output):
+     if not hasattr(step, "_nd_plans"):
+         step._nd_plans = {}
+     counts = getattr(step, "_chunk_counts", None)
++    fused = getattr(step, "_prefill_counts", None)
+     if (counts is None and block == 640 and len(step.request_ids) <= 64 and max(metadata.seq_lens_list) <= 640
+             and key.stride() == value.stride() and key.stride(-1) == 1
+             and metadata.actual_seq_lengths_q == list(range(1, len(step.request_ids) + 1))):
+@@ -276,6 +277,23 @@ def forward_nd(impl, step, query, key, value, caches, metadata, output):
+                 dst = plan.write_pages * stride + plan.write_offsets
+                 src = plan.read_pages * stride + plan.read_offsets
+             rows = plan.query_rows
++            if (low and fused is not None and reuse and counts is None
++                    and key.stride(-1) == value.stride(-1) == 1
++                    and plan.kv_ends[-1] - plan.query_ends[-1] == plan.kv_ends[0] - plan.query_ends[0]):
++                from vllm_ascend.ops.triton.nd_prefill import prepare_prefill
++
++                history = [
++                    prepare_prefill(x, flat, s, i, rows, dst, src)
++                    for flat, x, s, i in zip(planes(low), (key, value), scales, inv)
++                ]
++                if step.attention_layers == 0:
++                    for name, size in (("prepared_tokens", plan.query_ends[-1]),
++                                       ("restored_tokens", plan.kv_ends[-1] - plan.query_ends[-1])):
++                        fused[name] = fused.get(name, 0) + size
++                result = _attention(impl, query.index_select(0, rows), *history,
++                                    plan.query_ends, plan.kv_ends, metadata.attn_mask)
++                output.index_copy_(0, rows, result)
++                continue
+             use_current = counts is not None and low
+             if use_current:
+                 ranges = list(chunk_ranges(plan.query_ends, plan.kv_ends))
+diff --git a/vllm_ascend/attention/mixed_decode_graph.py b/vllm_ascend/attention/mixed_decode_graph.py
+index ed1695a..fc31e55 100644
+--- a/vllm_ascend/attention/mixed_decode_graph.py
++++ b/vllm_ascend/attention/mixed_decode_graph.py
+@@ -226,7 +226,9 @@ class MixedDecodeGraph:
+         fused_map=False,
+         bf16_chunk=False,
+         chunk_graph_size=0,
++        fused_prefill=False,
+     ):
++        self.fused_prefill = fused_prefill
+         self.bf16_chunk = bf16_chunk
+         self.split_fia = split_fia
+         self.fused_map = fused_map
+@@ -277,6 +279,8 @@ class MixedDecodeGraph:
+         metadata = get_forward_context().attn_metadata
+         if self.chunk_graph is not None:
+             self.chunk_graph.prepare(step, metadata)
++        if self.fused_prefill and step is not None and step.decode_request_ids != step.request_ids:
++            step._prefill_counts = self.counts
+         if self.bf16_chunk and step is not None and step.decode_request_ids != step.request_ids:
+             step._chunk_counts = self.counts
+         if self.tail_enabled and step is not None and self.warm >= 2:
+diff --git a/vllm_ascend/ops/triton/docs/nd_prefill.md b/vllm_ascend/ops/triton/docs/nd_prefill.md
+new file mode 100644
+index 0000000..7653d16
+--- /dev/null
++++ b/vllm_ascend/ops/triton/docs/nd_prefill.md
+@@ -0,0 +1,33 @@
++# prepare_prefill
++
++## Description
++
++Prepare one INT8 K or V plane for the experimental BF16 TND prefill path on 910B1. Each history tile restores up to eight consecutive rows from a physical page. Each current row writes its rounded and saturated INT8 code once and directly converts that code to a BF16 output row. Attention consumes a BF16 tensor covering the full sequence. This operator does not fuse the attention computation.
++
++## Parameters
++
++| Parameter | Direction | Type | Layout |
++| --- | --- | --- | --- |
++| x | input | BF16 | [tokens,4,256], contiguous head elements |
++| cache | input/output | INT8 | contiguous [capacity,1024], updated in place |
++| scale, inverse | input | BF16 | 1024 contiguous channel elements each |
++| rows | input | int64 | contiguous current input row indices |
++| slots | input | integer | contiguous physical write row indices for fresh prompts |
++| source | input | integer | contiguous physical row indices for the whole sequence, absent for fresh prompts |
++| return value | output | BF16 | contiguous [history + current,4,256] |
++
++## Constraints
++
++Only the first request may have history. Every logical group of eight historical rows lies in one physical page. The source tail equals the write slots. No shared or overlapping live rows. Packed pages contain 640 rows. The two kernels specialize on strides and tile width, keeping lengths dynamic. The caller supplies valid indices and keeps all operands on the same device. The offline driver selects this path explicitly and falls back to the existing implementation for other prefill layouts.
++
++## Origin and Differences
++
++The reference writes the quantized current chunk, gathers the whole sequence, casts and scales it. Here only historical codes are read from cache. The arithmetic uses BF16-rounded products before rounding to integer and BF16-rounded results after scaling.
++
++## Test Cases
++
++The device test checks exact cache contents and output on permuted input rows and physical pages, including partial tiles and a 16K prompt.
++
++```bash
++python -m pytest --noconftest -q tests/e2e/nightly/single_node/ops/singlecard_ops/triton/test_nd_short_rows.py
++```
+diff --git a/vllm_ascend/ops/triton/nd_prefill.py b/vllm_ascend/ops/triton/nd_prefill.py
+new file mode 100644
+index 0000000..3fd8b4f
+--- /dev/null
++++ b/vllm_ascend/ops/triton/nd_prefill.py
+@@ -0,0 +1,50 @@
++# SPDX-License-Identifier: Apache-2.0
++"""Prepare packed INT8 KV for BF16 TND prefill with a leading history prefix."""
++
++import triton
++import triton.language as tl
++
++
++@triton.jit(do_not_specialize=["old"])
++def _read(cache, scale, source, out, old, TILE: tl.constexpr):
++    col = tl.arange(0, 1024)
++    s = tl.load(scale + col).to(tl.float32)
++    for job in range(tl.program_id(0), tl.cdiv(old, TILE), tl.num_programs(0)):
++        first = job * TILE
++        slot = tl.load(source + first).to(tl.int64)
++        off = tl.arange(0, TILE)[:, None] * 1024 + col[None, :]
++        valid = (first + tl.arange(0, TILE) < old)[:, None]
++        data = tl.load(cache + slot * 1024 + off, valid, other=0)
++        tl.store(out + first * 1024 + off, (data.to(tl.float32) * s[None, :]).to(tl.bfloat16), valid)
++
++
++@triton.jit(do_not_specialize=["old", "total"])
++def _write(x, cache, scale, inverse, rows, source, out, old, total, STEP: tl.constexpr, HEAD: tl.constexpr):
++    col = tl.arange(0, 1024)
++    s = tl.load(scale + col).to(tl.float32)
++    inv = tl.load(inverse + col).to(tl.float32)
++    for row in range(tl.program_id(0), total - old, tl.num_programs(0)):
++        slot = tl.load(source + row + old).to(tl.int64)
++        idx = tl.load(rows + row)
++        data = tl.load(x + idx * STEP + (col // 256) * HEAD + col % 256)
++        prod = (data.to(tl.float32) * inv).to(tl.bfloat16)
++        rounded = tl.extra.cann.libdevice.nearbyint(prod.to(tl.float32))
++        code = tl.maximum(-128.0, tl.minimum(127.0, rounded)).to(tl.int8)
++        tl.store(cache + slot * 1024 + col, code)
++        restored = code.to(tl.float32) * s
++        tl.store(out + (row + old) * 1024 + col, restored.to(tl.bfloat16))
++
++
++def prepare_prefill(x, cache, scale, inverse, rows, slots, source):
++    """Write new INT8 rows and return BF16 history followed by the restored rows.
++
++    The history belongs to the first request only. Its logical 8-row tiles
++    must be contiguous within each page. Later requests must be fresh.
++    """
++    total = rows.numel() if source is None else source.numel()
++    old = total - rows.numel()
++    out = x.new_empty((total, 4, 256))
++    if old:
++        _read[(48,)](cache, scale, source, out, old, 8)
++    _write[(48,)](x, cache, scale, inverse, rows, slots if source is None else source, out, old, total, *x.stride()[:2])
++    return out

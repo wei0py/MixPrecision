@@ -1,0 +1,62 @@
+diff --git a/tests/ut/attention/test_mixed_decode_graph.py b/tests/ut/attention/test_mixed_decode_graph.py
+index cbb8974..9e9bfd5 100644
+--- a/tests/ut/attention/test_mixed_decode_graph.py
++++ b/tests/ut/attention/test_mixed_decode_graph.py
+@@ -357,3 +357,15 @@ def test_direct_fia(monkeypatch, low, n):
+     assert buffer.flatten().tolist() == [-1, *range(1, n + 1), -1]
+     with pytest.raises(ValueError, match="Direct FIA"):
+         mod.capture_fia(*args, dest=buffer)
++
++
++def test_paged_high_count(batch):
++    step, meta = batch
++    meta["attn"].seq_lens_list = [16385] * 16
++    step.formats = {i: ("bf16" if i < 8 else "int8", False) for i in step.request_ids}
++    assert not eligible(step, meta, paged=True)
++    assert eligible(step, meta, paged=True, bf16_requests=8)
++    for n in (0, 4, 16):
++        assert not eligible(step, meta, paged=True, bf16_requests=n)
++    assert not eligible(step, meta, paged=True, all_bf16=True, bf16_requests=8)
++    assert eligible(step, meta, paged=True, tail=True, bf16_requests=12)
+diff --git a/vllm_ascend/attention/mixed_decode_graph.py b/vllm_ascend/attention/mixed_decode_graph.py
+index d1b4555..2e8ef7c 100644
+--- a/vllm_ascend/attention/mixed_decode_graph.py
++++ b/vllm_ascend/attention/mixed_decode_graph.py
+@@ -95,7 +95,7 @@ def _capture(q, pages, scales, table, lens, low, tile, scale, provider, out=None
+     return out.reshape_as(q)
+
+
+-def eligible(step, metadata, all_bf16=False, paged=False, batch=16, *, tail=False):
++def eligible(step, metadata, all_bf16=False, paged=False, batch=16, *, tail=False, bf16_requests=None):
+     if (
+         ((not paged or not 0 < batch < 32) if tail else batch not in ((8, 16, 24, 32) if paged else (16,)))
+         or step is None
+@@ -112,6 +112,10 @@ def eligible(step, metadata, all_bf16=False, paged=False, batch=16, *, tail=Fals
+         return None
+     formats = [step.formats[r] for r in step.request_ids]
+     high = batch if all_bf16 else batch // 4
++    if bf16_requests is not None and not tail and not all_bf16:
++        if not paged or not 0 < bf16_requests < batch:
++            return None
++        high = bf16_requests
+     if tail and not all_bf16:
+         high = formats.count(("bf16", False))
+     if formats.count(("bf16", False)) != high or formats.count(("int8", False)) != batch - high:
+@@ -262,6 +266,7 @@ class MixedDecodeGraph:
+         self.prefill_span = False
+         self.prefill_tile = False
+         self.fresh_kv = False
++        self.bf16_requests = None
+         self.warm = 0
+         self.signature = None
+         self.layer_count = sum(hasattr(layer, "self_attn") for layer in self.layers)
+@@ -376,7 +381,8 @@ class MixedDecodeGraph:
+                     child.tails = {}
+                     self.tails[n] = child
+                 return self.tails[n].run(*args, **kwargs)
+-        plan = eligible(step, metadata, self.all_bf16, self.paged, self.batch, tail=self.tail)
++        plan = eligible(step, metadata, self.all_bf16, self.paged, self.batch, tail=self.tail,
++                        bf16_requests=self.bf16_requests)
+         if (
+             args
+             or plan is None

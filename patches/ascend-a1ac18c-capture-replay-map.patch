@@ -1,0 +1,90 @@
+diff --git a/tests/ut/attention/test_mixed_decode_graph.py b/tests/ut/attention/test_mixed_decode_graph.py
+index 601f0c4..46a9f11 100644
+--- a/tests/ut/attention/test_mixed_decode_graph.py
++++ b/tests/ut/attention/test_mixed_decode_graph.py
+@@ -298,6 +298,9 @@ def test_resident_graph_limit_and_order(monkeypatch):
+     assert not graph.resident_graphs
+     graph.resident_limit = 2
++    assert not graph.capture_map
++    graph.capture_map = True
+     assert graph.run() == "fallback"
+     first = graph.resident_graphs[hi, lo]
++    assert first.capture_map
+     assert first.pool is None and not first.share_pool and first.resident_limit == 0
+     step.request_ids = step.decode_request_ids = (2, 1)
+diff --git a/vllm_ascend/attention/mixed_decode_graph.py b/vllm_ascend/attention/mixed_decode_graph.py
+index 3c1e19a..df60a80 100644
+--- a/vllm_ascend/attention/mixed_decode_graph.py
++++ b/vllm_ascend/attention/mixed_decode_graph.py
+@@ -249,4 +249,5 @@ class MixedDecodeGraph:
+         self.audit = audit
+         self.graph = None
++        self.capture_map = False
+         self.warm = 0
+         self.signature = None
+@@ -391,4 +392,11 @@ class MixedDecodeGraph:
+             result = self.forward(**kwargs)
+         else:
++            captured = self.capture_map and self.paged and self.fused_map and not self.audit
++            if captured:
++                from vllm_ascend.ops.triton.packed_replay_map import refresh
++
++                live = (attn.block_tables, attn.slot_mapping, attn.seq_lens_gpu)
++                if live[2] is None or live[2].device != live[0].device or live[2].ndim != 1 or live[2].numel() < self.batch:
++                    raise ValueError("Expected device sequence lengths for graph map")
+             direct = self.paged and self.fused_map and self.graph is not None
+             if direct:
+@@ -396,5 +404,14 @@ class MixedDecodeGraph:
+
+                 plans = self.plans
+-                lengths = refresh(step, attn, plans, self.order, self.indices)
++                if captured:
++                    if step.packed.addresses is not self.map_addresses:
++                        raise RuntimeError("Packed address table changed across graph replays")
++                    for dst, src in zip(self.map_inputs, live, strict=True):
++                        if dst.shape != src.shape or dst.dtype != src.dtype:
++                            raise RuntimeError("Packed map input changed across graph replays")
++                        dst.copy_(src)
++                    lengths = {low: [attn.seq_lens_list[i] for i in rows] for low, rows in self.order.items()}
++                else:
++                    lengths = refresh(step, attn, plans, self.order, self.indices)
+                 self.counts["map_updates"] = self.counts.get("map_updates", 0) + 1
+                 if self.audit:
+@@ -426,4 +443,11 @@ class MixedDecodeGraph:
+                             for low, rows in self.order.items()
+                         }
++                    if captured:
++                        self.map_addresses = step.packed.addresses
++                        self.map_inputs = [src.contiguous().clone() for src in live]
++                        mapped = copy.copy(attn)
++                        mapped.block_tables, mapped.slot_mapping, sizes = self.map_inputs
++                        # Compile the map kernels before entering capture.
++                        refresh(step, mapped, plans, self.order, self.indices, sizes=sizes)
+                     step._paged_plans = self.plans
+                     step._split_fia = self.split_fia
+@@ -433,4 +457,6 @@ class MixedDecodeGraph:
+                     step._graph_desc = (self.desc, ends, tiles)
+                 with bind_fields(fields, self.buffers), torch.npu.graph(self.graph, pool=self.pool):
++                    if captured:
++                        refresh(step, mapped, plans, self.order, self.indices, sizes=sizes)
+                     self.output = self.forward(**self.kw)
+                 if step.attention_layers != 8 or getattr(step, "_graph_layers", 0) != 8:
+diff --git a/vllm_ascend/ops/triton/packed_replay_map.py b/vllm_ascend/ops/triton/packed_replay_map.py
+index b5596cd..d88f8eb 100644
+--- a/vllm_ascend/ops/triton/packed_replay_map.py
++++ b/vllm_ascend/ops/triton/packed_replay_map.py
+@@ -42,5 +42,5 @@ def row_order(step, plans):
+
+
+-def refresh(step, attn, plans, order, indices):
++def refresh(step, attn, plans, order, indices, *, sizes=None):
+     table = attn.block_tables
+     slots = attn.slot_mapping
+@@ -57,5 +57,6 @@ def refresh(step, attn, plans, order, indices):
+     ):
+         raise ValueError("Unsupported packed replay layout")
+-    sizes = torch.tensor(attn.seq_lens_list, dtype=torch.int32, device="cpu").to(table.device, non_blocking=True)
++    if sizes is None:
++        sizes = torch.tensor(attn.seq_lens_list, dtype=torch.int32, device="cpu").to(table.device, non_blocking=True)
+     lengths = {}
+     ratio = block // kernel

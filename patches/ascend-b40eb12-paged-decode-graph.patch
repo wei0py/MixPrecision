@@ -1,0 +1,267 @@
+diff --git a/tests/ut/attention/test_mixed_decode_graph.py b/tests/ut/attention/test_mixed_decode_graph.py
+index 948878f..7206453 100644
+--- a/tests/ut/attention/test_mixed_decode_graph.py
++++ b/tests/ut/attention/test_mixed_decode_graph.py
+@@ -96 +96,42 @@ def test_inputs():
+     assert not fixed_inputs(dict(kw, images=1))
++
++
++def test_paged_never_captures_short_kernel(batch):
++    step, meta = batch
++    assert eligible(step, meta, paged=True) is None
++    meta["attn"].seq_lens_list[0] = 641
++    assert eligible(step, meta, paged=True)
++    assert eligible(step, meta) is None
++    meta["attn"].seq_lens_list = [32768] * 16
++    assert eligible(step, meta, paged=True)
++    meta["attn"].seq_lens_list[0] = 0
++    assert eligible(step, meta, paged=True) is None
++
++
++def test_interleaved_page_change(batch):
++    from vllm_ascend.attention.experimental_nd import groups
++
++    step, meta = batch
++    m = meta["attn"]
++    # Distinct unit addresses for the two halves of each BF16 logical page.
++    step.packed.addresses = torch.tensor([[2 * i, 2 * i + 1] for i in range(48)])
++    step.packed.kernel_block_size = 128
++    logical = torch.arange(48).view(16, 3)
++    m.block_tables = (logical[:, :, None] * 5 + torch.arange(5)).flatten(1)
++
++    def plan(n):
++        m.seq_lens_list = [n] * 16
++        m.slot_mapping = logical[:, (n - 1) // 640] * 640 + (n - 1) % 640
++        return list(groups(step, m, 640, 0))
++
++    before = plan(1280)
++    after = plan(1281)
++    for (low, idx, old_loc, old_table, _), (_, rows, loc, table, lens) in zip(before, after, strict=True):
++        torch.testing.assert_close(idx, rows)
++        assert lens == [1281] * len(idx)
++        assert old_table.shape == table.shape
++        width = 5 if low else 2
++        assert not old_table[:, 2 * width :].any()
++        assert table[:, 2 * width :].all()
++        assert (loc == logical[idx, 2] * 2 * (640 if low else 320)).all()
++        assert (loc != old_loc).all()
+diff --git a/vllm_ascend/attention/experimental_nd.py b/vllm_ascend/attention/experimental_nd.py
+index 524f903..8fb6872 100644
+--- a/vllm_ascend/attention/experimental_nd.py
++++ b/vllm_ascend/attention/experimental_nd.py
+@@ -214,3 +214,6 @@ def forward_nd(impl, step, query, key, value, caches, metadata, output):
+         return short_forward(impl, step, query, key, value, metadata, output, planes, pitch, tag, scales, inv)
+-    if tag not in step._nd_plans:
++    if hasattr(step, "_paged_plans"):
++        step._graph_layers = getattr(step, "_graph_layers", 0) + 1
++        step._nd_plans[tag] = ([], step._paged_plans)
++    elif tag not in step._nd_plans:
+         singles = single_tokens(metadata.actual_seq_lengths_q)
+@@ -250,4 +253,2 @@ def forward_nd(impl, step, query, key, value, caches, metadata, output):
+             append(k, v, *inv, *pages, loc)
+-            result = decode_paged_c8(q, *pages, *(s.unsqueeze(2) for s in scales), table, lens,
+-                                     num_heads=16, num_kv_heads=4, block_size=128, softmax_scale=impl.scale)
+         else:
+@@ -256,2 +257,9 @@ def forward_nd(impl, step, query, key, value, caches, metadata, output):
+                                         cache_mode="Norm")
++        if hasattr(step, "_paged_plans"):
++            from .mixed_decode_graph import capture_fia
++            result = capture_fia(q, pages, scales, table, lens, low, tile, impl.scale)
++        elif low:
++            result = decode_paged_c8(q, *pages, *(s.unsqueeze(2) for s in scales), table, lens,
++                                     num_heads=16, num_kv_heads=4, block_size=128, softmax_scale=impl.scale)
++        else:
+             result = npu.npu_fused_infer_attention_score(
+diff --git a/vllm_ascend/attention/mixed_decode_graph.py b/vllm_ascend/attention/mixed_decode_graph.py
+index a8fd6c1..0231a75 100644
+--- a/vllm_ascend/attention/mixed_decode_graph.py
++++ b/vllm_ascend/attention/mixed_decode_graph.py
+@@ -8,5 +8,6 @@ from contextlib import contextmanager
+ import torch
++import torch_npu
+ from vllm.forward_context import get_forward_context
+
+-from .experimental_nd import packed_view, short_plan
++from .experimental_nd import groups, packed_view, short_plan
+ from .mixed_kv import active_mixed_kv_step
+@@ -14,6 +15,46 @@ from .mixed_kv import active_mixed_kv_step
+
+-def eligible(step, metadata, all_bf16=False):
++def capture_fia(q, pages, scales, table, lens, low, tile, scale):
++    from vllm_ascend.compilation.updatable_graph import get_capture_resource, register_task
++
++    query = q.unsqueeze(2) if low else q
++    kwargs = dict(
++        query=query,
++        key=pages[0],
++        value=pages[1],
++        input_layout="BNSD" if low else "TND",
++        block_table=table,
++        block_size=tile,
++        actual_seq_lengths_kv=lens,
++        num_heads=16,
++        num_key_value_heads=4,
++        scale=scale,
++        sparse_mode=0,
++    )
++    if low:
++        kwargs.update(
++            key_antiquant_scale=scales[0].unsqueeze(2),
++            value_antiquant_scale=scales[1].unsqueeze(2),
++            antiquant_mode=0,
++            key_antiquant_mode=0,
++            value_antiquant_mode=0,
++            inner_precise=1,
++        )
++    else:
++        kwargs["actual_seq_lengths"] = list(range(1, len(lens) + 1))
++    workspace = get_capture_resource(
++        ("mixed", low), lambda: torch_npu._npu_fused_infer_attention_score_get_max_workspace(**kwargs)
++    )
++    out = torch.empty_like(query)
++    lse = torch.empty(1, dtype=q.dtype, device=q.device)
++    register_task(
++        torch_npu.npu_fused_infer_attention_score.out, dict(**kwargs, workspace=workspace, out=[out, lse]), low
++    )
++    return out.reshape_as(q)
++
++
++def eligible(step, metadata, all_bf16=False, paged=False, batch=16):
+     if (
+-        step is None
+-        or len(step.request_ids) != 16
++        batch not in ((8, 16, 24, 32) if paged else (16,))
++        or step is None
++        or len(step.request_ids) != batch
+         or step.request_ids != step.decode_request_ids
+@@ -28,4 +69,4 @@ def eligible(step, metadata, all_bf16=False):
+     formats = [step.formats[r] for r in step.request_ids]
+-    high = 16 if all_bf16 else 4
+-    if formats.count(("bf16", False)) != high or formats.count(("int8", False)) != 16 - high:
++    high = batch if all_bf16 else batch // 4
++    if formats.count(("bf16", False)) != high or formats.count(("int8", False)) != batch - high:
+         return None
+@@ -41,6 +82,6 @@ def eligible(step, metadata, all_bf16=False):
+                 or m.num_spec_decodes
+-                or m.num_decodes != 16
++                or m.num_decodes != batch
+                 or m.non_spec_decode_metadata is None
+-                or m.num_actual_tokens != 16
+-                or m.num_decode_tokens != 16
++                or m.num_actual_tokens != batch
++                or m.num_decode_tokens != batch
+                 or m.checkpoint is not None
+@@ -52,7 +93,8 @@ def eligible(step, metadata, all_bf16=False):
+                 not m.causal
+-                or m.num_actual_tokens != 16
++                or m.num_actual_tokens != batch
+                 or m.num_prefills
+-                or m.actual_seq_lengths_q != list(range(1, 17))
+-                or len(m.seq_lens_list) != 16
+-                or not all(1 <= n <= 640 for n in m.seq_lens_list)
++                or m.actual_seq_lengths_q != list(range(1, batch + 1))
++                or len(m.seq_lens_list) != batch
++                or not all(1 <= n <= (65536 if paged else 640) for n in m.seq_lens_list)
++                or (paged and max(m.seq_lens_list) <= 640)
+             ):
+@@ -79,3 +121,3 @@ def signature(metadata, kwargs, sources):
+
+-def fixed_inputs(kwargs):
++def fixed_inputs(kwargs, batch=16):
+     if set(kwargs) != {"positions", "inputs_embeds", "input_ids", "intermediate_tensors"}:
+@@ -88,6 +130,6 @@ def fixed_inputs(kwargs):
+         and torch.is_tensor(x)
+-        and x.shape == (16, 2560)
++        and x.shape == (batch, 2560)
+         and x.dtype == torch.bfloat16
+         and torch.is_tensor(pos)
+-        and pos.shape == (3, 16)
++        and pos.shape == (3, batch)
+         and pos.dtype == torch.int64
+@@ -145,3 +187,5 @@ def fingerprint(layers, desc, metadata):
+ class MixedDecodeGraph:
+-    def __init__(self, model, enabled, audit, all_bf16=False):
++    def __init__(self, model, enabled, audit, all_bf16=False, paged=False, batch=16):
++        self.batch = batch
++        self.paged = paged
+         self.layers = model.language_model.model.layers
+@@ -157,2 +201,3 @@ class MixedDecodeGraph:
+         self.checks = []
++        self.audit_lengths = []
+         model.forward = self.run
+@@ -162,2 +207,5 @@ class MixedDecodeGraph:
+         self.checks = []
++        if self.audit and self.paged:
++            result["audit_lengths"] = self.audit_lengths
++            self.audit_lengths = []
+         return result
+@@ -167,4 +215,10 @@ class MixedDecodeGraph:
+         metadata = get_forward_context().attn_metadata
+-        plan = eligible(step, metadata, self.all_bf16)
+-        if args or plan is None or not fixed_inputs(kwargs) or self.layer_count != 8 or len(self.layers) != 32:
++        plan = eligible(step, metadata, self.all_bf16, self.paged, self.batch)
++        if (
++            args
++            or plan is None
++            or not fixed_inputs(kwargs, self.batch)
++            or self.layer_count != 8
++            or len(self.layers) != 32
++        ):
+             self.counts["eager"] += 1
+@@ -178,2 +232,4 @@ class MixedDecodeGraph:
+         shape = signature(metadata, kwargs, sources)
++        if self.paged:
++            shape += (attn.block_tables.shape, tuple(step.formats[r][0] for r in step.request_ids))
+         if self.signature is not None and self.signature != shape:
+@@ -183,3 +239,4 @@ class MixedDecodeGraph:
+         self.counts["eligible"] += 1
+-        desc, ends, tiles = short_plan(step, attn, 0)
++        if not self.paged or self.audit:
++            desc, ends, tiles = short_plan(step, attn, 0)
+         if self.warm < 2 or not self.enabled:
+@@ -189,2 +246,5 @@ class MixedDecodeGraph:
+         else:
++            if self.paged:
++                plans = list(groups(step, attn, 640, 0))
++                lengths = {low: lens for low, _, _, _, lens in plans}
+             if self.graph is None:
+@@ -192,5 +252,13 @@ class MixedDecodeGraph:
+                 self.buffers = [x.clone() for x in sources]
+-                self.desc = desc.clone()
+-                self.graph = torch.npu.NPUGraph()
+-                step._graph_desc = (self.desc, ends, tiles)
++                if self.paged:
++                    from vllm_ascend.compilation.updatable_graph import UpdatableGraph
++
++                    self.graph = UpdatableGraph()
++                    self.update_stream = torch.npu.Stream()
++                    self.plans = plans
++                    step._paged_plans = self.plans
++                else:
++                    self.desc = desc.clone()
++                    self.graph = torch.npu.NPUGraph()
++                    step._graph_desc = (self.desc, ends, tiles)
+                 with bind_fields(fields, self.buffers), torch.npu.graph(self.graph):
+@@ -206,4 +274,16 @@ class MixedDecodeGraph:
+                     x.copy_(y)
+-                self.desc.copy_(desc)
++                if self.paged:
++                    for old, new in zip(self.plans, plans, strict=True):
++                        old[2].copy_(new[2])
++                        old[3].copy_(new[3])
++                else:
++                    self.desc.copy_(desc)
++            if self.paged:
++                if len(self.graph.tasks) != 8 * len(plans):
++                    raise RuntimeError("Missing FIA graph tasks")
++                tasks = tuple(t.bind({"actual_seq_lengths_kv": lengths[t.provider]}) for t in self.graph.tasks)
++                self.update_stream.wait_stream(torch.npu.current_stream())
+             self.graph.replay()
++            if self.paged:
++                self.graph.update(self.update_stream, tasks)
+             self.counts["replay"] += 1
+@@ -214,2 +294,4 @@ class MixedDecodeGraph:
+         if self.audit:
++            if self.paged:
++                self.audit_lengths.append(list(attn.seq_lens_list))
+             self.checks.append(fingerprint(self.layers, desc, metadata))

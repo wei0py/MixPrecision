@@ -1,0 +1,296 @@
+diff --git a/tests/e2e/nightly/single_node/ops/singlecard_ops/triton/test_nd_short_rows.py b/tests/e2e/nightly/single_node/ops/singlecard_ops/triton/test_nd_short_rows.py
+new file mode 100644
+index 0000000..56195f8
+--- /dev/null
++++ b/tests/e2e/nightly/single_node/ops/singlecard_ops/triton/test_nd_short_rows.py
+@@ -0,0 +1,43 @@
++# SPDX-License-Identifier: Apache-2.0
++"""Run against the experimental two-plane mixed cache on Ascend 910B."""
++from itertools import accumulate
++
++import torch
++import torch_npu  # noqa: F401
++
++from vllm_ascend.ops.triton.nd_short_rows import prepare_short_rows
++
++
++def test_nd_short_rows():
++    torch.manual_seed(32)
++    lengths = [1, 7, 8, 319, 320, 321, 639, 640]
++    ends = list(accumulate(lengths))
++    n = len(ends)
++    planes = [torch.randn(n * 640, 1024, dtype=torch.bfloat16, device="npu") for _ in range(2)]
++    codes = [torch.randint(-128, 128, p.shape, dtype=torch.int8, device=p.device) for p in planes]
++    scales = [torch.full((1024,), s, device="npu", dtype=torch.bfloat16) for s in (0.03125, 0.0625)]
++    inv = [s.reciprocal() for s in scales]
++    current = [torch.randn(n, 8, 256, device="npu", dtype=torch.bfloat16)[:, :4] for _ in range(2)]
++    desc = []
++    for row, length in enumerate(lengths):
++        quant = int(row % 2 == 0)
++        first = row * 640 + (0 if quant else 320)
++        second = row * 640 - (0 if quant else 320)
++        dst = (first if length <= 320 else second) + length - 1
++        desc.append([quant, dst, first, second, ends[row]])
++    device_desc = torch.tensor(desc, dtype=torch.long, device="npu")
++    out = prepare_short_rows(*current, planes, codes, inv, scales, device_desc, ends[-1], 80, 40)
++    out = [x.view(-1, 1024) for x in out]
++    for values, full, low, scale, actual in zip(current, planes, codes, scales, out):
++        full, low, scale = full.cpu(), low.cpu(), scale.cpu()
++        parts = []
++        for row, (quant, dst, first, second, _) in enumerate(desc):
++            src = low if quant else full
++            expected = values[row].cpu().flatten()
++            if quant:
++                expected = (expected / scale).round().clamp(-128, 127).to(torch.int8)
++            torch.testing.assert_close(src[dst], expected, atol=0, rtol=0)
++            pos = torch.arange(lengths[row])
++            ref = src[torch.where(pos < 320, first, second) + pos]
++            parts.append(ref.bfloat16() * scale if quant else ref)
++        torch.testing.assert_close(actual.cpu(), torch.cat(parts), atol=0, rtol=0)
+diff --git a/tests/ut/attention/test_experimental_nd.py b/tests/ut/attention/test_experimental_nd.py
+index 57a98e4..a31a0a8 100644
+--- a/tests/ut/attention/test_experimental_nd.py
++++ b/tests/ut/attention/test_experimental_nd.py
+@@ -52,2 +52,39 @@ def test_fixed_page_pitch():
+     assert (cache[1, 1, 0].view(torch.int8).flatten()[:1024] == 9).all()
+     assert not cache[:, 0].count_nonzero()
++
++
++def test_mixed_query_offsets():
++    from vllm_ascend.attention.experimental_nd import single_tokens
++    from vllm_ascend.attention.mixed_kv import _make_plan
++
++    step = SimpleNamespace(request_ids=("a", "b", "c", "d"), packed=None,
++                           formats={"a": ("bf16", False), "b": ("int8", False),
++                                    "c": ("int8", False), "d": ("int8", False)})
++    meta = SimpleNamespace(actual_seq_lengths_q=[3, 4, 6, 7], seq_lens_list=[3, 9, 2, 11],
++                           block_tables=torch.tensor([[1], [3], [2], [4]], dtype=torch.int32),
++                           slot_mapping=torch.tensor([640, 641, 642, 1928, 1280, 1281, 2570]))
++    singles = single_tokens(meta.actual_seq_lengths_q)
++    assert singles == {1: 3, 3: 6}
++    prefill = _make_plan(step, meta, 640, exclude_rows=singles)
++    assert [p.query_rows.tolist() for p in prefill] == [[0, 1, 2], [4, 5]]
++    assert [p.kv_ends for p in prefill] == [[3], [2]]
++    low, = groups(step, meta, 640, 1280, singles)
++    assert low[1].tolist() == [3, 6]
++    assert low[2].tolist() == [3 * 2560 + 8, 4 * 2560 + 10]
++    assert low[3][:, 0].tolist() == [60, 80]
++    assert low[4] == [9, 11]
++
++
++def test_short_plan():
++    from vllm_ascend.attention.experimental_nd import short_plan
++
++    addresses = torch.tensor([[-1, -1], [6, 4], [2, -1], [1, -1], [5, 3]])
++    step = SimpleNamespace(request_ids=("a", "b"), formats={"a": ("int8", False), "b": ("bf16", False)},
++                           packed=SimpleNamespace(addresses=addresses))
++    meta = SimpleNamespace(seq_lens_list=[17, 321], slot_mapping=torch.tensor([1296, 960]))
++    desc, ends, tiles = short_plan(step, meta, 1300)
++    assert ends == [17, 338] and tiles == 41
++    assert desc.tolist() == [[1, 1296, 1280, 1280, 17], [0, 1280, 1920, 960, 338]]
++    step.packed = None
++    desc, ends, tiles = short_plan(step, meta, 1280)
++    assert desc.tolist() == [[1, 5136, 5120, 5120, 17], [0, 1600, 1280, 1280, 338]]
+diff --git a/vllm_ascend/attention/experimental_nd.py b/vllm_ascend/attention/experimental_nd.py
+index 3451d09..7da4e40 100644
+--- a/vllm_ascend/attention/experimental_nd.py
++++ b/vllm_ascend/attention/experimental_nd.py
+@@ -8,15 +8,10 @@ import triton
+ import triton.language as tl
+
++from vllm_ascend.ops.triton.nd_short_rows import _codes, prepare_short_rows
++
+ from .mixed_kv import _attention, _make_plan, _record_attention
+ from .paged_c8 import decode_paged_c8
+
+
+-@triton.jit
+-def _codes(data, inv):
+-    product = (data.to(tl.float32) * inv.to(tl.float32)).to(tl.bfloat16).to(tl.float32)
+-    rounded = tl.extra.cann.libdevice.nearbyint(product)
+-    return tl.maximum(-128.0, tl.minimum(127.0, rounded)).to(tl.int8)
+-
+-
+ @triton.jit
+ def _write(key, value, ik, iv, pk, pv, slots, WIDTH: tl.constexpr):
+@@ -113,4 +108,58 @@ def groups(step, metadata, block, pitch, singles=None):
+
+
++def short_plan(step, metadata, pitch):
++    from itertools import accumulate
++
++    lengths = metadata.seq_lens_list
++    ends = list(accumulate(lengths))
++    slots = metadata.slot_mapping[:len(ends)].long()
++    info = [[int(step.formats[r][0] == "int8"), end] for r, end in zip(step.request_ids, ends, strict=True)]
++    quant, end = torch.tensor(info, dtype=torch.long, device="cpu").to(slots.device, non_blocking=True).unbind(1)
++    logical = slots // 640
++    if step.packed is not None:
++        a, b = step.packed.addresses.index_select(0, logical).unbind(1)
++        first = a * (quant + 1) * 320
++        second = torch.where(quant == 1, first, b * 320 - 320)
++    else:
++        first = logical * pitch * (quant + 1)
++        second = first
++    offset = slots % 640
++    dst = torch.where(offset < 320, first, second) + offset
++    return torch.stack((quant, dst, first, second, end), dim=1).contiguous(), ends, (max(lengths) + 7) // 8
++
++
++def short_forward(impl, step, query, key, value, metadata, output, planes, pitch, tag, scales, inv):
++    from vllm_ascend.ops.triton.triton_utils import get_vectorcore_num
++
++    if tag not in step._nd_plans:
++        step._nd_plans[tag] = short_plan(step, metadata, pitch)
++    desc, ends, tiles = step._nd_plans[tag]
++    count = len(ends)
++    full, low = planes(False), planes(True)
++    history = prepare_short_rows(key, value, full, low, inv, scales, desc, ends[-1], tiles, get_vectorcore_num())
++    if os.getenv("MIXKV_VERIFY_ND") == "1":
++        for plan in _make_plan(step, metadata, 640):
++            quant = plan.precision == "int8"
++            if step.packed is not None:
++                src = packed_slots(plan.read_pages, plan.read_offsets, quant)
++            else:
++                src = plan.read_pages * pitch * (2 if quant else 1) + plan.read_offsets
++            for flat, scale, data, current, inverse in zip(planes(quant), scales, history, (key, value), inv):
++                ref = flat.index_select(0, src).view(-1, 4, 256)
++                expected = current.index_select(0, plan.query_rows)
++                if quant:
++                    expected = (expected * inverse).round().clamp(-128, 127).to(torch.int8)
++                last = torch.tensor(plan.kv_ends, device=src.device) - 1
++                torch.testing.assert_close(ref.index_select(0, last), expected, atol=0, rtol=0)
++                if quant:
++                    ref = ref.bfloat16() * scale
++                for row, begin, end in zip(plan.query_rows.tolist(), [0, *plan.kv_ends[:-1]], plan.kv_ends):
++                    torch.testing.assert_close(data[ends[row] - end + begin:ends[row]], ref[begin:end], atol=0, rtol=0)
++    result = _attention(impl, query[:count], *history, list(range(1, count + 1)), ends, None)
++    output[:count].copy_(result)
++    _record_attention(step, {step.formats[r][0] for r in step.request_ids}, 1)
++    return output
++
++
+ def forward_nd(impl, step, query, key, value, caches, metadata, output):
+     if (not metadata.causal or len(caches) != 2
+@@ -147,4 +196,8 @@ def forward_nd(impl, step, query, key, value, caches, metadata, output):
+     if not hasattr(step, "_nd_plans"):
+         step._nd_plans = {}
++    if (block == 640 and len(step.request_ids) <= 64 and max(metadata.seq_lens_list) <= 640
++            and key.stride() == value.stride() and key.stride(-1) == 1
++            and metadata.actual_seq_lengths_q == list(range(1, len(step.request_ids) + 1))):
++        return short_forward(impl, step, query, key, value, metadata, output, planes, pitch, tag, scales, inv)
+     if tag not in step._nd_plans:
+         singles = single_tokens(metadata.actual_seq_lengths_q)
+diff --git a/vllm_ascend/ops/triton/docs/nd_short_rows.md b/vllm_ascend/ops/triton/docs/nd_short_rows.md
+new file mode 100644
+index 0000000..f9dddfa
+--- /dev/null
++++ b/vllm_ascend/ops/triton/docs/nd_short_rows.md
+@@ -0,0 +1,32 @@
++# prepare_short_rows
++
++## Description
++
++This experimental eager operator appends one token per request and gathers both KV planes for a single TND attention call. On each INT8 row it writes clamp(round(BF16(x * inverse)), -128, 127) and restores BF16(code * scale). BF16 rows keep their values. The two launches run in stream order so reads include the latest token. Only Ascend 910B1 was tested.
++
++## Parameters
++
++| Parameter | Input/Output/Attribute | Description | Data type | Data format |
++| --- | --- | --- | --- | --- |
++| key, value | Input | One row per request with identical strides, last dimension contiguous | BF16 | [B,4,256] |
++| full, low | Input/output | K and V planes in physical row order, modified in place | BF16, INT8 | Two pairs of contiguous [rows,1024] views |
++| inv, scales | Input | Per-channel inverse scales and scales | BF16 | Two pairs of 1024 contiguous elements |
++| desc | Input | Precision flag, physical write row, first and second base offsets, cumulative end | int64 | Contiguous [B,5] |
++| total, tiles, cores | Attribute | Sum of lengths, maximum length rounded up in units of 8, available vector cores | Positive integer | Scalar |
++| history | Output | K and V views in request order | BF16 | Two [total,4,256] tensors |
++
++## Constraints
++
++The caller supplies valid, non-overlapping live rows and matching page metadata for 1 to 64 requests of length 1 to 640. Physical offsets count rows of the selected precision. For token position p, read first+p below 320 and second+p otherwise. A negative second base is legal if all selected final indices are valid. The descriptor must stay alive through the launches. Eager decode only. The write specializes on input strides and the read uses a fixed tile size of eight. Batch tile counts remain runtime arguments.
++
++## Origin and Differences
++
++Developed for the offline mixed ND probe. Unlike the two-FIA path, short contexts materialize a temporary BF16 history. At batch 16 and 320 tokens it uses 20 MiB per active layer. Long contexts retain direct paged decode.
++
++## Test Cases
++
++The device test compares cache writes and history exactly with tensor operations for mixed lengths spanning 1 to 640, including 319, 320 and 321.
++
++```bash
++python -m pytest --noconftest -q tests/e2e/nightly/single_node/ops/singlecard_ops/triton/test_nd_short_rows.py
++```
+diff --git a/vllm_ascend/ops/triton/nd_short_rows.py b/vllm_ascend/ops/triton/nd_short_rows.py
+new file mode 100644
+index 0000000..99d28d4
+--- /dev/null
++++ b/vllm_ascend/ops/triton/nd_short_rows.py
+@@ -0,0 +1,69 @@
++# SPDX-License-Identifier: Apache-2.0
++"""Experimental single-page Qwen3.5 mixed decode. See docs/nd_short_rows.md."""
++
++import triton
++import triton.language as tl
++
++
++@triton.jit
++def _codes(data, inv):
++    product = (data.to(tl.float32) * inv.to(tl.float32)).to(tl.bfloat16).to(tl.float32)
++    rounded = tl.extra.cann.libdevice.nearbyint(product)
++    return tl.maximum(-128.0, tl.minimum(127.0, rounded)).to(tl.int8)
++
++
++@triton.jit
++def _save_one(x, full, low, inv, row, dst, quant, STEP: tl.constexpr, HEAD: tl.constexpr):
++    cols = tl.arange(0, 1024)
++    vals = tl.load(x + row * STEP + (cols // 256) * HEAD + cols % 256)
++    if quant != 0:
++        tl.store(low + dst * 1024 + cols, _codes(vals, tl.load(inv + cols)))
++    else:
++        tl.store(full + dst * 1024 + cols, vals)
++
++
++@triton.jit
++def _save_short(k, v, fk, fv, lk, lv, ik, iv, desc, STEP: tl.constexpr, HEAD: tl.constexpr):
++    row = tl.program_id(0)
++    quant = tl.load(desc + row * 5)
++    dst = tl.load(desc + row * 5 + 1).to(tl.int64)
++    _save_one(k, fk, lk, ik, row, dst, quant, STEP, HEAD)
++    _save_one(v, fv, lv, iv, row, dst, quant, STEP, HEAD)
++
++
++@triton.jit
++def _load_short(full, low, scale, out, quant, src, dst, valid):
++    cols = tl.arange(0, 1024)
++    addr = src[:, None] * 1024 + cols[None, :]
++    if quant != 0:
++        codes = tl.load(low + addr, valid[:, None], other=0).to(tl.float32)
++        vals = (codes * tl.load(scale + cols)[None, :].to(tl.float32)).to(tl.bfloat16)
++    else:
++        vals = tl.load(full + addr, valid[:, None], other=0)
++    tl.store(out + dst[:, None] * 1024 + cols[None, :], vals, valid[:, None])
++
++
++@triton.jit(do_not_specialize=["tiles", "tasks"])
++def _read_short(fk, fv, lk, lv, sk, sv, desc, ok, ov, tiles, tasks, TILE: tl.constexpr):
++    for job in range(tl.program_id(0), tasks, tl.num_programs(0)):
++        base = (job // tiles) * 5
++        quant = tl.load(desc + base)
++        first = tl.load(desc + base + 2)
++        second = tl.load(desc + base + 3)
++        end = tl.load(desc + base + 4)
++        start = tl.load(desc + base - 1, base > 0, other=0)
++        pos = (job % tiles) * TILE + tl.arange(0, TILE)
++        dst = start + pos
++        src = tl.where(pos < 320, first, second) + pos
++        _load_short(fk, lk, sk, ok, quant, src, dst, dst < end)
++        _load_short(fv, lv, sv, ov, quant, src, dst, dst < end)
++
++
++def prepare_short_rows(key, value, full, low, inv, scales, desc, total, tiles, cores):
++    """Append KV in place and gather the current batch in request order."""
++    count = desc.shape[0]
++    _save_short[(count,)](key, value, *full, *low, *inv, desc, *key.stride()[:2])
++    history = key.new_empty((2, total, 4, 256)).unbind(0)
++    tasks = count * tiles
++    _read_short[(min(cores, tasks),)](*full, *low, *scales, desc, *history, tiles, tasks, 8)
++    return history

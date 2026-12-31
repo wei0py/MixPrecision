@@ -1,0 +1,280 @@
+diff --git a/benchmarks/mixed_nd_decode.py b/benchmarks/mixed_nd_decode.py
+new file mode 100644
+index 0000000..ddc2c42
+--- /dev/null
++++ b/benchmarks/mixed_nd_decode.py
+@@ -0,0 +1,274 @@
++# SPDX-License-Identifier: Apache-2.0
++"""Direct paged decode for a stable BF16/INT8 batch on one Ascend 910B."""
++
++import argparse
++import json
++import torch
++import torch_npu as npu
++import triton
++import triton.language as tl
++from paged_c8_decode import build_page_layout, measure_pair, dense_reference
++from vllm_ascend.attention.paged_c8 import decode_paged_c8, quantize_c8_rows
++
++
++@triton.jit
++def _codes(data, inv):
++    product = (data.to(tl.float32) * inv.to(tl.float32)).to(tl.bfloat16).to(tl.float32)
++    rounded = tl.extra.cann.libdevice.nearbyint(product)
++    return tl.maximum(-128.0, tl.minimum(127.0, rounded)).to(tl.int8)
++
++
++@triton.jit
++def _write(key, value, ik, iv, pk, pv, slots, WIDTH: tl.constexpr):
++    row = tl.program_id(0)
++    cols = tl.arange(0, WIDTH)
++    src = row * WIDTH + cols
++    dst = tl.load(slots + row).to(tl.int64) * WIDTH + cols
++    tl.store(pk + dst, _codes(tl.load(key + src), tl.load(ik + cols)))
++    tl.store(pv + dst, _codes(tl.load(value + src), tl.load(iv + cols)))
++
++
++def append(key, value, ik, iv, pk, pv, slots):
++    _write[(key.shape[0],)](key, value, ik, iv, pk, pv, slots, key.shape[1] * key.shape[2])
++
++
++def layout_for(lengths, block_size):
++    ratio = 640 // block_size
++    layout = build_page_layout(lengths, 640)
++    layout.table = (layout.table[..., None] * ratio + torch.arange(ratio, dtype=torch.int32)).flatten(1)
++    layout.num_pages *= ratio
++    return layout
++
++
++@torch.inference_mode()
++def run(context, bf_count, group, grouped, block_size, uniform, graph):
++    torch.manual_seed(47)
++    lengths = [context if uniform else context - (i % 4) * 32 for i in range(16)]
++    bf_ids = [i * 16 // bf_count for i in range(bf_count)]
++    low_ids = [i for i in range(16) if i not in bf_ids]
++    order = bf_ids + low_ids
++    if grouped:
++        lengths = [lengths[i] for i in order]
++        bf_ids = list(range(bf_count))
++        low_ids = list(range(bf_count, 16))
++    restore = torch.argsort(torch.tensor(order)).npu()
++    permutation = order if grouped else list(range(16))
++    query = torch.randn(16, 16, 256, dtype=torch.bfloat16)[permutation].npu()
++    scales = [(torch.rand(1, 4, 256) * 0.012 + 0.028).bfloat16().npu() for _ in range(2)]
++    inv = [s.reciprocal() for s in scales]
++    offsets = [torch.zeros_like(s) for s in scales]
++    scale_args = [s.view(1, 4, 1, 256) for s in scales]
++
++    def quantize(pair):
++        return [quantize_c8_rows(x, i, z) for x, i, z in zip(pair, inv, offsets)]
++
++    def make_pool(ids, dtype):
++        lens = [lengths[i] for i in ids]
++        layout = layout_for(lens, block_size)
++        pages = [torch.zeros(layout.num_pages, block_size, 1024, dtype=dtype, device="npu") for _ in range(2)]
++        table = layout.table.npu()
++        slots = layout.slots[layout.latest_rows].npu()
++        return pages, table, slots, lens
++
++    all_ids = list(range(16))
++    full = make_pool(all_ids, torch.bfloat16)
++    high = make_pool(bf_ids, torch.bfloat16) if bf_ids else None
++    low = make_pool(low_ids, torch.int8)
++    high_idx = torch.tensor(bf_ids, dtype=torch.long).npu()
++    low_idx = torch.tensor(low_ids).npu()
++    current = [torch.randn(16, 4, 256, dtype=torch.bfloat16)[permutation].npu() for _ in range(2)]
++
++    def populate(pool, row, kv):
++        pages, table, _, lens = pool
++        # Use the actual physical table, including the 640-token page boundaries.
++        pos = torch.arange(lens[row])
++        indices = (table[row].cpu()[pos // block_size].long() * block_size + pos % block_size).npu()
++        for page, data in zip(pages, kv):
++            npu.npu_scatter_nd_update_(page.flatten(0, 1), indices[:, None], data.flatten(1))
++
++    refs = {}
++    for i, length in enumerate(lengths):
++        generator = torch.Generator().manual_seed(1047 + permutation[i])
++        raw = [torch.randn(length, 4, 256, generator=generator, dtype=torch.bfloat16).npu() for _ in range(2)]
++        for x, last in zip(raw, current):
++            x[-1].copy_(last[i])
++        if i in low_ids:
++            codes = quantize(raw)
++            populate(low, low_ids.index(i), codes)
++            same = [(c.float() * s.float()).bfloat16() for c, s in zip(codes, scales)]
++        else:
++            populate(high, bf_ids.index(i), raw)
++            same = raw
++        populate(full, i, same)
++        if i in {0, 15}:
++            refs[i] = dense_reference(query[i].cpu(), *(x.cpu() for x in same))
++
++    def read_b(q, pool):
++        pages, table, _, lens = pool
++        return npu.npu_fused_infer_attention_score(
++            q,
++            *pages,
++            input_layout="TND",
++            block_table=table,
++            block_size=block_size,
++            actual_seq_lengths=list(range(1, len(lens) + 1)),
++            actual_seq_lengths_kv=lens,
++            num_heads=16,
++            num_key_value_heads=4,
++            scale=1 / 16,
++            sparse_mode=0,
++        )[0].reshape_as(q)
++
++    def write_b(rows, pool):
++        pages, _, slots, _ = pool
++        npu.npu_scatter_pa_kv_cache(
++            key=rows[0],
++            value=rows[1],
++            key_cache=pages[0].view(-1, block_size, 4, 256),
++            value_cache=pages[1].view(-1, block_size, 4, 256),
++            slot_mapping=slots,
++            cache_mode="Norm",
++        )
++
++    # A grouped scheduler keeps the same request order throughout the model.
++    def select(x, high_precision):
++        if grouped:
++            return x[:bf_count] if high_precision else x[bf_count:]
++        return x.index_select(0, high_idx if high_precision else low_idx)
++
++    def mixed(write):
++        parts = []
++        if high:
++            if write:
++                write_b([select(x, True) for x in current], high)
++            parts.append(read_b(select(query, True), high))
++        pages, table, slots, lens = low
++        q = select(query, False) if high else query
++        if write:
++            rows = [select(x, False) for x in current] if high else current
++            append(*rows, *inv, *pages, slots)
++        for start in range(0, len(lens), group):
++            region = slice(start, start + group)
++            parts.append(
++                decode_paged_c8(
++                    q[region],
++                    *pages,
++                    *scale_args,
++                    table[region],
++                    lens[region],
++                    num_heads=16,
++                    num_kv_heads=4,
++                    block_size=block_size,
++                    softmax_scale=1 / 16,
++                )
++            )
++        result = torch.cat(parts) if len(parts) > 1 else parts[0]
++        return result.index_select(0, restore) if high and not grouped else result
++
++    def baseline():
++        write_b(current, full)
++        return read_b(query, full)
++
++    control = read_b(query, full).cpu().float()
++    for pool in (high, low):
++        if pool:
++            for page in pool[0]:
++                npu.npu_scatter_nd_update_(
++                    page.flatten(0, 1),
++                    pool[2][:, None],
++                    torch.zeros((len(pool[3]), 1024), device="npu", dtype=page.dtype),
++                )
++    native = mixed(True).cpu().float()
++    for page, codes in zip(low[0], quantize([select(x, False) for x in current])):
++        torch.testing.assert_close(
++            page.flatten(0, 1).index_select(0, low[2]).cpu(), codes.flatten(1).cpu(), rtol=0, atol=0
++        )
++    torch.testing.assert_close(native, control, rtol=0.04, atol=0.02)
++    for i, ref in refs.items():
++        torch.testing.assert_close(native[i], ref, rtol=0.04, atol=0.02)
++    error = ((native - control).flatten(1).norm(dim=1) / control.flatten(1).norm(dim=1).clamp_min(1e-8)).max().item()
++    if error > 0.03:
++        raise ValueError(error)
++    opts = dict(warmup=12, iterations=60, rounds=4)
++
++    def compare(a, b):
++        times = measure_pair(a, b, **opts)
++        times["candidate"] = times.pop("int8")
++        return times
++
++    diagnostics = {}
++    if graph:
++        # Fixed addresses and lengths only. Check replay after changing the query.
++        def capture(fn):
++            for _ in range(3):
++                fn()
++            torch.npu.synchronize()
++            handle = torch.npu.NPUGraph()
++            with torch.npu.graph(handle):
++                output = fn()
++
++            def replay():
++                handle.replay()
++                return output
++
++            return replay
++
++        rb = capture(baseline)
++        ri = capture(lambda: mixed(True))
++        for change in range(2):
++            query.neg_()
++            for replay, fn in ((rb, baseline), (ri, lambda: mixed(True))):
++                actual = replay().cpu()
++                torch.testing.assert_close(actual, fn().cpu(), atol=0, rtol=0)
++        diagnostics["graph_step"] = compare(rb, ri)
++
++    if not high:
++        pages, _, slots, _ = low
++        codes = quantize(current)
++
++        def store(values):
++            for page, rows in zip(pages, values):
++                npu.npu_scatter_nd_update_(page.flatten(0, 1), slots[:, None], rows.flatten(1))
++
++        def unfused_step():
++            store(quantize(current))
++            return mixed(False)
++
++        torch.testing.assert_close(unfused_step().cpu().float(), native, rtol=0, atol=0)
++        diagnostics["unfused_step"] = compare(baseline, unfused_step)
++        diagnostics["write_only"] = compare(lambda: write_b(current, full), lambda: store(codes))
++        diagnostics["fused_write"] = compare(
++            lambda: write_b(current, full), lambda: append(*current, *inv, *pages, slots)
++        )
++        diagnostics["quant_us"] = compare(lambda: quantize(current), lambda: quantize(current))["candidate"]["wall_us"]
++
++    return dict(
++        block_size=block_size,
++        diagnostics=diagnostics,
++        context=context,
++        uniform=uniform,
++        grouped=grouped,
++        bf16=bf_count,
++        int8=16 - bf_count,
++        group=group,
++        worst_l2=error,
++        bf16_bytes=sum(x.nbytes for x in full[0]),
++        mixed_bytes=sum(x.nbytes for p in (high, low) if p for x in p[0]),
++        scale_bytes=sum(x.nbytes for x in scales + inv),
++        read=compare(lambda: read_b(query, full), lambda: mixed(False)),
++        step=compare(baseline, lambda: mixed(True)),
++    )
++
++
++if __name__ == "__main__":
++    parser = argparse.ArgumentParser(description=__doc__)
++    parser.add_argument("--context", type=int, choices=[320, 16384, 32768], required=True)
++    parser.add_argument("--high", type=int, choices=[0, 1, 2, 4, 8, 12], default=4)
++    parser.add_argument("--group", type=int, choices=[4, 8, 16], default=16)
++    parser.add_argument("--grouped", action="store_true")
++    parser.add_argument("--block-size", type=int, choices=[128, 320], default=128)
++    parser.add_argument("--uniform", action="store_true", help="Use exactly --context tokens in all 16 requests.")
++    parser.add_argument("--graph", action="store_true", help="Also measure static replay with fixed lengths and slots.")
++    args = parser.parse_args()
++    torch.npu.set_device(0)
++    print(json.dumps(run(args.context, args.high, args.group, args.grouped, args.block_size, args.uniform, args.graph)))

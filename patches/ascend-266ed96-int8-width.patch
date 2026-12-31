@@ -1,0 +1,88 @@
+diff --git a/tests/ut/attention/test_mixed_decode_graph.py b/tests/ut/attention/test_mixed_decode_graph.py
+index 349ec09..e052669 100644
+--- a/tests/ut/attention/test_mixed_decode_graph.py
++++ b/tests/ut/attention/test_mixed_decode_graph.py
+@@ -273,3 +273,13 @@ def test_chunk_replay_leaves_partial_step_eager():
+     graph.prepare(step, {"a": meta})
+     assert step._chunk_graph is graph
+     assert layers[0].forward(42, None) == 42
++
++
++def test_int8_width_retains_bf16_and_small_groups():
++    from vllm_ascend.attention.mixed_decode_graph import fia_width
++
++    for count in range(1, 33):
++        assert fia_width(False, count, "int8") == count
++        assert fia_width(True, count, "int8") == (12 if count in (18, 24) else count)
++    assert fia_width(False, 8) == 6
++    assert fia_width(True, 6) == 3
+diff --git a/vllm_ascend/attention/mixed_decode_graph.py b/vllm_ascend/attention/mixed_decode_graph.py
+index fc31e55..26ed9f6 100644
+--- a/vllm_ascend/attention/mixed_decode_graph.py
++++ b/vllm_ascend/attention/mixed_decode_graph.py
+@@ -14,7 +14,9 @@ from .experimental_nd import groups, packed_view, short_plan
+ from .mixed_kv import active_mixed_kv_step
+
+
+-def fia_width(low, count):
++def fia_width(low, count, policy=True):
++    if policy == "int8":
++        return 12 if low and count in (18, 24) else count
+     # Qwen3.5-4B, 910B1 only. Keep other widths on their original path.
+     if low and count in (18, 24):
+         return 12
+@@ -26,12 +28,16 @@ def fia_width(low, count):
+
+
+ def capture_fia(q, pages, scales, table, lens, low, tile, scale, split=False):
+-    width = fia_width(low, len(lens)) if split else len(lens)
++    width = fia_width(low, len(lens), split) if split else len(lens)
+     if width == len(lens):
+         return _capture(q, pages, scales, table, lens, low, tile, scale, (low, 0, width))
+     output = torch.empty_like(q)
+     for start in range(0, len(lens), width):
+         end = min(start + width, len(lens))
++        if split == "int8":
++            _capture(q[start:end], pages, scales, table[start:end], lens[start:end], low, tile,
++                     scale, (low, start, end), output[start:end].unsqueeze(2))
++            continue
+         output[start:end].copy_(
+             _capture(
+                 q[start:end], pages, scales, table[start:end], lens[start:end], low, tile, scale, (low, start, end)
+@@ -40,7 +46,7 @@ def capture_fia(q, pages, scales, table, lens, low, tile, scale, split=False):
+     return output
+
+
+-def _capture(q, pages, scales, table, lens, low, tile, scale, provider):
++def _capture(q, pages, scales, table, lens, low, tile, scale, provider, out=None):
+     from vllm_ascend.compilation.updatable_graph import get_capture_resource, register_task
+
+     query = q.unsqueeze(2) if low else q
+@@ -71,7 +77,8 @@ def _capture(q, pages, scales, table, lens, low, tile, scale, provider):
+     workspace = get_capture_resource(
+         ("mixed", low, len(lens)), lambda: torch_npu._npu_fused_infer_attention_score_get_max_workspace(**kwargs)
+     )
+-    out = torch.empty_like(query)
++    if out is None:
++        out = torch.empty_like(query)
+     lse = torch.empty(1, dtype=q.dtype, device=q.device)
+     register_task(
+         torch_npu.npu_fused_infer_attention_score.out, dict(**kwargs, workspace=workspace, out=[out, lse]), provider
+@@ -299,6 +306,8 @@ class MixedDecodeGraph:
+                     if self.share_pool and self.enabled:
+                         child.pool = self.graph.pool()
+                     child.batch = n
++                    if self.split_fia == "int8":
++                        child.split_fia = False
+                     child.tail = True
+                     child.tail_enabled = False
+                     child.graph = child.signature = None
+@@ -396,7 +405,7 @@ class MixedDecodeGraph:
+                     self.desc.copy_(desc)
+             if self.paged:
+                 expected = sum(
+-                    1 + int(self.split_fia and fia_width(low, len(lens)) < len(lens)) for low, lens in lengths.items()
++                    1 + int(self.split_fia and fia_width(low, len(lens), self.split_fia) < len(lens)) for low, lens in lengths.items()
+                 )
+                 if len(self.graph.tasks) != 8 * expected:
+                     raise RuntimeError("Missing FIA graph tasks")

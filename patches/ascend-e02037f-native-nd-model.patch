@@ -1,0 +1,347 @@
+diff --git a/tests/ut/attention/test_experimental_nd.py b/tests/ut/attention/test_experimental_nd.py
+new file mode 100644
+index 0000000..57a98e4
+--- /dev/null
++++ b/tests/ut/attention/test_experimental_nd.py
+@@ -0,0 +1,53 @@
++# SPDX-License-Identifier: Apache-2.0
++from types import SimpleNamespace
++
++import torch
++
++from vllm_ascend.attention.experimental_nd import groups, packed_slots, packed_view, views
++
++
++def test_mixed_planes_and_guards():
++    volume = 3 * 2 * 640 * 1040
++    guard = 64
++    buf = torch.full((volume + 2 * guard,), 91, dtype=torch.uint8)
++    key = buf[guard:-guard].view(3, 2, 640, 4, 260)[:, 0]
++    for value in (0, 1):
++        full = packed_view(key, False, value)
++        low = packed_view(key, True, value)
++        full[0:320].fill_(2 + value)
++        full[640:960].fill_(4 + value)
++        low[640:1280].fill_(-8 - value)
++    for value in (0, 1):
++        full = packed_view(key, False, value)
++        low = packed_view(key, True, value)
++        assert (full[:320] == 2 + value).all()
++        assert (full[640:] == 4 + value).all()
++        assert (low[640:1280] == -8 - value).all()
++    assert (buf[:guard] == 91).all() and (buf[-guard:] == 91).all()
++
++
++def test_scattered_units():
++    pairs = torch.tensor([[2, 0]] * 4)
++    offsets = torch.tensor([0, 319, 320, 639])
++    assert packed_slots(pairs, offsets, False).tolist() == [640, 959, 0, 319]
++    assert packed_slots(pairs, offsets, True).tolist() == [1280, 1599, 1600, 1919]
++
++
++def test_virtual_table():
++    addresses = torch.tensor([[-1, -1], [6, 4], [2, -1], [1, -1], [5, 3]])
++    step = SimpleNamespace(request_ids=("a", "b"), formats={"a": ("int8", False), "b": ("bf16", False)},
++                           packed=SimpleNamespace(addresses=addresses, kernel_block_size=128))
++    pages = torch.tensor([[2, 3, 999], [1, 4, 999]])
++    meta = SimpleNamespace(block_tables=(pages[..., None] * 5 + torch.arange(5)).flatten(1),
++                           slot_mapping=torch.tensor([3 * 640, 4 * 640 + 320]), seq_lens_list=[641, 961])
++    high, low = groups(step, meta, 640, 1300)
++    assert high[2].tolist() == [960] and high[3].tolist() == [[6, 4, 5, 3, 0, 0]]
++    assert low[2].tolist() == [640]
++    assert low[3].tolist() == [[*range(10, 15), *range(5, 10), 0, 0, 0, 0, 0]]
++
++
++def test_fixed_page_pitch():
++    cache = torch.zeros(2, 2, 640, 4, 256, dtype=torch.bfloat16)
++    views(cache[:, 1], True)[2560].fill_(9)
++    assert (cache[1, 1, 0].view(torch.int8).flatten()[:1024] == 9).all()
++    assert not cache[:, 0].count_nonzero()
+diff --git a/vllm_ascend/attention/experimental_nd.py b/vllm_ascend/attention/experimental_nd.py
+new file mode 100644
+index 0000000..ed3c60e
+--- /dev/null
++++ b/vllm_ascend/attention/experimental_nd.py
+@@ -0,0 +1,196 @@
++# SPDX-License-Identifier: Apache-2.0
++"""Offline Qwen3.5-4B probe. Use only with fixed per-request precision, no prefix sharing."""
++import os
++
++import torch
++import torch_npu as npu
++import triton
++import triton.language as tl
++
++from .mixed_kv import _attention, _make_plan, _record_attention
++from .paged_c8 import decode_paged_c8
++
++
++@triton.jit
++def _codes(data, inv):
++    product = (data.to(tl.float32) * inv.to(tl.float32)).to(tl.bfloat16).to(tl.float32)
++    rounded = tl.extra.cann.libdevice.nearbyint(product)
++    return tl.maximum(-128.0, tl.minimum(127.0, rounded)).to(tl.int8)
++
++
++@triton.jit
++def _write(key, value, ik, iv, pk, pv, slots, WIDTH: tl.constexpr):
++    row = tl.program_id(0)
++    cols = tl.arange(0, WIDTH)
++    src = row * WIDTH + cols
++    dst = tl.load(slots + row).to(tl.int64) * WIDTH + cols
++    tl.store(pk + dst, _codes(tl.load(key + src), tl.load(ik + cols)))
++    tl.store(pv + dst, _codes(tl.load(value + src), tl.load(iv + cols)))
++
++
++def append(key, value, ik, iv, pk, pv, slots):
++    _write[(key.shape[0],)](key, value, ik, iv, pk, pv, slots, key.shape[1] * key.shape[2])
++
++
++def views(cache, low):
++    n, block, heads, size = cache.shape
++    pitch = cache.stride(0) // 1024
++    if cache.stride() != (pitch * 1024, 1024, 256, 1) or pitch % 128 or block % 128 or pitch < block:
++        raise ValueError((cache.shape, cache.stride()))
++    # Each low page uses the first half of its BF16 reservation.
++    flat = cache.as_strided(((n - 1) * pitch + block, 1024), (1024, 1))
++    if low:
++        flat = flat.view(torch.int8).view(-1, 1024)
++    return flat
++
++
++def packed_view(cache, low, value):
++    # Repartition only this layer's reservation as two contiguous planes.
++    # One unit holds 320 BF16 or 640 INT8 rows. Leave scale padding unused.
++    units = cache.shape[0]
++    if cache.shape[1:] != (640, 4, 260) or cache.stride() != (1331200, 1040, 260, 1):
++        raise ValueError((cache.shape, cache.stride()))
++    offset = cache.storage_offset() + value * units * 640 * 1024
++    plane = cache.as_strided((units * 640, 1024), (1024, 1), offset)
++    return plane.view(torch.int8 if low else torch.bfloat16).view(-1, 1024)
++
++
++def packed_slots(units, offsets, low):
++    if low:
++        return units[:, 0] * 640 + offsets
++    return torch.where(offsets < 320, units[:, 0], units[:, 1]) * 320 + offsets % 320
++
++
++def groups(step, metadata, block, pitch):
++    table = metadata.block_tables
++    slots = metadata.slot_mapping
++    sub = torch.arange(block // 128, device=table.device, dtype=torch.int32)
++    for fmt in ("bf16", "int8"):
++        rows = [i for i, req in enumerate(step.request_ids) if step.formats[req][0] == fmt]
++        if not rows:
++            continue
++        low = fmt == "int8"
++        stride = pitch * (2 if low else 1)
++        if rows == list(range(rows[0], rows[0] + len(rows))):
++            idx = slice(rows[0], rows[0] + len(rows))
++        else:
++            idx = torch.tensor(rows, device="cpu").to(table.device, non_blocking=True)
++        pos = slots[idx].long()
++        loc = pos // block * stride + pos % block
++        pages = table[idx].to(torch.int32)
++        if step.packed is None:
++            mapped = (pages[..., None] * (stride // 128) + sub).flatten(1)
++        else:
++            addresses = step.packed.addresses
++            loc = packed_slots(addresses.index_select(0, pos // block), pos % block, low)
++            kernel = step.packed.kernel_block_size or block
++            if block % kernel:
++                raise ValueError("Invalid kernel block size")
++            ratio = block // kernel
++            logical = pages[:, ::ratio].long() // ratio
++            # Padded table entries after each sequence do not name live pages.
++            mask = torch.arange(logical.shape[1], device=table.device)[None, :] * block
++            sizes = torch.tensor([metadata.seq_lens_list[i] for i in rows], device="cpu").to(table.device)
++            logical = torch.where(mask < sizes[:, None], logical, 0)
++            units = addresses.index_select(0, logical.flatten()).view(*logical.shape, 2)
++            mapped = (units[..., :1] * 5 + sub if low else units).flatten(1).int()
++            mapped = torch.where((mask < sizes[:, None])[:, :, None].expand(-1, -1, 5 if low else 2).flatten(1),
++                                 mapped, 0)
++        lens = [metadata.seq_lens_list[i] for i in rows]
++        yield low, idx, loc, mapped, lens
++
++
++def forward_nd(impl, step, query, key, value, caches, metadata, output):
++    if (not metadata.causal or len(caches) != 2
++            or (impl.num_heads, impl.num_kv_heads, query.shape[-1]) != (16, 4, 256)
++            or any(step.formats[r] not in (("bf16", False), ("int8", False)) for r in step.request_ids)):
++        raise ValueError("ND probe needs static BF16/INT8 requests and 16/4/256 full attention")
++    packed = step.packed is not None
++    if packed:
++        if (step.packed.conversions is not None or step.packed.addresses.shape[1] != 2
++                or caches[0].dtype != torch.uint8 or caches[0].shape != caches[1].shape
++                or caches[1].data_ptr() - caches[0].data_ptr() != 640 * 1040):
++            raise ValueError("Expected two-unit packed layout without downshifts")
++    else:
++        if impl.use_bnsd_kv_cache:
++            caches = tuple(c.transpose(1, 2) for c in caches)
++        if caches[0].stride() != caches[1].stride() or any(
++            c.dtype != torch.bfloat16 or c.shape[2:] != (4, 256) for c in caches
++        ):
++            raise ValueError("Expected matching BF16 KV pages")
++
++    def planes(low):
++        if packed:
++            return [packed_view(caches[0], low, i) for i in (0, 1)]
++        return [views(c, low) for c in caches]
++
++    block = caches[0].shape[1]
++    pitch = caches[0].stride(0) // 1024
++    if not hasattr(impl, "_nd_scale"):
++        # Freeze one set per layer from the first mixed chunk, for offline comparison only.
++        scales = [(x.float().abs().amax(0, keepdim=True).clamp_min(1e-4) / 110).bfloat16() for x in (key, value)]
++        impl._nd_scale = (scales, [s.reciprocal() for s in scales])
++    scales, inv = impl._nd_scale
++    pure = metadata.actual_seq_lengths_q == list(range(1, len(step.request_ids) + 1))
++    tag = (id(metadata), block, pitch)
++    if not hasattr(step, "_nd_plans"):
++        step._nd_plans = {}
++    if tag not in step._nd_plans:
++        step._nd_plans[tag] = list(groups(step, metadata, block, pitch)) if pure else _make_plan(step, metadata, block)
++    plans = step._nd_plans[tag]
++    if not pure:
++        for plan in plans:
++            low = plan.precision == "int8"
++            stride = pitch * (2 if low else 1)
++            if packed:
++                dst = packed_slots(plan.write_pages, plan.write_offsets, low)
++                src = packed_slots(plan.read_pages, plan.read_offsets, low)
++            else:
++                dst = plan.write_pages * stride + plan.write_offsets
++                src = plan.read_pages * stride + plan.read_offsets
++            rows = plan.query_rows
++            history = []
++            for flat, x, s, i in zip(planes(low), (key, value), scales, inv):
++                data = x.index_select(0, rows)
++                if low:
++                    data = (data * i).round().clamp(-128, 127).to(torch.int8)
++                npu.npu_scatter_nd_update_(flat, dst[:, None], data.reshape(-1, 1024))
++                h = flat.index_select(0, src).view(-1, 4, 256)
++                history.append(h.bfloat16() * s if low else h)
++            result = _attention(impl, query.index_select(0, rows), *history,
++                                plan.query_ends, plan.kv_ends, metadata.attn_mask)
++            output.index_copy_(0, rows, result)
++        _record_attention(step, [p.precision for p in plans], len(plans))
++        return output
++
++    for low, idx, loc, table, lens in plans:
++        k, v, q = (x[idx].contiguous() for x in (key, value, query))
++        tile = 320 if packed and not low else 128
++        pages = [flat.view(-1, tile, 1024) for flat in planes(low)]
++        if low:
++            append(k, v, *inv, *pages, loc)
++            result = decode_paged_c8(q, *pages, *(s.unsqueeze(2) for s in scales), table, lens,
++                                     num_heads=16, num_kv_heads=4, block_size=128, softmax_scale=impl.scale)
++        else:
++            npu.npu_scatter_pa_kv_cache(key=k, value=v, key_cache=pages[0].view(-1, tile, 4, 256),
++                                        value_cache=pages[1].view(-1, tile, 4, 256), slot_mapping=loc,
++                                        cache_mode="Norm")
++            result = npu.npu_fused_infer_attention_score(
++                q, *pages, input_layout="TND", block_table=table, block_size=tile,
++                actual_seq_lengths=list(range(1, len(lens) + 1)), actual_seq_lengths_kv=lens,
++                num_heads=16, num_key_value_heads=4, scale=impl.scale, sparse_mode=0)[0].reshape_as(q)
++        if os.getenv("MIXKV_VERIFY_ND") == "1":
++            for row, length in enumerate(lens):
++                pos = torch.arange(length, device=q.device)
++                addr = table[row, pos // tile].long() * tile + pos % tile
++                history = [p.view(-1, 1024).index_select(0, addr).view(-1, 4, 256) for p in pages]
++                if low:
++                    history = [h.bfloat16() * s for h, s in zip(history, scales)]
++                ref = _attention(impl, q[row:row+1], *history, [1], [length], None)
++                torch.testing.assert_close(result[row:row+1], ref, atol=0.05, rtol=0.05)
++        if isinstance(idx, slice):
++            output[idx].copy_(result)
++        else:
++            output.index_copy_(0, idx, result)
++    _record_attention(step, ["int8" if p[0] else "bf16" for p in plans], len(plans))
++    return output
+diff --git a/vllm_ascend/attention/mixed_kv.py b/vllm_ascend/attention/mixed_kv.py
+index 70a2ff1..2b9b473 100644
+--- a/vllm_ascend/attention/mixed_kv.py
++++ b/vllm_ascend/attention/mixed_kv.py
+@@ -592,2 +592,7 @@ def prepare_paged_qdq(impl, step, key, value, kv_cache, metadata):
+ def forward_mixed_kv(impl, step, query, key, value, kv_cache, metadata, output):
++    import os
++    if os.environ.get("MIXKV_EXPERIMENT_ND") == "1":
++        from .experimental_nd import forward_nd
++
++        return forward_nd(impl, step, query, key, value, kv_cache, metadata, output)
+     if key is None or value is None or len(kv_cache) != 2 or not metadata.causal:
+diff --git a/vllm_ascend/attention/paged_c8.py b/vllm_ascend/attention/paged_c8.py
+new file mode 100644
+index 0000000..c4bcdc9
+--- /dev/null
++++ b/vllm_ascend/attention/paged_c8.py
+@@ -0,0 +1,68 @@
++# SPDX-License-Identifier: Apache-2.0
++# SPDX-FileCopyrightText: Copyright contributors to the vLLM project
++
++"""Native C8 page layout, cache write, and single-token decode operations."""
++
++import torch
++
++C8_NZ_LANE = 32
++
++
++def c8_nz_view(cache, num_kv_heads, head_size, block_size):
++    return cache.view(-1, num_kv_heads, head_size // C8_NZ_LANE, block_size, C8_NZ_LANE)
++
++
++def quantize_c8_rows(data, inv_scale, offset):
++    """Quantize current K/V rows with layer-static C8 scales."""
++    return torch.clamp(torch.round(data * inv_scale + offset), -128, 127).to(torch.int8)
++
++
++def write_c8_pages(key, value, key_pages, value_pages, slots):
++    import torch_npu
++
++    torch_npu.npu_scatter_pa_kv_cache(
++        key=key,
++        value=value,
++        key_cache=key_pages,
++        value_cache=value_pages,
++        slot_mapping=slots,
++    )
++
++
++def decode_paged_c8(
++    query,
++    key_pages,
++    value_pages,
++    key_scale,
++    value_scale,
++    block_table,
++    seq_lens,
++    *,
++    num_heads,
++    num_kv_heads,
++    block_size,
++    softmax_scale,
++):
++    """Pass INT8 pages to FIA without converting the cache layout."""
++    import torch_npu
++
++    output, _ = torch_npu.npu_fused_infer_attention_score(
++        query.unsqueeze(2),
++        key_pages,
++        value_pages,
++        key_antiquant_scale=key_scale,
++        value_antiquant_scale=value_scale,
++        block_table=block_table,
++        actual_seq_lengths_kv=seq_lens,
++        num_heads=num_heads,
++        num_key_value_heads=num_kv_heads,
++        input_layout="BNSD",
++        scale=softmax_scale,
++        block_size=block_size,
++        antiquant_mode=0,
++        key_antiquant_mode=0,
++        value_antiquant_mode=0,
++        inner_precise=1,
++        sparse_mode=0,
++    )
++    return output.squeeze(2)

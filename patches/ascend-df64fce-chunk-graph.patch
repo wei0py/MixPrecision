@@ -1,0 +1,194 @@
+diff --git a/tests/ut/attention/test_mixed_decode_graph.py b/tests/ut/attention/test_mixed_decode_graph.py
+index 1df3e64..349ec09 100644
+--- a/tests/ut/attention/test_mixed_decode_graph.py
++++ b/tests/ut/attention/test_mixed_decode_graph.py
+@@ -223 +223,53 @@ def test_fused_group_order(batch):
+     assert rows[True] == [i for i in range(16) if i % 4]
++
++
++@pytest.mark.parametrize("size", [8192, 16384])
++def test_chunk_replay_kinds(size):
++    from vllm_ascend.attention.chunk_graph import chunk_kind
++
++    step = NS(request_ids=("a", "b"), decode_request_ids=(), packed=NS(conversions=None))
++    meta = NS(
++        seq_lens_list=[size // 2, size // 2],
++        num_actual_tokens=size,
++        causal=True,
++        actual_seq_lengths_q=[size // 2, size],
++    )
++    assert chunk_kind(step, {"a": meta}, size) == "prefill"
++    step.decode_request_ids = ("a",)
++    meta.actual_seq_lengths_q = [1, size]
++    assert chunk_kind(step, {"a": meta}, size) == "mixed"
++    assert chunk_kind(step, {"a": meta}, size + 1) is None
++    step.decode_request_ids = step.request_ids
++    assert chunk_kind(step, {"a": meta}, size) is None
++    step.decode_request_ids = ()
++    step.packed.conversions = object()
++    assert chunk_kind(step, {"a": meta}, size) is None
++
++
++def test_chunk_replay_leaves_partial_step_eager():
++    from vllm_ascend.attention.chunk_graph import ChunkGraph
++
++    with pytest.raises(ValueError):
++        ChunkGraph([], 8192, {})
++    layers = [
++        NS(
++            layer_scale=False,
++            mlp=NS(gate_up_proj=object()),
++            layer_type="linear_attention",
++            forward=lambda **kw: kw["hidden_states"],
++        )
++        for _ in range(32)
++    ]
++    graph = ChunkGraph(layers, 8192, {})
++    step = NS(request_ids=("a",), decode_request_ids=(), packed=NS(conversions=None))
++    meta = NS(seq_lens_list=[8192], num_actual_tokens=8192, causal=True, actual_seq_lengths_q=[8192])
++    for _ in range(2):
++        graph.prepare(step, {"a": meta})
++        assert not hasattr(step, "_chunk_graph")
++    meta.num_actual_tokens = 4096
++    graph.prepare(step, {"a": meta})
++    assert not hasattr(step, "_chunk_graph")
++    meta.num_actual_tokens = 8192
++    graph.prepare(step, {"a": meta})
++    assert step._chunk_graph is graph
++    assert layers[0].forward(42, None) == 42
+diff --git a/vllm_ascend/attention/chunk_graph.py b/vllm_ascend/attention/chunk_graph.py
+new file mode 100644
+index 0000000..838099d
+--- /dev/null
++++ b/vllm_ascend/attention/chunk_graph.py
+@@ -0,0 +1,109 @@
++# SPDX-License-Identifier: Apache-2.0
++"""Synchronous TP1 dense segments for offline Qwen3.5-4B prefill and mixed steps."""
++
++import torch
++
++from .mixed_kv import active_mixed_kv_step
++
++
++def chunk_kind(step, metadata, size):
++    if step is None or step.packed is None or step.packed.conversions is not None:
++        return None
++    if not isinstance(metadata, dict) or step.request_ids == step.decode_request_ids:
++        return None
++    attn = next((m for m in metadata.values() if hasattr(m, "seq_lens_list")), None)
++    if attn is None or attn.num_actual_tokens != size or not attn.causal:
++        return None
++    ends = attn.actual_seq_lengths_q
++    if len(ends) != len(step.request_ids) or not ends or ends[-1] != size:
++        return None
++    return "mixed" if step.decode_request_ids else "prefill"
++
++
++class ChunkGraph:
++    """Leave dynamic attention eager. Reuse one serial graph pool in layer order."""
++
++    def __init__(self, layers, size, counts):
++        if size not in (8192, 16384) or len(layers) != 32:
++            raise ValueError("Expected Qwen3.5-4B with an 8K or 16K scheduler budget")
++        self.layers = layers
++        self.size = size
++        self.counts = counts
++        self.pool = None
++        self.graphs = []
++        self.warm = 0
++        for i, layer in enumerate(layers):
++            if (
++                getattr(layer, "layer_scale", False)
++                or getattr(layer, "use_attn_reduce_scatter_for_moe", False)
++                or not hasattr(layer.mlp, "gate_up_proj")
++                or layer.layer_type not in ("linear_attention", "full_attention")
++            ):
++                raise ValueError("Only TP1 dense layers without scaling are supported")
++        for i, layer in enumerate(layers):
++            layer.forward = self.wrap(i, layer.forward)
++
++    def prepare(self, step, metadata):
++        kind = chunk_kind(step, metadata, self.size)
++        if kind is None:
++            return
++        if self.warm < 2:
++            self.warm += 1
++            return
++        step._chunk_graph = self
++        step._chunk_kind = kind
++        step._chunk_index = 0
++
++    def wrap(self, i, original):
++        def run(hidden_states, residual, positions=None, **kwargs):
++            step = active_mixed_kv_step.get()
++            if getattr(step, "_chunk_graph", None) is not self:
++                return original(hidden_states=hidden_states, residual=residual, positions=positions, **kwargs)
++            if (
++                kwargs
++                or step._chunk_index != i
++                or hidden_states.shape != (self.size, 2560)
++                or hidden_states.dtype != torch.bfloat16
++                or (residual is None) != (i == 0)
++            ):
++                raise RuntimeError("Unexpected chunk layer inputs")
++            step._chunk_index += 1
++            layer = self.layers[i]
++            if i == 0:
++                if self.pool is None:
++                    self.src = torch.empty_like(hidden_states)
++                    self.initial = torch.empty_like(hidden_states)
++                    self.pool = torch.npu.graph_pool_handle()
++                self.initial.copy_(hidden_states)
++                residual = self.initial
++                hidden_states = layer.input_layernorm(hidden_states)
++            if layer.layer_type == "linear_attention":
++                value = layer.linear_attn(hidden_states=hidden_states)
++            else:
++                value = layer.self_attn(hidden_states=hidden_states, positions=positions)
++            self.src.copy_(value)
++            if len(self.graphs) == i:
++                graph = torch.npu.NPUGraph()
++                with torch.npu.graph(graph, pool=self.pool):
++                    x, r = layer.post_attention_layernorm(self.src, residual)
++                    x = layer.mlp(x)
++                    if i + 1 < len(self.layers):
++                        x, r = self.layers[i + 1].input_layernorm(x, r)
++                # Keep outputs alive through their first consumer during capture.
++                # Afterwards only pointers are needed in the ordered private pool.
++                from vllm_ascend.utils import weak_ref_tensors
++
++                self.graphs.append((graph, residual.data_ptr(), *weak_ref_tensors((x, r))))
++                self.counts["piece_capture"] = len(self.graphs)
++                pointer = residual.data_ptr()
++            else:
++                graph, pointer, x, r = self.graphs[i]
++            if residual.data_ptr() != pointer:
++                raise RuntimeError("Chunk residual address changed")
++            graph.replay()
++            if i + 1 == len(self.layers):
++                key = "piece_" + step._chunk_kind
++                self.counts[key] = self.counts.get(key, 0) + 1
++            return x, r
++
++        return run
+diff --git a/vllm_ascend/attention/mixed_decode_graph.py b/vllm_ascend/attention/mixed_decode_graph.py
+index 0da87a5..ed1695a 100644
+--- a/vllm_ascend/attention/mixed_decode_graph.py
++++ b/vllm_ascend/attention/mixed_decode_graph.py
+@@ -227,2 +227,3 @@ class MixedDecodeGraph:
+         bf16_chunk=False,
++        chunk_graph_size=0,
+     ):
+@@ -255,2 +256,7 @@ class MixedDecodeGraph:
+             self.counts.update(tail_capture=0, tail_replay=0)
++        self.chunk_graph = None
++        if chunk_graph_size:
++            from .chunk_graph import ChunkGraph
++
++            self.chunk_graph = ChunkGraph(self.layers, chunk_graph_size, self.counts)
+         model.forward = self.run
+@@ -271,2 +277,4 @@ class MixedDecodeGraph:
+         metadata = get_forward_context().attn_metadata
++        if self.chunk_graph is not None:
++            self.chunk_graph.prepare(step, metadata)
+         if self.bf16_chunk and step is not None and step.decode_request_ids != step.request_ids:
