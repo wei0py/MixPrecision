@@ -93,11 +93,36 @@ def workload(case, ids, seed, warmup=False):
                "arrival_s": arrival}
 
 
+def precision_for_id(policy, request_id):
+    """Return the per-request precision for explicit mixed policies."""
+    if policy == "mixed":
+        return ("bf16", "int8")[request_id % 2]
+    if policy == "mixed75":
+        return "bf16" if request_id % 4 == 0 else "int8"
+    return policy
+
+
+def precision_assignment(policy, request_ids):
+    return [[int(request_id), precision_for_id(policy, int(request_id))]
+            for request_id in request_ids]
+
+
+def precision_digest(policy, request_ids):
+    payload = precision_assignment(policy, request_ids)
+    return hashlib.sha256(json.dumps(payload, separators=(",", ":")).encode()).hexdigest()
+
+
+def precision_counts(policy, count):
+    counts = {}
+    for request_id in range(count):
+        precision = precision_for_id(policy, request_id)
+        counts[precision] = counts.get(precision, 0) + 1
+    return counts
+
+
 def send(args, row, origin):
     scheduled = row["arrival_s"]
-    policy = args.policy
-    if policy == "mixed":
-        policy = ("bf16", "int8")[row["id"] % 2]
+    policy = precision_for_id(args.policy, row["id"])
     before = time.perf_counter()
     result = chat(args.base_url, args.model, dict(row, kv_cache_precision=policy),
                   send_precision=policy != "native", timeout=args.timeout)
@@ -168,7 +193,10 @@ def run_case(args, case, ids):
         stop.set()
         thread.join()
     samples.append(scrape(args.base_url))
-    return {"case": case, "workload_sha256": digest, "summary": summary(results, wall),
+    precision_sha = precision_digest(args.policy, [row["id"] for row in rows])
+    return {"case": case, "workload_sha256": digest,
+            "precision_assignment_sha256": precision_sha,
+            "summary": summary(results, wall),
             "pressure": pressure(samples), "requests": results}
 
 
@@ -223,7 +251,8 @@ def main():
     p.add_argument("--build", required=True, help="vLLM, backend and CANN revisions")
     p.add_argument("--config", required=True, help="actual graph, prefix, scheduler and pool settings")
     p.add_argument("--tag", required=True)
-    p.add_argument("--policy", required=True, choices=("native", "bf16", "int8", "int4", "auto", "mixed"))
+    p.add_argument("--policy", required=True,
+                   choices=("native", "bf16", "int8", "int4", "auto", "mixed", "mixed75"))
     p.add_argument("--base-url", default="http://127.0.0.1:8000")
     p.add_argument("--profile", choices=PROFILES, help="fixed synthetic input/output pairs, preview with --dry-run")
     p.add_argument("--contexts", help="exact input counts, comma separated (default 256)")
@@ -251,7 +280,9 @@ def main():
     meta = {k: getattr(args, k) for k in ("tag", "model", "snapshot", "hardware", "tp", "build",
             "config", "policy", "max_model_len", "ttft", "tpot", "seed", "timeout", "sample_interval")}
     if args.dry_run:
-        print(json.dumps(dict(meta=meta, cases=cases), indent=2))
+        preview = [dict(case, precision_counts=precision_counts(args.policy, case["count"]))
+                   for case in cases]
+        print(json.dumps(dict(meta=meta, cases=cases, precision_preview=preview), indent=2))
         return
     if args.output.exists():
         p.error("output exists; choose a fresh file for each run")
