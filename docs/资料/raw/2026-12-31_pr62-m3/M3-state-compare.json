@@ -1,0 +1,688 @@
+{
+  "ranks": [
+    0,
+    1
+  ],
+  "tp": 2,
+  "cases": {
+    "batch4": {
+      "ranks": {
+        "0": {
+          "graph_present_reqs": [
+            "st-batch-0",
+            "st-batch-1",
+            "st-batch-2",
+            "st-batch-3"
+          ],
+          "eager_present_reqs": [
+            "st-batch-0",
+            "st-batch-1",
+            "st-batch-2",
+            "st-batch-3"
+          ],
+          "requests": {
+            "st-batch-0": {
+              "blocks_exact": true,
+              "num_tokens": [
+                505,
+                505
+              ],
+              "blocks": [
+                [
+                  9
+                ],
+                [
+                  9
+                ]
+              ]
+            },
+            "st-batch-1": {
+              "blocks_exact": true,
+              "num_tokens": [
+                324,
+                324
+              ],
+              "blocks": [
+                [
+                  5
+                ],
+                [
+                  5
+                ]
+              ]
+            },
+            "st-batch-2": {
+              "blocks_exact": true,
+              "num_tokens": [
+                404,
+                404
+              ],
+              "blocks": [
+                [
+                  1
+                ],
+                [
+                  1
+                ]
+              ]
+            },
+            "st-batch-3": {
+              "blocks_exact": true,
+              "num_tokens": [
+                454,
+                454
+              ],
+              "blocks": [
+                [
+                  13
+                ],
+                [
+                  13
+                ]
+              ]
+            }
+          },
+          "layers": true,
+          "layer_keys_match": true,
+          "kv_tensors": 64,
+          "kv_exact": 64,
+          "kv_mismatch": []
+        },
+        "1": {
+          "graph_present_reqs": [
+            "st-batch-0",
+            "st-batch-1",
+            "st-batch-2",
+            "st-batch-3"
+          ],
+          "eager_present_reqs": [
+            "st-batch-0",
+            "st-batch-1",
+            "st-batch-2",
+            "st-batch-3"
+          ],
+          "requests": {
+            "st-batch-0": {
+              "blocks_exact": true,
+              "num_tokens": [
+                505,
+                505
+              ],
+              "blocks": [
+                [
+                  9
+                ],
+                [
+                  9
+                ]
+              ]
+            },
+            "st-batch-1": {
+              "blocks_exact": true,
+              "num_tokens": [
+                324,
+                324
+              ],
+              "blocks": [
+                [
+                  5
+                ],
+                [
+                  5
+                ]
+              ]
+            },
+            "st-batch-2": {
+              "blocks_exact": true,
+              "num_tokens": [
+                404,
+                404
+              ],
+              "blocks": [
+                [
+                  1
+                ],
+                [
+                  1
+                ]
+              ]
+            },
+            "st-batch-3": {
+              "blocks_exact": true,
+              "num_tokens": [
+                454,
+                454
+              ],
+              "blocks": [
+                [
+                  13
+                ],
+                [
+                  13
+                ]
+              ]
+            }
+          },
+          "layers": true,
+          "layer_keys_match": true,
+          "kv_tensors": 64,
+          "kv_exact": 64,
+          "kv_mismatch": []
+        }
+      }
+    },
+    "bound-127": {
+      "ranks": {
+        "0": {
+          "graph_present_reqs": [
+            "st-bound-127"
+          ],
+          "eager_present_reqs": [
+            "st-bound-127"
+          ],
+          "requests": {
+            "st-bound-127": {
+              "blocks_exact": true,
+              "num_tokens": [
+                136,
+                136
+              ],
+              "blocks": [
+                [
+                  1
+                ],
+                [
+                  1
+                ]
+              ]
+            }
+          },
+          "layers": true,
+          "layer_keys_match": true,
+          "kv_tensors": 16,
+          "kv_exact": 16,
+          "kv_mismatch": []
+        },
+        "1": {
+          "graph_present_reqs": [
+            "st-bound-127"
+          ],
+          "eager_present_reqs": [
+            "st-bound-127"
+          ],
+          "requests": {
+            "st-bound-127": {
+              "blocks_exact": true,
+              "num_tokens": [
+                136,
+                136
+              ],
+              "blocks": [
+                [
+                  1
+                ],
+                [
+                  1
+                ]
+              ]
+            }
+          },
+          "layers": true,
+          "layer_keys_match": true,
+          "kv_tensors": 16,
+          "kv_exact": 16,
+          "kv_mismatch": []
+        }
+      }
+    },
+    "bound-128": {
+      "ranks": {
+        "0": {
+          "graph_present_reqs": [
+            "st-bound-128"
+          ],
+          "eager_present_reqs": [
+            "st-bound-128"
+          ],
+          "requests": {
+            "st-bound-128": {
+              "blocks_exact": true,
+              "num_tokens": [
+                137,
+                137
+              ],
+              "blocks": [
+                [
+                  4
+                ],
+                [
+                  4
+                ]
+              ]
+            }
+          },
+          "layers": true,
+          "layer_keys_match": true,
+          "kv_tensors": 16,
+          "kv_exact": 16,
+          "kv_mismatch": []
+        },
+        "1": {
+          "graph_present_reqs": [
+            "st-bound-128"
+          ],
+          "eager_present_reqs": [
+            "st-bound-128"
+          ],
+          "requests": {
+            "st-bound-128": {
+              "blocks_exact": true,
+              "num_tokens": [
+                137,
+                137
+              ],
+              "blocks": [
+                [
+                  4
+                ],
+                [
+                  4
+                ]
+              ]
+            }
+          },
+          "layers": true,
+          "layer_keys_match": true,
+          "kv_tensors": 16,
+          "kv_exact": 16,
+          "kv_mismatch": []
+        }
+      }
+    },
+    "bound-129": {
+      "ranks": {
+        "0": {
+          "graph_present_reqs": [
+            "st-bound-129"
+          ],
+          "eager_present_reqs": [
+            "st-bound-129"
+          ],
+          "requests": {
+            "st-bound-129": {
+              "blocks_exact": true,
+              "num_tokens": [
+                138,
+                138
+              ],
+              "blocks": [
+                [
+                  1
+                ],
+                [
+                  1
+                ]
+              ]
+            }
+          },
+          "layers": true,
+          "layer_keys_match": true,
+          "kv_tensors": 16,
+          "kv_exact": 16,
+          "kv_mismatch": []
+        },
+        "1": {
+          "graph_present_reqs": [
+            "st-bound-129"
+          ],
+          "eager_present_reqs": [
+            "st-bound-129"
+          ],
+          "requests": {
+            "st-bound-129": {
+              "blocks_exact": true,
+              "num_tokens": [
+                138,
+                138
+              ],
+              "blocks": [
+                [
+                  1
+                ],
+                [
+                  1
+                ]
+              ]
+            }
+          },
+          "layers": true,
+          "layer_keys_match": true,
+          "kv_tensors": 16,
+          "kv_exact": 16,
+          "kv_mismatch": []
+        }
+      }
+    },
+    "bound-639": {
+      "ranks": {
+        "0": {
+          "graph_present_reqs": [
+            "st-bound-639"
+          ],
+          "eager_present_reqs": [
+            "st-bound-639"
+          ],
+          "requests": {
+            "st-bound-639": {
+              "blocks_exact": true,
+              "num_tokens": [
+                648,
+                648
+              ],
+              "blocks": [
+                [
+                  4,
+                  5
+                ],
+                [
+                  4,
+                  5
+                ]
+              ]
+            }
+          },
+          "layers": true,
+          "layer_keys_match": true,
+          "kv_tensors": 16,
+          "kv_exact": 16,
+          "kv_mismatch": []
+        },
+        "1": {
+          "graph_present_reqs": [
+            "st-bound-639"
+          ],
+          "eager_present_reqs": [
+            "st-bound-639"
+          ],
+          "requests": {
+            "st-bound-639": {
+              "blocks_exact": true,
+              "num_tokens": [
+                648,
+                648
+              ],
+              "blocks": [
+                [
+                  4,
+                  5
+                ],
+                [
+                  4,
+                  5
+                ]
+              ]
+            }
+          },
+          "layers": true,
+          "layer_keys_match": true,
+          "kv_tensors": 16,
+          "kv_exact": 16,
+          "kv_mismatch": []
+        }
+      }
+    },
+    "bound-640": {
+      "ranks": {
+        "0": {
+          "graph_present_reqs": [
+            "st-bound-640"
+          ],
+          "eager_present_reqs": [
+            "st-bound-640"
+          ],
+          "requests": {
+            "st-bound-640": {
+              "blocks_exact": true,
+              "num_tokens": [
+                649,
+                649
+              ],
+              "blocks": [
+                [
+                  1,
+                  4
+                ],
+                [
+                  1,
+                  4
+                ]
+              ]
+            }
+          },
+          "layers": true,
+          "layer_keys_match": true,
+          "kv_tensors": 16,
+          "kv_exact": 16,
+          "kv_mismatch": []
+        },
+        "1": {
+          "graph_present_reqs": [
+            "st-bound-640"
+          ],
+          "eager_present_reqs": [
+            "st-bound-640"
+          ],
+          "requests": {
+            "st-bound-640": {
+              "blocks_exact": true,
+              "num_tokens": [
+                649,
+                649
+              ],
+              "blocks": [
+                [
+                  1,
+                  4
+                ],
+                [
+                  1,
+                  4
+                ]
+              ]
+            }
+          },
+          "layers": true,
+          "layer_keys_match": true,
+          "kv_tensors": 16,
+          "kv_exact": 16,
+          "kv_mismatch": []
+        }
+      }
+    },
+    "bound-641": {
+      "ranks": {
+        "0": {
+          "graph_present_reqs": [
+            "st-bound-641"
+          ],
+          "eager_present_reqs": [
+            "st-bound-641"
+          ],
+          "requests": {
+            "st-bound-641": {
+              "blocks_exact": true,
+              "num_tokens": [
+                650,
+                650
+              ],
+              "blocks": [
+                [
+                  5,
+                  3
+                ],
+                [
+                  5,
+                  3
+                ]
+              ]
+            }
+          },
+          "layers": true,
+          "layer_keys_match": true,
+          "kv_tensors": 16,
+          "kv_exact": 16,
+          "kv_mismatch": []
+        },
+        "1": {
+          "graph_present_reqs": [
+            "st-bound-641"
+          ],
+          "eager_present_reqs": [
+            "st-bound-641"
+          ],
+          "requests": {
+            "st-bound-641": {
+              "blocks_exact": true,
+              "num_tokens": [
+                650,
+                650
+              ],
+              "blocks": [
+                [
+                  5,
+                  3
+                ],
+                [
+                  5,
+                  3
+                ]
+              ]
+            }
+          },
+          "layers": true,
+          "layer_keys_match": true,
+          "kv_tensors": 16,
+          "kv_exact": 16,
+          "kv_mismatch": []
+        }
+      }
+    },
+    "replace": {
+      "ranks": {
+        "0": {
+          "graph_present_reqs": [
+            "st-long",
+            "st-short"
+          ],
+          "eager_present_reqs": [
+            "st-long",
+            "st-short"
+          ],
+          "requests": {
+            "st-long": {
+              "blocks_exact": true,
+              "num_tokens": [
+                702,
+                702
+              ],
+              "blocks": [
+                [
+                  5,
+                  6
+                ],
+                [
+                  5,
+                  6
+                ]
+              ]
+            },
+            "st-short": {
+              "blocks_exact": true,
+              "num_tokens": [
+                187,
+                187
+              ],
+              "blocks": [
+                [
+                  1
+                ],
+                [
+                  1
+                ]
+              ]
+            }
+          },
+          "layers": true,
+          "layer_keys_match": true,
+          "kv_tensors": 32,
+          "kv_exact": 32,
+          "kv_mismatch": []
+        },
+        "1": {
+          "graph_present_reqs": [
+            "st-long",
+            "st-short"
+          ],
+          "eager_present_reqs": [
+            "st-long",
+            "st-short"
+          ],
+          "requests": {
+            "st-long": {
+              "blocks_exact": true,
+              "num_tokens": [
+                702,
+                702
+              ],
+              "blocks": [
+                [
+                  5,
+                  6
+                ],
+                [
+                  5,
+                  6
+                ]
+              ]
+            },
+            "st-short": {
+              "blocks_exact": true,
+              "num_tokens": [
+                187,
+                187
+              ],
+              "blocks": [
+                [
+                  1
+                ],
+                [
+                  1
+                ]
+              ]
+            }
+          },
+          "layers": true,
+          "layer_keys_match": true,
+          "kv_tensors": 32,
+          "kv_exact": 32,
+          "kv_mismatch": []
+        }
+      }
+    }
+  },
+  "totals": {
+    "layers": 128,
+    "kv_tensors": 384,
+    "kv_exact": 384,
+    "kv_elems": 0,
+    "kv_mismatch": 0,
+    "scales_exact": 768,
+    "scales_total": 768,
+    "fixed_exact": 128,
+    "fixed_total": 128,
+    "block_tables_exact": 24,
+    "block_tables_total": 24,
+    "pages_ready": 128,
+    "pages_total": 128
+  }
+}

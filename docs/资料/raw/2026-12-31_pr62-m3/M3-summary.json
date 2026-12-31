@@ -1,0 +1,2629 @@
+{
+  "switches": {
+    "M0": 0.0,
+    "M2": 25.1
+  },
+  "missing4": {
+    "M0": {
+      "phaseA": {
+        "label": "m3-M0-phaseA",
+        "batches": {
+          "warm1_bf16": {
+            "requests": 1,
+            "precisions": [
+              "bf16"
+            ],
+            "all_ok": true,
+            "all_ref_prefix_equal": true,
+            "output_lengths": [
+              16
+            ]
+          },
+          "batch1_bf16": {
+            "requests": 1,
+            "precisions": [
+              "bf16"
+            ],
+            "all_ok": true,
+            "all_ref_prefix_equal": true,
+            "output_lengths": [
+              16
+            ]
+          },
+          "batch1_int8": {
+            "requests": 1,
+            "precisions": [
+              "int8"
+            ],
+            "all_ok": true,
+            "all_ref_prefix_equal": true,
+            "output_lengths": [
+              16
+            ]
+          },
+          "batch3_pad_c4_mixed": {
+            "requests": 3,
+            "precisions": [
+              "bf16",
+              "int8",
+              "bf16"
+            ],
+            "all_ok": true,
+            "all_ref_prefix_equal": true,
+            "output_lengths": [
+              16,
+              16,
+              16
+            ]
+          },
+          "batch4_c4_mixed": {
+            "requests": 4,
+            "precisions": [
+              "bf16",
+              "int8",
+              "bf16",
+              "int8"
+            ],
+            "all_ok": true,
+            "all_ref_prefix_equal": true,
+            "output_lengths": [
+              16,
+              16,
+              16,
+              16
+            ]
+          },
+          "batch8_c8_mixed": {
+            "requests": 8,
+            "precisions": [
+              "bf16",
+              "int8",
+              "bf16",
+              "int8",
+              "bf16",
+              "int8",
+              "bf16",
+              "int8"
+            ],
+            "all_ok": true,
+            "all_ref_prefix_equal": true,
+            "output_lengths": [
+              16,
+              16,
+              16,
+              16,
+              16,
+              16,
+              16,
+              16
+            ]
+          },
+          "batch8_c8_pure_int8": {
+            "requests": 8,
+            "precisions": [
+              "int8",
+              "int8",
+              "int8",
+              "int8",
+              "int8",
+              "int8",
+              "int8",
+              "int8"
+            ],
+            "all_ok": true,
+            "all_ref_prefix_equal": true,
+            "output_lengths": [
+              16,
+              16,
+              16,
+              16,
+              16,
+              16,
+              16,
+              16
+            ]
+          }
+        },
+        "trace": {
+          "records": 656,
+          "cross_rank_mismatches": {},
+          "precheck_descriptors": {
+            "total": 96,
+            "equal": 96,
+            "examples": []
+          },
+          "precheck_decisions": {
+            "total": 96,
+            "aligned_fallback": 2,
+            "aligned_replay": 94,
+            "divergent": 0
+          },
+          "batches": {
+            "m3-b1bf": {
+              "records_rank0": 16,
+              "decode_records_rank0": 15,
+              "graph_counts": {
+                "replay": 15
+              },
+              "precheck_decisions": {},
+              "requests_examples": [
+                "cmpl-m3-b1bf-0-0-8b20ca2f"
+              ]
+            },
+            "m3-b1i8": {
+              "records_rank0": 16,
+              "decode_records_rank0": 15,
+              "graph_counts": {
+                "replay": 15
+              },
+              "precheck_decisions": {
+                "replay": 15
+              },
+              "requests_examples": [
+                "cmpl-m3-b1i8-0-0-98177123"
+              ]
+            },
+            "m3-b3": {
+              "records_rank0": 16,
+              "decode_records_rank0": 15,
+              "graph_counts": {
+                "mixed_formats": 15
+              },
+              "precheck_decisions": {},
+              "requests_examples": [
+                "cmpl-m3-b3-0-0-8dc8a2f3",
+                "cmpl-m3-b3-1-0-8dba7122"
+              ]
+            },
+            "m3-b4": {
+              "records_rank0": 16,
+              "decode_records_rank0": 15,
+              "graph_counts": {
+                "mixed_formats": 15
+              },
+              "precheck_decisions": {},
+              "requests_examples": [
+                "cmpl-m3-b4-0-0-b868cae1",
+                "cmpl-m3-b4-1-0-966d8d24"
+              ]
+            },
+            "m3-b8": {
+              "records_rank0": 36,
+              "decode_records_rank0": 34,
+              "graph_counts": {
+                "prefill": 4,
+                "mixed_formats": 14,
+                "native_c8_graph_layout_mismatch": 1,
+                "replay": 14,
+                "native_c8_graph_peer_unavailable": 1
+              },
+              "precheck_decisions": {
+                "native_c8_graph_layout_mismatch": 1,
+                "replay": 14,
+                "native_c8_graph_peer_unavailable": 1
+              },
+              "requests_examples": [
+                "cmpl-m3-b8-0-0-9d379ea9",
+                "cmpl-m3-b8-1-0-b9774c3b"
+              ]
+            },
+            "m3-b8i8": {
+              "records_rank0": 18,
+              "decode_records_rank0": 17,
+              "graph_counts": {
+                "prefill": 2,
+                "replay": 14,
+                "native_c8_graph_peer_unavailable": 1
+              },
+              "precheck_decisions": {
+                "replay": 14,
+                "native_c8_graph_peer_unavailable": 1
+              },
+              "requests_examples": [
+                "cmpl-m3-b8i8-0-0-98230b84",
+                "cmpl-m3-b8i8-1-0-9a4bbe84"
+              ]
+            },
+            "m3-warm": {
+              "records_rank0": 16,
+              "decode_records_rank0": 15,
+              "graph_counts": {
+                "replay": 15
+              },
+              "precheck_decisions": {},
+              "requests_examples": [
+                "cmpl-m3-warm-0-0-b89720d4"
+              ]
+            }
+          }
+        }
+      },
+      "pure_rerun": {
+        "label": "m3-M0-missing4p",
+        "batches": {
+          "warm1_bf16": {
+            "requests": 1,
+            "precisions": [
+              "bf16"
+            ],
+            "all_ok": true,
+            "all_ref_prefix_equal": true,
+            "output_lengths": [
+              16
+            ]
+          },
+          "batch1_bf16": {
+            "requests": 1,
+            "precisions": [
+              "bf16"
+            ],
+            "all_ok": true,
+            "all_ref_prefix_equal": true,
+            "output_lengths": [
+              16
+            ]
+          },
+          "batch1_int8": {
+            "requests": 1,
+            "precisions": [
+              "int8"
+            ],
+            "all_ok": true,
+            "all_ref_prefix_equal": true,
+            "output_lengths": [
+              16
+            ]
+          },
+          "batch3_pad_c4_mixed": {
+            "requests": 3,
+            "precisions": [
+              "bf16",
+              "int8",
+              "bf16"
+            ],
+            "all_ok": true,
+            "all_ref_prefix_equal": true,
+            "output_lengths": [
+              16,
+              16,
+              16
+            ]
+          },
+          "batch4_c4_mixed": {
+            "requests": 4,
+            "precisions": [
+              "bf16",
+              "int8",
+              "bf16",
+              "int8"
+            ],
+            "all_ok": true,
+            "all_ref_prefix_equal": true,
+            "output_lengths": [
+              16,
+              16,
+              16,
+              16
+            ]
+          },
+          "batch8_c8_mixed": {
+            "requests": 8,
+            "precisions": [
+              "bf16",
+              "int8",
+              "bf16",
+              "int8",
+              "bf16",
+              "int8",
+              "bf16",
+              "int8"
+            ],
+            "all_ok": true,
+            "all_ref_prefix_equal": true,
+            "output_lengths": [
+              16,
+              16,
+              16,
+              16,
+              16,
+              16,
+              16,
+              16
+            ]
+          },
+          "batch3_pad_c4_pure_int8": {
+            "requests": 3,
+            "precisions": [
+              "int8",
+              "int8",
+              "int8"
+            ],
+            "all_ok": true,
+            "all_ref_prefix_equal": true,
+            "output_lengths": [
+              16,
+              16,
+              16
+            ]
+          },
+          "batch4_c4_pure_int8": {
+            "requests": 4,
+            "precisions": [
+              "int8",
+              "int8",
+              "int8",
+              "int8"
+            ],
+            "all_ok": true,
+            "all_ref_prefix_equal": true,
+            "output_lengths": [
+              16,
+              16,
+              16,
+              16
+            ]
+          },
+          "batch8_c8_pure_int8": {
+            "requests": 8,
+            "precisions": [
+              "int8",
+              "int8",
+              "int8",
+              "int8",
+              "int8",
+              "int8",
+              "int8",
+              "int8"
+            ],
+            "all_ok": true,
+            "all_ref_prefix_equal": true,
+            "output_lengths": [
+              16,
+              16,
+              16,
+              16,
+              16,
+              16,
+              16,
+              16
+            ]
+          }
+        },
+        "trace": {
+          "records": 312,
+          "cross_rank_mismatches": {},
+          "precheck_descriptors": {
+            "total": 60,
+            "equal": 60,
+            "examples": []
+          },
+          "precheck_decisions": {
+            "total": 60,
+            "aligned_fallback": 29,
+            "aligned_replay": 31,
+            "divergent": 0
+          },
+          "batches": {
+            "m3-b1bf": {
+              "records_rank0": 16,
+              "decode_records_rank0": 15,
+              "graph_counts": {
+                "replay": 15
+              },
+              "precheck_decisions": {},
+              "requests_examples": [
+                "cmpl-m3-b1bf-0-0-bb465976"
+              ]
+            },
+            "m3-b1i8": {
+              "records_rank0": 16,
+              "decode_records_rank0": 15,
+              "graph_counts": {
+                "replay": 15
+              },
+              "precheck_decisions": {
+                "replay": 15
+              },
+              "requests_examples": [
+                "cmpl-m3-b1i8-0-0-80b66020"
+              ]
+            },
+            "m3-b3": {
+              "records_rank0": 36,
+              "decode_records_rank0": 34,
+              "graph_counts": {
+                "replay": 3,
+                "prefill": 3,
+                "mixed_formats": 15,
+                "native_c8_graph_peer_unavailable": 13
+              },
+              "precheck_decisions": {
+                "native_c8_graph_peer_unavailable": 13,
+                "replay": 2
+              },
+              "requests_examples": [
+                "cmpl-m3-b3-0-0-bd64ed5d",
+                "cmpl-m3-b3-1-0-ae7af8ff"
+              ]
+            },
+            "m3-b3i8": {
+              "records_rank0": 18,
+              "decode_records_rank0": 17,
+              "graph_counts": {
+                "prefill": 2,
+                "native_c8_graph_peer_unavailable": 13,
+                "replay": 2
+              },
+              "precheck_decisions": {
+                "native_c8_graph_peer_unavailable": 13,
+                "replay": 2
+              },
+              "requests_examples": [
+                "cmpl-m3-b3i8-0-0-936ad06b",
+                "cmpl-m3-b3i8-1-0-9a130e1b"
+              ]
+            },
+            "m3-b4": {
+              "records_rank0": 34,
+              "decode_records_rank0": 32,
+              "graph_counts": {
+                "replay": 1,
+                "prefill": 1,
+                "mixed_formats": 15,
+                "native_c8_graph_peer_unavailable": 15
+              },
+              "precheck_decisions": {
+                "native_c8_graph_peer_unavailable": 15
+              },
+              "requests_examples": [
+                "cmpl-m3-b4-0-0-bb8cf9fa",
+                "cmpl-m3-b4-1-0-9b94fc22"
+              ]
+            },
+            "m3-b4i8": {
+              "records_rank0": 16,
+              "decode_records_rank0": 15,
+              "graph_counts": {
+                "native_c8_graph_peer_unavailable": 15
+              },
+              "precheck_decisions": {
+                "native_c8_graph_peer_unavailable": 15
+              },
+              "requests_examples": [
+                "cmpl-m3-b4i8-0-0-8a86cb64",
+                "cmpl-m3-b4i8-1-0-bcdd6afb"
+              ]
+            },
+            "m3-b8": {
+              "records_rank0": 38,
+              "decode_records_rank0": 36,
+              "graph_counts": {
+                "prefill": 6,
+                "mixed_formats": 15,
+                "replay": 14,
+                "native_c8_graph_peer_unavailable": 1
+              },
+              "precheck_decisions": {
+                "replay": 14,
+                "native_c8_graph_peer_unavailable": 1
+              },
+              "requests_examples": [
+                "cmpl-m3-b8-0-0-abc6f654",
+                "cmpl-m3-b8-1-0-b2bb9b91"
+              ]
+            },
+            "m3-b8i8": {
+              "records_rank0": 19,
+              "decode_records_rank0": 18,
+              "graph_counts": {
+                "prefill": 3,
+                "replay": 14,
+                "native_c8_graph_peer_unavailable": 1
+              },
+              "precheck_decisions": {
+                "replay": 14,
+                "native_c8_graph_peer_unavailable": 1
+              },
+              "requests_examples": [
+                "cmpl-m3-b8i8-0-0-ae21d981",
+                "cmpl-m3-b8i8-1-0-a923fd4c"
+              ]
+            },
+            "m3-warm": {
+              "records_rank0": 16,
+              "decode_records_rank0": 15,
+              "graph_counts": {
+                "replay": 15
+              },
+              "precheck_decisions": {},
+              "requests_examples": [
+                "cmpl-m3-warm-0-0-a2f29de6"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "M2": {
+      "phaseA": {
+        "label": "m3-M2-phaseA",
+        "batches": {
+          "warm1_bf16": {
+            "requests": 1,
+            "precisions": [
+              "bf16"
+            ],
+            "all_ok": true,
+            "all_ref_prefix_equal": true,
+            "output_lengths": [
+              16
+            ]
+          },
+          "batch1_bf16": {
+            "requests": 1,
+            "precisions": [
+              "bf16"
+            ],
+            "all_ok": true,
+            "all_ref_prefix_equal": true,
+            "output_lengths": [
+              16
+            ]
+          },
+          "batch1_int8": {
+            "requests": 1,
+            "precisions": [
+              "int8"
+            ],
+            "all_ok": true,
+            "all_ref_prefix_equal": true,
+            "output_lengths": [
+              16
+            ]
+          },
+          "batch3_pad_c4_mixed": {
+            "requests": 3,
+            "precisions": [
+              "bf16",
+              "int8",
+              "bf16"
+            ],
+            "all_ok": true,
+            "all_ref_prefix_equal": true,
+            "output_lengths": [
+              16,
+              16,
+              16
+            ]
+          },
+          "batch4_c4_mixed": {
+            "requests": 4,
+            "precisions": [
+              "bf16",
+              "int8",
+              "bf16",
+              "int8"
+            ],
+            "all_ok": true,
+            "all_ref_prefix_equal": true,
+            "output_lengths": [
+              16,
+              16,
+              16,
+              16
+            ]
+          },
+          "batch8_c8_mixed": {
+            "requests": 8,
+            "precisions": [
+              "bf16",
+              "int8",
+              "bf16",
+              "int8",
+              "bf16",
+              "int8",
+              "bf16",
+              "int8"
+            ],
+            "all_ok": true,
+            "all_ref_prefix_equal": true,
+            "output_lengths": [
+              16,
+              16,
+              16,
+              16,
+              16,
+              16,
+              16,
+              16
+            ]
+          },
+          "batch3_pad_c4_pure_int8": {
+            "requests": 3,
+            "precisions": [
+              "int8",
+              "int8",
+              "int8"
+            ],
+            "all_ok": true,
+            "all_ref_prefix_equal": true,
+            "output_lengths": [
+              16,
+              16,
+              16
+            ]
+          },
+          "batch4_c4_pure_int8": {
+            "requests": 4,
+            "precisions": [
+              "int8",
+              "int8",
+              "int8",
+              "int8"
+            ],
+            "all_ok": true,
+            "all_ref_prefix_equal": true,
+            "output_lengths": [
+              16,
+              16,
+              16,
+              16
+            ]
+          },
+          "batch8_c8_pure_int8": {
+            "requests": 8,
+            "precisions": [
+              "int8",
+              "int8",
+              "int8",
+              "int8",
+              "int8",
+              "int8",
+              "int8",
+              "int8"
+            ],
+            "all_ok": true,
+            "all_ref_prefix_equal": true,
+            "output_lengths": [
+              16,
+              16,
+              16,
+              16,
+              16,
+              16,
+              16,
+              16
+            ]
+          }
+        },
+        "trace": {
+          "records": 730,
+          "cross_rank_mismatches": {},
+          "precheck_descriptors": {
+            "total": 135,
+            "equal": 135,
+            "examples": []
+          },
+          "precheck_decisions": {
+            "total": 135,
+            "aligned_fallback": 37,
+            "aligned_replay": 98,
+            "divergent": 0
+          },
+          "batches": {
+            "m3-b1bf": {
+              "records_rank0": 16,
+              "decode_records_rank0": 15,
+              "graph_counts": {
+                "replay": 15
+              },
+              "precheck_decisions": {},
+              "requests_examples": [
+                "cmpl-m3-b1bf-0-0-8d51919d"
+              ]
+            },
+            "m3-b1i8": {
+              "records_rank0": 16,
+              "decode_records_rank0": 15,
+              "graph_counts": {
+                "replay": 15
+              },
+              "precheck_decisions": {
+                "replay": 15
+              },
+              "requests_examples": [
+                "cmpl-m3-b1i8-0-0-8260e4cc"
+              ]
+            },
+            "m3-b3": {
+              "records_rank0": 34,
+              "decode_records_rank0": 32,
+              "graph_counts": {
+                "mixed_formats": 15,
+                "replay": 3,
+                "prefill": 1,
+                "native_c8_graph_peer_unavailable": 13
+              },
+              "precheck_decisions": {
+                "replay": 3,
+                "native_c8_graph_peer_unavailable": 13
+              },
+              "requests_examples": [
+                "cmpl-m3-b3-0-0-b6ea7772",
+                "cmpl-m3-b3-1-0-b599263d"
+              ]
+            },
+            "m3-b3i8": {
+              "records_rank0": 18,
+              "decode_records_rank0": 17,
+              "graph_counts": {
+                "replay": 3,
+                "prefill": 1,
+                "native_c8_graph_peer_unavailable": 13
+              },
+              "precheck_decisions": {
+                "replay": 3,
+                "native_c8_graph_peer_unavailable": 13
+              },
+              "requests_examples": [
+                "cmpl-m3-b3i8-0-0-83369cf8",
+                "cmpl-m3-b3i8-1-0-a105d9d7"
+              ]
+            },
+            "m3-b4": {
+              "records_rank0": 34,
+              "decode_records_rank0": 32,
+              "graph_counts": {
+                "mixed_formats": 15,
+                "replay": 1,
+                "prefill": 1,
+                "native_c8_graph_peer_unavailable": 15
+              },
+              "precheck_decisions": {
+                "replay": 1,
+                "native_c8_graph_peer_unavailable": 15
+              },
+              "requests_examples": [
+                "cmpl-m3-b4-0-0-97fc3e1f",
+                "cmpl-m3-b4-1-0-bfa13988"
+              ]
+            },
+            "m3-b4i8": {
+              "records_rank0": 18,
+              "decode_records_rank0": 17,
+              "graph_counts": {
+                "replay": 1,
+                "prefill": 1,
+                "native_c8_graph_peer_unavailable": 15
+              },
+              "precheck_decisions": {
+                "replay": 1,
+                "native_c8_graph_peer_unavailable": 15
+              },
+              "requests_examples": [
+                "cmpl-m3-b4i8-0-0-90945eb5",
+                "cmpl-m3-b4i8-1-0-9cc0ca21"
+              ]
+            },
+            "m3-b8": {
+              "records_rank0": 37,
+              "decode_records_rank0": 35,
+              "graph_counts": {
+                "prefill": 5,
+                "mixed_formats": 13,
+                "replay": 16,
+                "native_c8_graph_peer_unavailable": 1
+              },
+              "precheck_decisions": {
+                "replay": 14,
+                "native_c8_graph_peer_unavailable": 1
+              },
+              "requests_examples": [
+                "cmpl-m3-b8-0-0-96e39b98",
+                "cmpl-m3-b8-1-0-81e9b004"
+              ]
+            },
+            "m3-b8i8": {
+              "records_rank0": 19,
+              "decode_records_rank0": 18,
+              "graph_counts": {
+                "prefill": 3,
+                "replay": 14,
+                "native_c8_graph_peer_unavailable": 1
+              },
+              "precheck_decisions": {
+                "replay": 14,
+                "native_c8_graph_peer_unavailable": 1
+              },
+              "requests_examples": [
+                "cmpl-m3-b8i8-0-0-9bad5c3c",
+                "cmpl-m3-b8i8-1-0-b715163a"
+              ]
+            },
+            "m3-warm": {
+              "records_rank0": 16,
+              "decode_records_rank0": 15,
+              "graph_counts": {
+                "replay": 15
+              },
+              "precheck_decisions": {},
+              "requests_examples": [
+                "cmpl-m3-warm-0-0-81231710"
+              ]
+            }
+          }
+        }
+      },
+      "pure_rerun": {
+        "label": "m3-M2-missing4p",
+        "trace": {
+          "records": 0,
+          "cross_rank_mismatches": {},
+          "precheck_descriptors": {
+            "total": 0,
+            "equal": 0,
+            "examples": []
+          },
+          "precheck_decisions": {
+            "total": 0,
+            "aligned_fallback": 0,
+            "aligned_replay": 0,
+            "divergent": 0
+          },
+          "batches": {}
+        }
+      }
+    }
+  },
+  "phaseA": {
+    "M0": {
+      "mode": "cancel_preempt",
+      "base_url": "local",
+      "reuse": {
+        "0": {
+          "rid": "m3-reuse-0",
+          "precision": "bf16",
+          "ok": true,
+          "response_id": "cmpl-m3-reuse-0",
+          "tokens": [
+            7189,
+            321,
+            460,
+            279,
+            1534,
+            2552,
+            13,
+            220,
+            4310,
+            279,
+            7189,
+            321,
+            460,
+            279,
+            1534,
+            2552,
+            13,
+            220,
+            4310,
+            279,
+            7189,
+            321,
+            460,
+            279,
+            1534,
+            2552,
+            13,
+            220,
+            4310,
+            279,
+            7189,
+            321
+          ],
+          "seconds": 0.452,
+          "ref_equal": true
+        },
+        "1": {
+          "rid": "m3-reuse-1",
+          "precision": "int8",
+          "ok": true,
+          "response_id": "cmpl-m3-reuse-1",
+          "tokens": [
+            7189,
+            321,
+            460,
+            279,
+            1534,
+            2552,
+            13,
+            220,
+            4310,
+            279,
+            7189,
+            321,
+            460,
+            279,
+            1534,
+            2552,
+            13,
+            220,
+            4310,
+            279,
+            7189,
+            321,
+            460,
+            279,
+            1534,
+            2552,
+            13,
+            220,
+            4310,
+            279,
+            7189,
+            321
+          ],
+          "seconds": 0.663,
+          "ref_equal": true
+        },
+        "2": {
+          "rid": "m3-reuse-2",
+          "precision": "bf16",
+          "ok": true,
+          "response_id": "cmpl-m3-reuse-2",
+          "tokens": [
+            7189,
+            321,
+            460,
+            279,
+            1534,
+            2552,
+            13,
+            220,
+            4310,
+            279,
+            7189,
+            321,
+            460,
+            279,
+            1534,
+            2552,
+            13,
+            220,
+            4310,
+            279,
+            7189,
+            321,
+            460,
+            279,
+            1534,
+            2552,
+            13,
+            220,
+            4310,
+            279,
+            7189,
+            321
+          ],
+          "seconds": 0.518,
+          "ref_equal": true
+        },
+        "3": {
+          "rid": "m3-reuse-3",
+          "precision": "int8",
+          "ok": true,
+          "response_id": "cmpl-m3-reuse-3",
+          "tokens": [
+            7189,
+            321,
+            460,
+            279,
+            1534,
+            2552,
+            13,
+            220,
+            4310,
+            279,
+            7189,
+            321,
+            460,
+            279,
+            1534,
+            2552,
+            13,
+            220,
+            4310,
+            279,
+            7189,
+            321,
+            460,
+            279,
+            1534,
+            2552,
+            13,
+            220,
+            4310,
+            279,
+            7189,
+            321
+          ],
+          "seconds": 0.648,
+          "ref_equal": true
+        }
+      },
+      "cancel": {
+        "chunks_read": 1,
+        "closed_early": true,
+        "after": {
+          "rid": "m3-after-cancel",
+          "precision": "bf16",
+          "ok": true,
+          "response_id": "cmpl-m3-after-cancel",
+          "tokens": [
+            7189,
+            321,
+            460,
+            279,
+            1534,
+            2552,
+            13,
+            220,
+            4310,
+            279,
+            7189,
+            321,
+            460,
+            279,
+            1534,
+            2552,
+            13,
+            220,
+            4310,
+            279,
+            7189,
+            321,
+            460,
+            279,
+            1534,
+            2552,
+            13,
+            220,
+            4310,
+            279,
+            7189,
+            321
+          ],
+          "seconds": 0.465,
+          "ref_equal": true
+        }
+      },
+      "preempt_mixed": {
+        "requests": 4,
+        "ok": 4,
+        "precisions": [
+          "bf16",
+          "int8",
+          "bf16",
+          "int8"
+        ],
+        "seconds": [
+          4.525,
+          6.67,
+          7.794,
+          7.65
+        ],
+        "wall_s": 7.822,
+        "num_preemptions": 36.0,
+        "same_precision_repeat_equal_bf16": true,
+        "same_precision_repeat_equal_int8": true,
+        "results": [
+          {
+            "rid": "m3-preempt-0",
+            "precision": "bf16",
+            "ok": true,
+            "response_id": "cmpl-m3-preempt-0",
+            "tokens": [
+              460,
+              279,
+              1534,
+              2552,
+              13,
+              220,
+              4274,
+              279,
+              7189,
+              321,
+              460,
+              279,
+              1534,
+              2552,
+              13,
+              220
+            ],
+            "seconds": 4.525
+          },
+          {
+            "rid": "m3-preempt-1",
+            "precision": "int8",
+            "ok": true,
+            "response_id": "cmpl-m3-preempt-1",
+            "tokens": [
+              460,
+              279,
+              1534,
+              2552,
+              13,
+              220,
+              4274,
+              279,
+              7189,
+              321,
+              460,
+              279,
+              1534,
+              2552,
+              13,
+              220
+            ],
+            "seconds": 6.67
+          },
+          {
+            "rid": "m3-preempt-2",
+            "precision": "bf16",
+            "ok": true,
+            "response_id": "cmpl-m3-preempt-2",
+            "tokens": [
+              460,
+              279,
+              1534,
+              2552,
+              13,
+              220,
+              4274,
+              279,
+              7189,
+              321,
+              460,
+              279,
+              1534,
+              2552,
+              13,
+              220
+            ],
+            "seconds": 7.794
+          },
+          {
+            "rid": "m3-preempt-3",
+            "precision": "int8",
+            "ok": true,
+            "response_id": "cmpl-m3-preempt-3",
+            "tokens": [
+              460,
+              279,
+              1534,
+              2552,
+              13,
+              220,
+              4274,
+              279,
+              7189,
+              321,
+              460,
+              279,
+              1534,
+              2552,
+              13,
+              220
+            ],
+            "seconds": 7.65
+          }
+        ]
+      }
+    },
+    "M2": {
+      "mode": "cancel_preempt",
+      "base_url": "local",
+      "reuse": {
+        "0": {
+          "rid": "m3-reuse-0",
+          "precision": "bf16",
+          "ok": true,
+          "response_id": "cmpl-m3-reuse-0",
+          "tokens": [
+            7189,
+            321,
+            460,
+            279,
+            1534,
+            2552,
+            13,
+            220,
+            4310,
+            279,
+            7189,
+            321,
+            460,
+            279,
+            1534,
+            2552,
+            13,
+            220,
+            4310,
+            279,
+            7189,
+            321,
+            460,
+            279,
+            1534,
+            2552,
+            13,
+            220,
+            4310,
+            279,
+            7189,
+            321
+          ],
+          "seconds": 0.452,
+          "ref_equal": true
+        },
+        "1": {
+          "rid": "m3-reuse-1",
+          "precision": "int8",
+          "ok": true,
+          "response_id": "cmpl-m3-reuse-1",
+          "tokens": [
+            7189,
+            321,
+            460,
+            279,
+            1534,
+            2552,
+            13,
+            220,
+            4310,
+            279,
+            7189,
+            321,
+            460,
+            279,
+            1534,
+            2552,
+            13,
+            220,
+            4310,
+            279,
+            7189,
+            321,
+            460,
+            279,
+            1534,
+            2552,
+            13,
+            220,
+            4310,
+            279,
+            7189,
+            321
+          ],
+          "seconds": 0.623,
+          "ref_equal": true
+        },
+        "2": {
+          "rid": "m3-reuse-2",
+          "precision": "bf16",
+          "ok": true,
+          "response_id": "cmpl-m3-reuse-2",
+          "tokens": [
+            7189,
+            321,
+            460,
+            279,
+            1534,
+            2552,
+            13,
+            220,
+            4310,
+            279,
+            7189,
+            321,
+            460,
+            279,
+            1534,
+            2552,
+            13,
+            220,
+            4310,
+            279,
+            7189,
+            321,
+            460,
+            279,
+            1534,
+            2552,
+            13,
+            220,
+            4310,
+            279,
+            7189,
+            321
+          ],
+          "seconds": 0.438,
+          "ref_equal": true
+        },
+        "3": {
+          "rid": "m3-reuse-3",
+          "precision": "int8",
+          "ok": true,
+          "response_id": "cmpl-m3-reuse-3",
+          "tokens": [
+            7189,
+            321,
+            460,
+            279,
+            1534,
+            2552,
+            13,
+            220,
+            4310,
+            279,
+            7189,
+            321,
+            460,
+            279,
+            1534,
+            2552,
+            13,
+            220,
+            4310,
+            279,
+            7189,
+            321,
+            460,
+            279,
+            1534,
+            2552,
+            13,
+            220,
+            4310,
+            279,
+            7189,
+            321
+          ],
+          "seconds": 0.621,
+          "ref_equal": true
+        }
+      },
+      "cancel": {
+        "chunks_read": 1,
+        "closed_early": true,
+        "after": {
+          "rid": "m3-after-cancel",
+          "precision": "bf16",
+          "ok": true,
+          "response_id": "cmpl-m3-after-cancel",
+          "tokens": [
+            7189,
+            321,
+            460,
+            279,
+            1534,
+            2552,
+            13,
+            220,
+            4310,
+            279,
+            7189,
+            321,
+            460,
+            279,
+            1534,
+            2552,
+            13,
+            220,
+            4310,
+            279,
+            7189,
+            321,
+            460,
+            279,
+            1534,
+            2552,
+            13,
+            220,
+            4310,
+            279,
+            7189,
+            321
+          ],
+          "seconds": 0.458,
+          "ref_equal": true
+        }
+      },
+      "preempt_mixed": {
+        "requests": 4,
+        "ok": 4,
+        "precisions": [
+          "bf16",
+          "int8",
+          "bf16",
+          "int8"
+        ],
+        "seconds": [
+          4.484,
+          6.62,
+          7.589,
+          8.441
+        ],
+        "wall_s": 8.472,
+        "num_preemptions": 36.0,
+        "same_precision_repeat_equal_bf16": true,
+        "same_precision_repeat_equal_int8": true,
+        "results": [
+          {
+            "rid": "m3-preempt-0",
+            "precision": "bf16",
+            "ok": true,
+            "response_id": "cmpl-m3-preempt-0",
+            "tokens": [
+              460,
+              279,
+              1534,
+              2552,
+              13,
+              220,
+              4274,
+              279,
+              7189,
+              321,
+              460,
+              279,
+              1534,
+              2552,
+              13,
+              220
+            ],
+            "seconds": 4.484
+          },
+          {
+            "rid": "m3-preempt-1",
+            "precision": "int8",
+            "ok": true,
+            "response_id": "cmpl-m3-preempt-1",
+            "tokens": [
+              460,
+              279,
+              1534,
+              2552,
+              13,
+              220,
+              4274,
+              279,
+              7189,
+              321,
+              460,
+              279,
+              1534,
+              2552,
+              13,
+              220
+            ],
+            "seconds": 6.62
+          },
+          {
+            "rid": "m3-preempt-2",
+            "precision": "bf16",
+            "ok": true,
+            "response_id": "cmpl-m3-preempt-2",
+            "tokens": [
+              460,
+              279,
+              1534,
+              2552,
+              13,
+              220,
+              4274,
+              279,
+              7189,
+              321,
+              460,
+              279,
+              1534,
+              2552,
+              13,
+              220
+            ],
+            "seconds": 7.589
+          },
+          {
+            "rid": "m3-preempt-3",
+            "precision": "int8",
+            "ok": true,
+            "response_id": "cmpl-m3-preempt-3",
+            "tokens": [
+              460,
+              279,
+              1534,
+              2552,
+              13,
+              220,
+              4274,
+              279,
+              7189,
+              321,
+              460,
+              279,
+              1534,
+              2552,
+              13,
+              220
+            ],
+            "seconds": 8.441
+          }
+        ]
+      }
+    }
+  },
+  "phaseB": {
+    "M0": {
+      "wait_ms": 0.0,
+      "runlog": [
+        "[12:35:47] START m3-M0-phaseB wait=0.0 failure server",
+        "READY pid=1078865 port=18642 arm=I2A log=pr62/logs/m3-M0-phaseB-fail.server.log",
+        "[12:39:05] SEND first request",
+        "[12:39:27] FIRST_CLIENT_DONE rc=0",
+        "[12:39:30] DEAD=1 elapsed=3s health=000",
+        "[12:39:30] START recovery server",
+        "READY pid=1088858 port=18642 arm=I2A log=pr62/logs/m3-M0-phaseB-recover.server.log",
+        "[12:43:03] RECOVER_CLIENT_DONE rc=0",
+        "[12:43:04] DONE m3-M0-phaseB"
+      ],
+      "onesided": [
+        {
+          "rid": "m3-first-fail",
+          "precision": "int8",
+          "ok": false,
+          "status": 500,
+          "error": "{\"error\":{\"message\":\"The server had an error while processing your request.\",\"type\":\"InternalServerError\",\"param\":null,\"code\":500}}",
+          "seconds": 8.57
+        }
+      ],
+      "recover_source": "m3-M0-recover2.json",
+      "recover_batches": {
+        "first_batch8_mixed": {
+          "requests": 8,
+          "all_ok": true,
+          "all_ref_equal": true,
+          "output_lengths": [
+            32,
+            32,
+            32,
+            32,
+            32,
+            32,
+            32,
+            32
+          ]
+        },
+        "batch3_mixed": {
+          "requests": 3,
+          "all_ok": true,
+          "all_ref_equal": true,
+          "output_lengths": [
+            32,
+            32,
+            32
+          ]
+        }
+      },
+      "recover_trace": {
+        "records": 138,
+        "cross_rank_mismatches": {},
+        "precheck_descriptors": {
+          "total": 0,
+          "equal": 0,
+          "examples": []
+        },
+        "precheck_decisions": {
+          "total": 0,
+          "aligned_fallback": 0,
+          "aligned_replay": 0,
+          "divergent": 0
+        },
+        "batches": {
+          "m3-recover8": {
+            "records_rank0": 35,
+            "decode_records_rank0": 34,
+            "graph_counts": {
+              "prefill": 3,
+              "mixed_formats": 31
+            },
+            "precheck_decisions": {},
+            "requests_examples": [
+              "cmpl-m3-recover8-0-0-a990edca",
+              "cmpl-m3-recover8-1-0-ab2d5157"
+            ]
+          },
+          "m3-recover3": {
+            "records_rank0": 34,
+            "decode_records_rank0": 33,
+            "graph_counts": {
+              "prefill": 2,
+              "mixed_formats": 30,
+              "replay": 1
+            },
+            "precheck_decisions": {},
+            "requests_examples": [
+              "cmpl-m3-recover3-0-0-b5677f63",
+              "cmpl-m3-recover3-1-0-bb396bea"
+            ]
+          }
+        }
+      },
+      "failure_log_excerpts": [
+        "(APIServer pid=1078865) WARNING 12-31 12:36:11 [interface.py:1707] Unknown vLLM environment variable detected: VLLM_ASCEND_NATIVE_C8_SYNC_TIMEOUT_S",
+        "(APIServer pid=1078865) INFO 12-31 12:36:14 [platform.py:1417] The timeout interval of the HCCL operator is 1836s. Timeout in seconds for execute_model RPC calls in multiprocessing must be greater than 1836s, Set VLLM_EXECUTE_MODEL_TIMEOUT_SECONDS=3000",
+        "(EngineCore pid=1082089) INFO 12-31 12:38:53 [platform.py:1417] The timeout interval of the HCCL operator is 1836s. Timeout in seconds for execute_model RPC calls in multiprocessing must be greater than 1836s, Set VLLM_EXECUTE_MODEL_TIMEOUT_SECONDS=3000",
+        "(Worker_TP1 pid=1082898) ERROR 12-31 12:39:17 [multiproc_executor.py:1235]     raise RuntimeError(\"injected peer coordination failure\")",
+        "(Worker_TP1 pid=1082898) ERROR 12-31 12:39:17 [multiproc_executor.py:1235] RuntimeError: injected peer coordination failure",
+        "(Worker_TP1 pid=1082898) ERROR 12-31 12:39:17 [multiproc_executor.py:1235]     raise RuntimeError(\"injected peer coordination failure\")",
+        "(Worker_TP1 pid=1082898) ERROR 12-31 12:39:17 [multiproc_executor.py:1235] RuntimeError: injected peer coordination failure",
+        "(Worker_TP0 pid=1082897) ERROR 12-31 12:39:21 [model_runner.py:1363] Native INT8 graph TP coordination timeout/unknown (TP coordination exceeded 3.0s); terminating worker for rebuild",
+        "(EngineCore pid=1082089) ERROR 12-31 12:39:25 [core.py:1810] EngineCore encountered a fatal error.",
+        "(EngineCore pid=1082089) ERROR 12-31 12:39:25 [core.py:1810]     status, result = mq.dequeue(timeout=dequeue_timeout)",
+        "(EngineCore pid=1082089) ERROR 12-31 12:39:25 [core.py:1810]     with self.acquire_read(timeout, indefinite) as buf:",
+        "(EngineCore pid=1082089) ERROR 12-31 12:39:25 [core.py:1810]     if not self._wait_until_readable(metadata_buffer, read_timeout):"
+      ],
+      "failure_log_match_count": 13
+    },
+    "M2": {
+      "wait_ms": 25.1,
+      "runlog": [
+        "[12:43:04] START m3-M2-phaseB wait=25.1 failure server",
+        "READY pid=1098367 port=18643 arm=I2A log=pr62/logs/m3-M2-phaseB-fail.server.log",
+        "[12:46:25] SEND first request",
+        "[12:46:48] FIRST_CLIENT_DONE rc=0",
+        "[12:46:51] DEAD=1 elapsed=3s health=000",
+        "[12:46:51] START recovery server",
+        "READY pid=1108118 port=18643 arm=I2A log=pr62/logs/m3-M2-phaseB-recover.server.log",
+        "[12:50:27] RECOVER_CLIENT_DONE rc=0",
+        "[12:50:28] DONE m3-M2-phaseB"
+      ],
+      "onesided": [
+        {
+          "rid": "m3-first-fail",
+          "precision": "int8",
+          "ok": false,
+          "status": 500,
+          "error": "{\"error\":{\"message\":\"The server had an error while processing your request.\",\"type\":\"InternalServerError\",\"param\":null,\"code\":500}}",
+          "seconds": 9.701
+        }
+      ],
+      "recover_source": "m3-M2-recover2.json",
+      "recover_batches": {
+        "first_batch8_mixed": {
+          "requests": 8,
+          "all_ok": true,
+          "all_ref_equal": true,
+          "output_lengths": [
+            32,
+            32,
+            32,
+            32,
+            32,
+            32,
+            32,
+            32
+          ]
+        },
+        "batch3_mixed": {
+          "requests": 3,
+          "all_ok": true,
+          "all_ref_equal": true,
+          "output_lengths": [
+            32,
+            32,
+            32
+          ]
+        }
+      },
+      "recover_trace": {
+        "records": 138,
+        "cross_rank_mismatches": {},
+        "precheck_descriptors": {
+          "total": 1,
+          "equal": 1,
+          "examples": []
+        },
+        "precheck_decisions": {
+          "total": 1,
+          "aligned_fallback": 1,
+          "aligned_replay": 0,
+          "divergent": 0
+        },
+        "batches": {
+          "m3-recover8": {
+            "records_rank0": 35,
+            "decode_records_rank0": 34,
+            "graph_counts": {
+              "replay": 1,
+              "prefill": 2,
+              "mixed_formats": 31
+            },
+            "precheck_decisions": {},
+            "requests_examples": [
+              "cmpl-m3-recover8-0-0-9beb5ef3",
+              "cmpl-m3-recover8-1-0-947ccd73"
+            ]
+          },
+          "m3-recover3": {
+            "records_rank0": 34,
+            "decode_records_rank0": 33,
+            "graph_counts": {
+              "prefill": 2,
+              "mixed_formats": 30,
+              "native_c8_graph_layout_mismatch": 1
+            },
+            "precheck_decisions": {
+              "native_c8_graph_layout_mismatch": 1
+            },
+            "requests_examples": [
+              "cmpl-m3-recover3-0-0-9b398ae1",
+              "cmpl-m3-recover3-1-0-bc7058db"
+            ]
+          }
+        }
+      },
+      "failure_log_excerpts": [
+        "(APIServer pid=1098367) WARNING 12-31 12:43:27 [interface.py:1707] Unknown vLLM environment variable detected: VLLM_ASCEND_NATIVE_C8_SYNC_TIMEOUT_S",
+        "(APIServer pid=1098367) INFO 12-31 12:43:30 [platform.py:1417] The timeout interval of the HCCL operator is 1836s. Timeout in seconds for execute_model RPC calls in multiprocessing must be greater than 1836s, Set VLLM_EXECUTE_MODEL_TIMEOUT_SECONDS=3000",
+        "(EngineCore pid=1101303) INFO 12-31 12:46:14 [platform.py:1417] The timeout interval of the HCCL operator is 1836s. Timeout in seconds for execute_model RPC calls in multiprocessing must be greater than 1836s, Set VLLM_EXECUTE_MODEL_TIMEOUT_SECONDS=3000",
+        "(Worker_TP1 pid=1102085) ERROR 12-31 12:46:37 [multiproc_executor.py:1235]     raise RuntimeError(\"injected peer coordination failure\")",
+        "(Worker_TP1 pid=1102085) ERROR 12-31 12:46:37 [multiproc_executor.py:1235] RuntimeError: injected peer coordination failure",
+        "(Worker_TP1 pid=1102085) ERROR 12-31 12:46:37 [multiproc_executor.py:1235]     raise RuntimeError(\"injected peer coordination failure\")",
+        "(Worker_TP1 pid=1102085) ERROR 12-31 12:46:37 [multiproc_executor.py:1235] RuntimeError: injected peer coordination failure",
+        "(Worker_TP0 pid=1102084) ERROR 12-31 12:46:40 [model_runner.py:1363] Native INT8 graph TP coordination timeout/unknown (TP coordination exceeded 3.0s); terminating worker for rebuild",
+        "(EngineCore pid=1101303) ERROR 12-31 12:46:46 [core.py:1810] EngineCore encountered a fatal error.",
+        "(EngineCore pid=1101303) ERROR 12-31 12:46:46 [core.py:1810]     status, result = mq.dequeue(timeout=dequeue_timeout)",
+        "(EngineCore pid=1101303) ERROR 12-31 12:46:46 [core.py:1810]     with self.acquire_read(timeout, indefinite) as buf:",
+        "(EngineCore pid=1101303) ERROR 12-31 12:46:46 [core.py:1810]     if not self._wait_until_readable(metadata_buffer, read_timeout):"
+      ],
+      "failure_log_match_count": 13
+    }
+  },
+  "state": {
+    "ranks": [
+      0,
+      1
+    ],
+    "tp": 2,
+    "cases": {
+      "batch4": {
+        "ranks": {
+          "0": {
+            "graph_present_reqs": [
+              "st-batch-0",
+              "st-batch-1",
+              "st-batch-2",
+              "st-batch-3"
+            ],
+            "eager_present_reqs": [
+              "st-batch-0",
+              "st-batch-1",
+              "st-batch-2",
+              "st-batch-3"
+            ],
+            "requests": {
+              "st-batch-0": {
+                "blocks_exact": true,
+                "num_tokens": [
+                  505,
+                  505
+                ],
+                "blocks": [
+                  [
+                    9
+                  ],
+                  [
+                    9
+                  ]
+                ]
+              },
+              "st-batch-1": {
+                "blocks_exact": true,
+                "num_tokens": [
+                  324,
+                  324
+                ],
+                "blocks": [
+                  [
+                    5
+                  ],
+                  [
+                    5
+                  ]
+                ]
+              },
+              "st-batch-2": {
+                "blocks_exact": true,
+                "num_tokens": [
+                  404,
+                  404
+                ],
+                "blocks": [
+                  [
+                    1
+                  ],
+                  [
+                    1
+                  ]
+                ]
+              },
+              "st-batch-3": {
+                "blocks_exact": true,
+                "num_tokens": [
+                  454,
+                  454
+                ],
+                "blocks": [
+                  [
+                    13
+                  ],
+                  [
+                    13
+                  ]
+                ]
+              }
+            },
+            "layers": true,
+            "layer_keys_match": true,
+            "kv_tensors": 64,
+            "kv_exact": 64,
+            "kv_mismatch": []
+          },
+          "1": {
+            "graph_present_reqs": [
+              "st-batch-0",
+              "st-batch-1",
+              "st-batch-2",
+              "st-batch-3"
+            ],
+            "eager_present_reqs": [
+              "st-batch-0",
+              "st-batch-1",
+              "st-batch-2",
+              "st-batch-3"
+            ],
+            "requests": {
+              "st-batch-0": {
+                "blocks_exact": true,
+                "num_tokens": [
+                  505,
+                  505
+                ],
+                "blocks": [
+                  [
+                    9
+                  ],
+                  [
+                    9
+                  ]
+                ]
+              },
+              "st-batch-1": {
+                "blocks_exact": true,
+                "num_tokens": [
+                  324,
+                  324
+                ],
+                "blocks": [
+                  [
+                    5
+                  ],
+                  [
+                    5
+                  ]
+                ]
+              },
+              "st-batch-2": {
+                "blocks_exact": true,
+                "num_tokens": [
+                  404,
+                  404
+                ],
+                "blocks": [
+                  [
+                    1
+                  ],
+                  [
+                    1
+                  ]
+                ]
+              },
+              "st-batch-3": {
+                "blocks_exact": true,
+                "num_tokens": [
+                  454,
+                  454
+                ],
+                "blocks": [
+                  [
+                    13
+                  ],
+                  [
+                    13
+                  ]
+                ]
+              }
+            },
+            "layers": true,
+            "layer_keys_match": true,
+            "kv_tensors": 64,
+            "kv_exact": 64,
+            "kv_mismatch": []
+          }
+        }
+      },
+      "bound-127": {
+        "ranks": {
+          "0": {
+            "graph_present_reqs": [
+              "st-bound-127"
+            ],
+            "eager_present_reqs": [
+              "st-bound-127"
+            ],
+            "requests": {
+              "st-bound-127": {
+                "blocks_exact": true,
+                "num_tokens": [
+                  136,
+                  136
+                ],
+                "blocks": [
+                  [
+                    1
+                  ],
+                  [
+                    1
+                  ]
+                ]
+              }
+            },
+            "layers": true,
+            "layer_keys_match": true,
+            "kv_tensors": 16,
+            "kv_exact": 16,
+            "kv_mismatch": []
+          },
+          "1": {
+            "graph_present_reqs": [
+              "st-bound-127"
+            ],
+            "eager_present_reqs": [
+              "st-bound-127"
+            ],
+            "requests": {
+              "st-bound-127": {
+                "blocks_exact": true,
+                "num_tokens": [
+                  136,
+                  136
+                ],
+                "blocks": [
+                  [
+                    1
+                  ],
+                  [
+                    1
+                  ]
+                ]
+              }
+            },
+            "layers": true,
+            "layer_keys_match": true,
+            "kv_tensors": 16,
+            "kv_exact": 16,
+            "kv_mismatch": []
+          }
+        }
+      },
+      "bound-128": {
+        "ranks": {
+          "0": {
+            "graph_present_reqs": [
+              "st-bound-128"
+            ],
+            "eager_present_reqs": [
+              "st-bound-128"
+            ],
+            "requests": {
+              "st-bound-128": {
+                "blocks_exact": true,
+                "num_tokens": [
+                  137,
+                  137
+                ],
+                "blocks": [
+                  [
+                    4
+                  ],
+                  [
+                    4
+                  ]
+                ]
+              }
+            },
+            "layers": true,
+            "layer_keys_match": true,
+            "kv_tensors": 16,
+            "kv_exact": 16,
+            "kv_mismatch": []
+          },
+          "1": {
+            "graph_present_reqs": [
+              "st-bound-128"
+            ],
+            "eager_present_reqs": [
+              "st-bound-128"
+            ],
+            "requests": {
+              "st-bound-128": {
+                "blocks_exact": true,
+                "num_tokens": [
+                  137,
+                  137
+                ],
+                "blocks": [
+                  [
+                    4
+                  ],
+                  [
+                    4
+                  ]
+                ]
+              }
+            },
+            "layers": true,
+            "layer_keys_match": true,
+            "kv_tensors": 16,
+            "kv_exact": 16,
+            "kv_mismatch": []
+          }
+        }
+      },
+      "bound-129": {
+        "ranks": {
+          "0": {
+            "graph_present_reqs": [
+              "st-bound-129"
+            ],
+            "eager_present_reqs": [
+              "st-bound-129"
+            ],
+            "requests": {
+              "st-bound-129": {
+                "blocks_exact": true,
+                "num_tokens": [
+                  138,
+                  138
+                ],
+                "blocks": [
+                  [
+                    1
+                  ],
+                  [
+                    1
+                  ]
+                ]
+              }
+            },
+            "layers": true,
+            "layer_keys_match": true,
+            "kv_tensors": 16,
+            "kv_exact": 16,
+            "kv_mismatch": []
+          },
+          "1": {
+            "graph_present_reqs": [
+              "st-bound-129"
+            ],
+            "eager_present_reqs": [
+              "st-bound-129"
+            ],
+            "requests": {
+              "st-bound-129": {
+                "blocks_exact": true,
+                "num_tokens": [
+                  138,
+                  138
+                ],
+                "blocks": [
+                  [
+                    1
+                  ],
+                  [
+                    1
+                  ]
+                ]
+              }
+            },
+            "layers": true,
+            "layer_keys_match": true,
+            "kv_tensors": 16,
+            "kv_exact": 16,
+            "kv_mismatch": []
+          }
+        }
+      },
+      "bound-639": {
+        "ranks": {
+          "0": {
+            "graph_present_reqs": [
+              "st-bound-639"
+            ],
+            "eager_present_reqs": [
+              "st-bound-639"
+            ],
+            "requests": {
+              "st-bound-639": {
+                "blocks_exact": true,
+                "num_tokens": [
+                  648,
+                  648
+                ],
+                "blocks": [
+                  [
+                    4,
+                    5
+                  ],
+                  [
+                    4,
+                    5
+                  ]
+                ]
+              }
+            },
+            "layers": true,
+            "layer_keys_match": true,
+            "kv_tensors": 16,
+            "kv_exact": 16,
+            "kv_mismatch": []
+          },
+          "1": {
+            "graph_present_reqs": [
+              "st-bound-639"
+            ],
+            "eager_present_reqs": [
+              "st-bound-639"
+            ],
+            "requests": {
+              "st-bound-639": {
+                "blocks_exact": true,
+                "num_tokens": [
+                  648,
+                  648
+                ],
+                "blocks": [
+                  [
+                    4,
+                    5
+                  ],
+                  [
+                    4,
+                    5
+                  ]
+                ]
+              }
+            },
+            "layers": true,
+            "layer_keys_match": true,
+            "kv_tensors": 16,
+            "kv_exact": 16,
+            "kv_mismatch": []
+          }
+        }
+      },
+      "bound-640": {
+        "ranks": {
+          "0": {
+            "graph_present_reqs": [
+              "st-bound-640"
+            ],
+            "eager_present_reqs": [
+              "st-bound-640"
+            ],
+            "requests": {
+              "st-bound-640": {
+                "blocks_exact": true,
+                "num_tokens": [
+                  649,
+                  649
+                ],
+                "blocks": [
+                  [
+                    1,
+                    4
+                  ],
+                  [
+                    1,
+                    4
+                  ]
+                ]
+              }
+            },
+            "layers": true,
+            "layer_keys_match": true,
+            "kv_tensors": 16,
+            "kv_exact": 16,
+            "kv_mismatch": []
+          },
+          "1": {
+            "graph_present_reqs": [
+              "st-bound-640"
+            ],
+            "eager_present_reqs": [
+              "st-bound-640"
+            ],
+            "requests": {
+              "st-bound-640": {
+                "blocks_exact": true,
+                "num_tokens": [
+                  649,
+                  649
+                ],
+                "blocks": [
+                  [
+                    1,
+                    4
+                  ],
+                  [
+                    1,
+                    4
+                  ]
+                ]
+              }
+            },
+            "layers": true,
+            "layer_keys_match": true,
+            "kv_tensors": 16,
+            "kv_exact": 16,
+            "kv_mismatch": []
+          }
+        }
+      },
+      "bound-641": {
+        "ranks": {
+          "0": {
+            "graph_present_reqs": [
+              "st-bound-641"
+            ],
+            "eager_present_reqs": [
+              "st-bound-641"
+            ],
+            "requests": {
+              "st-bound-641": {
+                "blocks_exact": true,
+                "num_tokens": [
+                  650,
+                  650
+                ],
+                "blocks": [
+                  [
+                    5,
+                    3
+                  ],
+                  [
+                    5,
+                    3
+                  ]
+                ]
+              }
+            },
+            "layers": true,
+            "layer_keys_match": true,
+            "kv_tensors": 16,
+            "kv_exact": 16,
+            "kv_mismatch": []
+          },
+          "1": {
+            "graph_present_reqs": [
+              "st-bound-641"
+            ],
+            "eager_present_reqs": [
+              "st-bound-641"
+            ],
+            "requests": {
+              "st-bound-641": {
+                "blocks_exact": true,
+                "num_tokens": [
+                  650,
+                  650
+                ],
+                "blocks": [
+                  [
+                    5,
+                    3
+                  ],
+                  [
+                    5,
+                    3
+                  ]
+                ]
+              }
+            },
+            "layers": true,
+            "layer_keys_match": true,
+            "kv_tensors": 16,
+            "kv_exact": 16,
+            "kv_mismatch": []
+          }
+        }
+      },
+      "replace": {
+        "ranks": {
+          "0": {
+            "graph_present_reqs": [
+              "st-long",
+              "st-short"
+            ],
+            "eager_present_reqs": [
+              "st-long",
+              "st-short"
+            ],
+            "requests": {
+              "st-long": {
+                "blocks_exact": true,
+                "num_tokens": [
+                  702,
+                  702
+                ],
+                "blocks": [
+                  [
+                    5,
+                    6
+                  ],
+                  [
+                    5,
+                    6
+                  ]
+                ]
+              },
+              "st-short": {
+                "blocks_exact": true,
+                "num_tokens": [
+                  187,
+                  187
+                ],
+                "blocks": [
+                  [
+                    1
+                  ],
+                  [
+                    1
+                  ]
+                ]
+              }
+            },
+            "layers": true,
+            "layer_keys_match": true,
+            "kv_tensors": 32,
+            "kv_exact": 32,
+            "kv_mismatch": []
+          },
+          "1": {
+            "graph_present_reqs": [
+              "st-long",
+              "st-short"
+            ],
+            "eager_present_reqs": [
+              "st-long",
+              "st-short"
+            ],
+            "requests": {
+              "st-long": {
+                "blocks_exact": true,
+                "num_tokens": [
+                  702,
+                  702
+                ],
+                "blocks": [
+                  [
+                    5,
+                    6
+                  ],
+                  [
+                    5,
+                    6
+                  ]
+                ]
+              },
+              "st-short": {
+                "blocks_exact": true,
+                "num_tokens": [
+                  187,
+                  187
+                ],
+                "blocks": [
+                  [
+                    1
+                  ],
+                  [
+                    1
+                  ]
+                ]
+              }
+            },
+            "layers": true,
+            "layer_keys_match": true,
+            "kv_tensors": 32,
+            "kv_exact": 32,
+            "kv_mismatch": []
+          }
+        }
+      }
+    },
+    "totals": {
+      "layers": 128,
+      "kv_tensors": 384,
+      "kv_exact": 384,
+      "kv_elems": 0,
+      "kv_mismatch": 0,
+      "scales_exact": 768,
+      "scales_total": 768,
+      "fixed_exact": 128,
+      "fixed_total": 128,
+      "block_tables_exact": 24,
+      "block_tables_total": 24,
+      "pages_ready": 128,
+      "pages_total": 128
+    }
+  },
+  "hccl": {
+    "M0": {
+      "tag": "m3-hccl-m0",
+      "wait_ms": 0.0,
+      "summary_available": true,
+      "canonical_sequence_equal": true,
+      "exact_sequence_equal": true,
+      "sequence_lengths": {
+        "0": 2143,
+        "1": 2143
+      },
+      "count1_fp32_allreduce_counts": {
+        "0": 0,
+        "1": 0
+      },
+      "canonical_sha256": {
+        "0": "e26ef6da7d3a839a7b2121d5f597bdbba0fd93a09e73b295010de1d24b9e3020",
+        "1": "e26ef6da7d3a839a7b2121d5f597bdbba0fd93a09e73b295010de1d24b9e3020"
+      },
+      "call_tokens_len": 32,
+      "tokens_equal_parent": true,
+      "trace": {
+        "0": {
+          "decode_records": 38,
+          "graph_replayed": 38,
+          "sync_calls": 38,
+          "sync_total_mean_ms": 3.8202
+        },
+        "1": {
+          "decode_records": 38,
+          "graph_replayed": 38,
+          "sync_calls": 38,
+          "sync_total_mean_ms": 4.7173
+        }
+      }
+    },
+    "M2": {
+      "tag": "m3-hccl-m2",
+      "wait_ms": 25.1,
+      "summary_available": true,
+      "canonical_sequence_equal": true,
+      "exact_sequence_equal": true,
+      "sequence_lengths": {
+        "0": 2143,
+        "1": 2143
+      },
+      "count1_fp32_allreduce_counts": {
+        "0": 0,
+        "1": 0
+      },
+      "canonical_sha256": {
+        "0": "e26ef6da7d3a839a7b2121d5f597bdbba0fd93a09e73b295010de1d24b9e3020",
+        "1": "e26ef6da7d3a839a7b2121d5f597bdbba0fd93a09e73b295010de1d24b9e3020"
+      },
+      "call_tokens_len": 32,
+      "tokens_equal_parent": true,
+      "trace": {
+        "0": {
+          "decode_records": 38,
+          "graph_replayed": 38,
+          "sync_calls": 38,
+          "sync_total_mean_ms": 4.0196
+        },
+        "1": {
+          "decode_records": 38,
+          "graph_replayed": 38,
+          "sync_calls": 38,
+          "sync_total_mean_ms": 3.8866
+        }
+      }
+    }
+  },
+  "tp2_s3": {
+    "m3-B2A-S3": {
+      "summary": {
+        "requests": 32,
+        "completed": 32,
+        "failed": 0,
+        "wall_s": 98.24904601299204,
+        "output_tok_s": 333.5197778476841,
+        "completed_rps": 0.325702908054379,
+        "slo_count": 25,
+        "slo_rate": 0.78125,
+        "goodput_rps": 0.2544553969174836,
+        "ttft_p95_s": 5.963838,
+        "tpot_p95_s": 0.024121,
+        "dispatch_p95_s": 0,
+        "e2e_p95_s": 30.635884,
+        "e2e_mean_s": 24.4545658125
+      },
+      "pressure": {
+        "num_preemptions": 0.0,
+        "prefix_cache_hits": 0.0,
+        "prefix_cache_queries": 0.0,
+        "kv_cache_usage_perc_peak": 0.15500000000000003,
+        "num_requests_waiting_peak": 7.0,
+        "num_requests_running_peak": 8.0,
+        "prefix_hit_rate": null,
+        "samples": 193
+      },
+      "case": {
+        "input": 16384,
+        "output": 1024,
+        "prefix": 0,
+        "count": 32,
+        "concurrency": 8,
+        "rate": null,
+        "burst": 1,
+        "warmup": 1
+      }
+    },
+    "m3-I2A-S3": {
+      "summary": {
+        "requests": 32,
+        "completed": 32,
+        "failed": 0,
+        "wall_s": 115.08091734000482,
+        "output_tok_s": 284.7387799593867,
+        "completed_rps": 0.2780652148040886,
+        "slo_count": 25,
+        "slo_rate": 0.78125,
+        "goodput_rps": 0.2172384490656942,
+        "ttft_p95_s": 6.446103,
+        "tpot_p95_s": 0.026643,
+        "dispatch_p95_s": 0,
+        "e2e_p95_s": 33.509811,
+        "e2e_mean_s": 28.6325235
+      },
+      "pressure": {
+        "num_preemptions": 0.0,
+        "prefix_cache_hits": 0.0,
+        "prefix_cache_queries": 0.0,
+        "kv_cache_usage_perc_peak": 0.15509693558474047,
+        "num_requests_waiting_peak": 7.0,
+        "num_requests_running_peak": 8.0,
+        "prefix_hit_rate": null,
+        "samples": 225
+      },
+      "case": {
+        "input": 16384,
+        "output": 1024,
+        "prefix": 0,
+        "count": 32,
+        "concurrency": 8,
+        "rate": null,
+        "burst": 1,
+        "warmup": 1
+      }
+    }
+  }
+}

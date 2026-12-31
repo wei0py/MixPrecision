@@ -1,0 +1,16 @@
+{
+  "mode": "first_fail",
+  "base_url": "local",
+  "batches": {
+    "first": [
+      {
+        "rid": "m3-first-fail",
+        "precision": "int8",
+        "ok": false,
+        "status": 500,
+        "error": "{\"error\":{\"message\":\"The server had an error while processing your request.\",\"type\":\"InternalServerError\",\"param\":null,\"code\":500}}",
+        "seconds": 8.57
+      }
+    ]
+  }
+}
