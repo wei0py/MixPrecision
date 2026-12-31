@@ -1,13 +1,13 @@
 # PR #69｜混合解码优化与 Qwen3-8B 对照
 
-**现行调度**　[四卡持续优化执行单](mixkv-910b4-iteration.md) 含 #71 移植和 M10–M12。以下保留 M5–M9 的详细实验协议。M5 先复核已有 [9a86ffe](https://github.com/wei0py/vllm-ascend/commit/9a86ffe43f7178e3292b05ea9bb385e9102ae102)；M8 以 [#70](https://github.com/wei0py/MixPrecision/pull/70) 的复核结论为准。
+**现行调度**　先按[停机接续和四层验收](mixkv-910b4-iteration.md)核对旧作业。M6 已有 [1b7740c](https://github.com/wei0py/vllm-ascend/commit/1b7740c3d1c518b10019f29bade4361e9c7019e4)，先续验。M50 和 M75 是请求组，M5 和 M6 是实现版本。　[四卡持续优化执行单](mixkv-910b4-iteration.md) 含 #71 移植和 M10–M12。以下保留 M5–M9 的详细实验协议。M5 先复核已有 [9a86ffe](https://github.com/wei0py/vllm-ascend/commit/9a86ffe43f7178e3292b05ea9bb385e9102ae102)；M8 以 [#70](https://github.com/wei0py/MixPrecision/pull/70) 的复核结论为准。
 
 **开发基线** [Ascend #13 `goal/pr60-joint` @ `df2e83b`](https://github.com/wei0py/vllm-ascend/commit/df2e83b58148260344f4cdd4c8441326e6dbde85) + [vLLM `08bdd90`](https://github.com/wei0py/vllm/commit/08bdd9040dae60bc38b6ff925f0237a8b7ba62f3)。[Ascend #14 `8fb803c`](https://github.com/wei0py/vllm-ascend/pull/14) 仅作复现对照，等待设 0。
 
 **当前决策**　保留原生 BF16 默认，停止 M2 增大等待与 M4 原策略调参。优先修复同一步里不同请求精度导致的执行路径退化。A3 按 [#68](https://github.com/wei0py/MixPrecision/pull/68) 独立验证，不把换卡当作修复。按 #69 最新认领续做。[进度](../进度.md)
 
 - [ ] **M5 · NPU 0，固定布局分组直读**　按请求拆分 attention 行，BF16 和 INT8 各读原生分页 KV，按原顺序写回。消除因邻居精度不同产生的历史迁移与展开。
-- [ ] **M6 · NPU 1，混批图回放**　先开发 4+4 形状的图描述符与缓冲区，M5 正确后接入。用同布局 eager 对照，保留安全退图。
+- [ ] **M6 · NPU 1，混批图回放**　先核查已有 4+4 图描述符与缓冲区，M5 正确后验收。用同布局 eager 对照，保留安全退图。
 - [ ] **M7 · NPU 2、3，双卡与显存**　先实现跨 rank 校验与显存预算，接入 M5/M6 后验证尾批、故障重建及真正的 TP2 混批性能。
 - [x] **M8 · 已回传**　[#70](https://github.com/wei0py/MixPrecision/pull/70) 复核统计并停止扩选，待合入。原任务供复查。
 - [ ] **M9 · CPU → NPU 2、3，Qwen3-8B 对照**　先准备独立校准与容量核查，M7 释放双卡后用同版 TP2 对比 Qwen3.5-4B 和 Qwen3-8B，报告各自相对原生 BF16 的收益。
