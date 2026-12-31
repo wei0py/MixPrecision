@@ -262,8 +262,12 @@ def main():
         p.error("--transfer-suite requires --quality-steady without --quality-holdout")
     if a.allow_readonly_int8 and not a.transfer_suite:
         p.error("--allow-readonly-int8 requires --transfer-suite")
-    if a.protect_order and not (a.protect_tools and a.quality_holdout):
-        p.error("--protect-order requires --protect-tools and --quality-holdout")
+    if a.protect_order and not (
+        a.protect_tools and (a.quality_holdout or a.transfer_suite)
+    ):
+        p.error(
+            "--protect-order requires --protect-tools and a suite with event metadata"
+        )
     if a.holdout_seed != 245 and not a.quality_holdout:
         p.error("--holdout-seed requires --quality-holdout")
     if a.quality_holdout and not a.long_quality:

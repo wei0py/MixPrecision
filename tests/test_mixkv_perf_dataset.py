@@ -318,6 +318,10 @@ class MixKVPerfDatasetTest(unittest.TestCase):
         self.assertNotEqual({r["expected"] for r in suite if r["benchmark"] == "join"},
                             {r["expected"] for r in short if r["benchmark"] == "join"})
         single = cases(289, short_events=True, single_gate=True)
+        ordered = route([(r, None) for r in single], 16, True, True, True)
+        self.assertEqual(ordered.count("int8"), 15)
+        for r, mode in zip(single, ordered):
+            self.assertEqual(mode, "bf16" if r["benchmark"] in ("curation", "gates") else "int8")
         outcomes = []
         for item, original in zip(single, short, strict=True):
             if item["benchmark"] != "gates":

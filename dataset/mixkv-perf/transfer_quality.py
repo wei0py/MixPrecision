@@ -91,6 +91,7 @@ def cases(seed=286, *, short_events=False, single_gate=False):
             {
                 "id": f"gates-{i}",
                 "benchmark": "gates",
+                "requires_event_order": True,
                 "score": "exact",
                 "prompt": "All gates start closed. Perform these steps in sequence.\n"
                 + ", ".join(actions)

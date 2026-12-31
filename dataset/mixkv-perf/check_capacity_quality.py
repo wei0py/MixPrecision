@@ -18,7 +18,8 @@ def summarize(record, *, steady=False):
     ):
         raise ValueError("Expected exact-length quality prompts")
     if record.get("protect_order") and not (
-        record.get("protect_tools") and record.get("quality_holdout")
+        record.get("protect_tools")
+        and (record.get("quality_holdout") or record.get("transfer_suite"))
     ):
         raise ValueError("Invalid event-order policy")
     transfer = record.get("transfer_suite", False)
@@ -40,7 +41,6 @@ def summarize(record, *, steady=False):
         or not record.get("protect_tools")
         or not record.get("long_quality")
         or record.get("quality_holdout")
-        or record.get("protect_order")
         or record.get("prompt_range") != [record["length"]] * 2
     ):
         raise ValueError("Invalid transfer suite")
@@ -63,7 +63,7 @@ def summarize(record, *, steady=False):
                 high = r["benchmark"] == "curation" or (
                     r["benchmark"] == "catalog" and not readonly
                 )
-            if record.get("protect_order") and r["benchmark"] == "latest":
+            if record.get("protect_order") and r["benchmark"] in ("latest", "gates"):
                 high = True
         if r["precision"] != ("bf16" if high else "int8"):
             raise ValueError("Unexpected KV assignment")
