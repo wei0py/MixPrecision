@@ -1,0 +1,12 @@
+{
+ "run": "m9-8B-TP2-I2A-short",
+ "status": "failed_capacity_boundary_before_M7",
+ "model": "Qwen3-8B",
+ "tp": 2,
+ "hardware": "910B4 32GiB x2 (NPU2,3)",
+ "gpu_memory_utilization": 0.75,
+ "calibration_sha256": "f946429bc31c70367859b25a9b59318b07c4e15bed8c3a8a333723489f9874f7",
+ "error": "NPU out of memory during graph capture: tried to allocate 234.00 MiB; free 144.80 MiB; allocated 28.45 GiB / 29.49 GiB; V2 warmup free 0.1 GiB on both ranks",
+ "cause": "pre-M7 KV cache consumed default budget leaving no space for native INT8 sidecar before graph capture",
+ "resolution": "M7 default budget reserves 1/3 for sidecar; m9-8B-TP2-I2A-short-r2 passed with KV 9.23 GiB + sidecar 4.62 GiB"
+}

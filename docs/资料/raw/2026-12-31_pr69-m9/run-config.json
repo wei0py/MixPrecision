@@ -1,0 +1,21 @@
+{
+  "milestone": "PR #69 M9 same-stack TP2 4B/8B comparison after M7 budget",
+  "backend_branch": "goal/pr69-m7-tp2-budget",
+  "backend_head": "1ac89da",
+  "backend_parent": "1b7740c3d1c518b10019f29bade4361e9c7019e4",
+  "backend_pr": "https://github.com/wei0py/vllm-ascend/pull/17",
+  "vllm_head": "08bdd9040dae60bc38b6ff925f0237a8b7ba62f3",
+  "hardware": "910B4 32GiB x2, TP2 (NPU2,3)",
+  "models": {
+    "Qwen3.5-4B": {"calibration_sha256": "bb40fad78001dd68db90e0bd5f724b6fbaa31d169de2097dc6ba8c609d919650"},
+    "Qwen3-8B": {"calibration_sha256": "f946429bc31c70367859b25a9b59318b07c4e15bed8c3a8a333723489f9874f7", "layers": 36, "global_kv_heads": 8, "head_size": 128, "tp2_local_kv_heads": 4}
+  },
+  "switches": {
+    "B0": "native BF16 deployment defaults",
+    "B2A": "explicit BF16 fixed-page, graph_decode, prefix off, async",
+    "I2A": "explicit INT8 native fixed-page, graph_decode, native_int8_graph, prefix off, async",
+    "M6": "I2A + split_mixed_layout + paged_mixed_decode + mixed_graph_decode, policy mixed"
+  },
+  "protocol": "short probe 16384 input / 64 output / c8 / count8 / warmup1 / seed910 / max_model_len17408 / gpu_memory_utilization0.75; 4B B0/M6 and 8B I2A/M6 on M7 code; 8B B0/B2A baseline preserved from parent 1b7740c (M7 changes only native INT8 sidecar budget/consensus; B0/B2A paths unchanged). Not S3; not 32K/31744.",
+  "card_time_note": "8B TP2 I2A r2 startup ~2.8 min, M6 r3 ~2.8 min; 4B TP2 B0 ~3.5 min, M6 ~3.8 min; eval 12-20 s each"
+}
