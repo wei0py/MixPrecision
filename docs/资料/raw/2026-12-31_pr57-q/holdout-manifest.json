@@ -1,0 +1,28 @@
+{
+  "dataset": "dataset/agent-holdout.jsonl",
+  "generator": "dataset/generate_agent_holdout.py",
+  "seed": 20261231,
+  "variants_per_difficulty_task": 14,
+  "count": 168,
+  "sha256": "dfd592308f754b4de928052d03732fe7a73335987f5db399052c03746c41cdfd",
+  "baseline_id_overlap": [],
+  "baseline_prompt_overlap": [],
+  "task_counts": {
+    "classify": 42,
+    "context_lookup": 42,
+    "file_lookup": 42,
+    "reasoning": 42
+  },
+  "difficulty_counts": {
+    "easy": 56,
+    "hard": 56,
+    "medium": 56
+  },
+  "tool_dependencies": {
+    "file_lookup": 42,
+    "other": 126
+  },
+  "scoring": "same run_local_agent_baseline.py: NFKC strip exact match; file_lookup requires read_file result contains expected; max 2 rounds for tool tasks; same retry rule",
+  "calibration_isolation": "holdout generated from seed 20261231 agent tasks; separate from fixed INT8 calibration inputs (mixed-3way, custom-16384, long tool output); no holdout used to build calibration",
+  "offline_regression_overlap": "not part of offline 28-task bfcl/longbench/ruler/tau2 suites"
+}

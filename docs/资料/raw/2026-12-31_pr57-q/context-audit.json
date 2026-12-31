@@ -1,0 +1,501 @@
+{
+  "finding": "local24 context_lookup prompts ask for an answer but expected field is only the ticket ID; B0/I2 both answer the full record line and exact-match scorer fails. Inputs contain expected ticket IDs; no backend precision difference.",
+  "B0": [
+    {
+      "id": "context-easy-1",
+      "expected": "T967183",
+      "answer": "节点 N2987，工单 T967183",
+      "completed": true,
+      "answer_match": false,
+      "task_success": false,
+      "expected_in_prompt": true,
+      "expected_in_answer": true,
+      "prompt": "查询节点 N2987 的工单。只输出答案，不要加解释或格式。",
+      "rounds": [
+        {
+          "round": 1,
+          "request_id": "chatcmpl-a17ab445a92592a9",
+          "prompt_tokens": 354,
+          "completion_tokens": 17,
+          "context_tokens_before": 354,
+          "context_tokens_after": 371,
+          "finish_reason": "stop",
+          "tool_call_count": 0,
+          "content": "节点 N2987，工单 T967183",
+          "retries": 0,
+          "kv_cache_precision_sent": null,
+          "trace_matched": false,
+          "decode_steps": 0,
+          "prefill_records": 0,
+          "decode_batch_sizes": {},
+          "graph_replays": 0,
+          "graph_fallbacks": 0,
+          "graph_fallback_reasons": {},
+          "actual_kv_formats": [],
+          "executed_formats": [],
+          "native_c8_decode_layers_max": 0,
+          "fia_calls_max": 0
+        }
+      ]
+    },
+    {
+      "id": "context-easy-2",
+      "expected": "T746320",
+      "answer": "节点 N9711，工单 T746320",
+      "completed": true,
+      "answer_match": false,
+      "task_success": false,
+      "expected_in_prompt": true,
+      "expected_in_answer": true,
+      "prompt": "查询节点 N9711 的工单。只输出答案，不要加解释或格式。",
+      "rounds": [
+        {
+          "round": 1,
+          "request_id": "chatcmpl-9f3e87cb8b683bf2",
+          "prompt_tokens": 354,
+          "completion_tokens": 17,
+          "context_tokens_before": 354,
+          "context_tokens_after": 371,
+          "finish_reason": "stop",
+          "tool_call_count": 0,
+          "content": "节点 N9711，工单 T746320",
+          "retries": 0,
+          "kv_cache_precision_sent": null,
+          "trace_matched": false,
+          "decode_steps": 0,
+          "prefill_records": 0,
+          "decode_batch_sizes": {},
+          "graph_replays": 0,
+          "graph_fallbacks": 0,
+          "graph_fallback_reasons": {},
+          "actual_kv_formats": [],
+          "executed_formats": [],
+          "native_c8_decode_layers_max": 0,
+          "fia_calls_max": 0
+        }
+      ]
+    },
+    {
+      "id": "context-medium-1",
+      "expected": "T665622",
+      "answer": "节点 N5570，工单 T665622",
+      "completed": true,
+      "answer_match": false,
+      "task_success": false,
+      "expected_in_prompt": true,
+      "expected_in_answer": true,
+      "prompt": "查询节点 N5570 的工单。只输出答案，不要加解释或格式。",
+      "rounds": [
+        {
+          "round": 1,
+          "request_id": "chatcmpl-9b563598d244a128",
+          "prompt_tokens": 1170,
+          "completion_tokens": 17,
+          "context_tokens_before": 1170,
+          "context_tokens_after": 1187,
+          "finish_reason": "stop",
+          "tool_call_count": 0,
+          "content": "节点 N5570，工单 T665622",
+          "retries": 0,
+          "kv_cache_precision_sent": null,
+          "trace_matched": false,
+          "decode_steps": 0,
+          "prefill_records": 0,
+          "decode_batch_sizes": {},
+          "graph_replays": 0,
+          "graph_fallbacks": 0,
+          "graph_fallback_reasons": {},
+          "actual_kv_formats": [],
+          "executed_formats": [],
+          "native_c8_decode_layers_max": 0,
+          "fia_calls_max": 0
+        }
+      ]
+    },
+    {
+      "id": "context-medium-2",
+      "expected": "T535098",
+      "answer": "节点 N3441，工单 T535098",
+      "completed": true,
+      "answer_match": false,
+      "task_success": false,
+      "expected_in_prompt": true,
+      "expected_in_answer": true,
+      "prompt": "查询节点 N3441 的工单。只输出答案，不要加解释或格式。",
+      "rounds": [
+        {
+          "round": 1,
+          "request_id": "chatcmpl-9002f23fbbcb4572",
+          "prompt_tokens": 1170,
+          "completion_tokens": 17,
+          "context_tokens_before": 1170,
+          "context_tokens_after": 1187,
+          "finish_reason": "stop",
+          "tool_call_count": 0,
+          "content": "节点 N3441，工单 T535098",
+          "retries": 0,
+          "kv_cache_precision_sent": null,
+          "trace_matched": false,
+          "decode_steps": 0,
+          "prefill_records": 0,
+          "decode_batch_sizes": {},
+          "graph_replays": 0,
+          "graph_fallbacks": 0,
+          "graph_fallback_reasons": {},
+          "actual_kv_formats": [],
+          "executed_formats": [],
+          "native_c8_decode_layers_max": 0,
+          "fia_calls_max": 0
+        }
+      ]
+    },
+    {
+      "id": "context-hard-1",
+      "expected": "T881199",
+      "answer": "节点 N2770，工单 T881199",
+      "completed": true,
+      "answer_match": false,
+      "task_success": false,
+      "expected_in_prompt": true,
+      "expected_in_answer": true,
+      "prompt": "查询节点 N2770 的工单。只输出答案，不要加解释或格式。",
+      "rounds": [
+        {
+          "round": 1,
+          "request_id": "chatcmpl-88f3c10eec3b5f38",
+          "prompt_tokens": 3346,
+          "completion_tokens": 17,
+          "context_tokens_before": 3346,
+          "context_tokens_after": 3363,
+          "finish_reason": "stop",
+          "tool_call_count": 0,
+          "content": "节点 N2770，工单 T881199",
+          "retries": 0,
+          "kv_cache_precision_sent": null,
+          "trace_matched": false,
+          "decode_steps": 0,
+          "prefill_records": 0,
+          "decode_batch_sizes": {},
+          "graph_replays": 0,
+          "graph_fallbacks": 0,
+          "graph_fallback_reasons": {},
+          "actual_kv_formats": [],
+          "executed_formats": [],
+          "native_c8_decode_layers_max": 0,
+          "fia_calls_max": 0
+        }
+      ]
+    },
+    {
+      "id": "context-hard-2",
+      "expected": "T608196",
+      "answer": "节点 N1476，工单 T608196",
+      "completed": true,
+      "answer_match": false,
+      "task_success": false,
+      "expected_in_prompt": true,
+      "expected_in_answer": true,
+      "prompt": "查询节点 N1476 的工单。只输出答案，不要加解释或格式。",
+      "rounds": [
+        {
+          "round": 1,
+          "request_id": "chatcmpl-b252fa1c0b18c2d2",
+          "prompt_tokens": 3346,
+          "completion_tokens": 17,
+          "context_tokens_before": 3346,
+          "context_tokens_after": 3363,
+          "finish_reason": "stop",
+          "tool_call_count": 0,
+          "content": "节点 N1476，工单 T608196",
+          "retries": 0,
+          "kv_cache_precision_sent": null,
+          "trace_matched": false,
+          "decode_steps": 0,
+          "prefill_records": 0,
+          "decode_batch_sizes": {},
+          "graph_replays": 0,
+          "graph_fallbacks": 0,
+          "graph_fallback_reasons": {},
+          "actual_kv_formats": [],
+          "executed_formats": [],
+          "native_c8_decode_layers_max": 0,
+          "fia_calls_max": 0
+        }
+      ]
+    }
+  ],
+  "I2": [
+    {
+      "id": "context-easy-1",
+      "expected": "T967183",
+      "answer": "节点 N2987，工单 T967183",
+      "completed": true,
+      "answer_match": false,
+      "task_success": false,
+      "expected_in_prompt": true,
+      "expected_in_answer": true,
+      "prompt": "查询节点 N2987 的工单。只输出答案，不要加解释或格式。",
+      "rounds": [
+        {
+          "round": 1,
+          "request_id": "chatcmpl-9cb07c9d5ba25abb",
+          "prompt_tokens": 354,
+          "completion_tokens": 17,
+          "context_tokens_before": 354,
+          "context_tokens_after": 371,
+          "finish_reason": "stop",
+          "tool_call_count": 0,
+          "content": "节点 N2987，工单 T967183",
+          "retries": 0,
+          "kv_cache_precision_sent": "int8",
+          "trace_matched": true,
+          "decode_steps": 16,
+          "prefill_records": 1,
+          "decode_batch_sizes": {
+            "1": 16
+          },
+          "graph_replays": 16,
+          "graph_fallbacks": 0,
+          "graph_fallback_reasons": {},
+          "actual_kv_formats": [
+            "int8"
+          ],
+          "executed_formats": [
+            "int8"
+          ],
+          "native_c8_decode_layers_max": 8,
+          "fia_calls_max": 8
+        }
+      ]
+    },
+    {
+      "id": "context-easy-2",
+      "expected": "T746320",
+      "answer": "节点 N9711，工单 T746320",
+      "completed": true,
+      "answer_match": false,
+      "task_success": false,
+      "expected_in_prompt": true,
+      "expected_in_answer": true,
+      "prompt": "查询节点 N9711 的工单。只输出答案，不要加解释或格式。",
+      "rounds": [
+        {
+          "round": 1,
+          "request_id": "chatcmpl-b8dd535ffd831ec7",
+          "prompt_tokens": 354,
+          "completion_tokens": 17,
+          "context_tokens_before": 354,
+          "context_tokens_after": 371,
+          "finish_reason": "stop",
+          "tool_call_count": 0,
+          "content": "节点 N9711，工单 T746320",
+          "retries": 0,
+          "kv_cache_precision_sent": "int8",
+          "trace_matched": true,
+          "decode_steps": 16,
+          "prefill_records": 1,
+          "decode_batch_sizes": {
+            "1": 16
+          },
+          "graph_replays": 16,
+          "graph_fallbacks": 0,
+          "graph_fallback_reasons": {},
+          "actual_kv_formats": [
+            "int8"
+          ],
+          "executed_formats": [
+            "int8"
+          ],
+          "native_c8_decode_layers_max": 8,
+          "fia_calls_max": 8
+        }
+      ]
+    },
+    {
+      "id": "context-medium-1",
+      "expected": "T665622",
+      "answer": "节点 N5570，工单 T665622",
+      "completed": true,
+      "answer_match": false,
+      "task_success": false,
+      "expected_in_prompt": true,
+      "expected_in_answer": true,
+      "prompt": "查询节点 N5570 的工单。只输出答案，不要加解释或格式。",
+      "rounds": [
+        {
+          "round": 1,
+          "request_id": "chatcmpl-bd26abd84b44e25b",
+          "prompt_tokens": 1170,
+          "completion_tokens": 17,
+          "context_tokens_before": 1170,
+          "context_tokens_after": 1187,
+          "finish_reason": "stop",
+          "tool_call_count": 0,
+          "content": "节点 N5570，工单 T665622",
+          "retries": 0,
+          "kv_cache_precision_sent": "int8",
+          "trace_matched": true,
+          "decode_steps": 16,
+          "prefill_records": 1,
+          "decode_batch_sizes": {
+            "1": 16
+          },
+          "graph_replays": 16,
+          "graph_fallbacks": 0,
+          "graph_fallback_reasons": {},
+          "actual_kv_formats": [
+            "int8"
+          ],
+          "executed_formats": [
+            "int8"
+          ],
+          "native_c8_decode_layers_max": 8,
+          "fia_calls_max": 8
+        }
+      ]
+    },
+    {
+      "id": "context-medium-2",
+      "expected": "T535098",
+      "answer": "节点 N3441，工单 T535098",
+      "completed": true,
+      "answer_match": false,
+      "task_success": false,
+      "expected_in_prompt": true,
+      "expected_in_answer": true,
+      "prompt": "查询节点 N3441 的工单。只输出答案，不要加解释或格式。",
+      "rounds": [
+        {
+          "round": 1,
+          "request_id": "chatcmpl-aaa7ff5c2fba9a58",
+          "prompt_tokens": 1170,
+          "completion_tokens": 17,
+          "context_tokens_before": 1170,
+          "context_tokens_after": 1187,
+          "finish_reason": "stop",
+          "tool_call_count": 0,
+          "content": "节点 N3441，工单 T535098",
+          "retries": 0,
+          "kv_cache_precision_sent": "int8",
+          "trace_matched": true,
+          "decode_steps": 16,
+          "prefill_records": 1,
+          "decode_batch_sizes": {
+            "1": 16
+          },
+          "graph_replays": 16,
+          "graph_fallbacks": 0,
+          "graph_fallback_reasons": {},
+          "actual_kv_formats": [
+            "int8"
+          ],
+          "executed_formats": [
+            "int8"
+          ],
+          "native_c8_decode_layers_max": 8,
+          "fia_calls_max": 8
+        }
+      ]
+    },
+    {
+      "id": "context-hard-1",
+      "expected": "T881199",
+      "answer": "节点 N2770，工单 T881199",
+      "completed": true,
+      "answer_match": false,
+      "task_success": false,
+      "expected_in_prompt": true,
+      "expected_in_answer": true,
+      "prompt": "查询节点 N2770 的工单。只输出答案，不要加解释或格式。",
+      "rounds": [
+        {
+          "round": 1,
+          "request_id": "chatcmpl-9ad4a599f33f7211",
+          "prompt_tokens": 3346,
+          "completion_tokens": 17,
+          "context_tokens_before": 3346,
+          "context_tokens_after": 3363,
+          "finish_reason": "stop",
+          "tool_call_count": 0,
+          "content": "节点 N2770，工单 T881199",
+          "retries": 0,
+          "kv_cache_precision_sent": "int8",
+          "trace_matched": true,
+          "decode_steps": 16,
+          "prefill_records": 2,
+          "decode_batch_sizes": {
+            "1": 16
+          },
+          "graph_replays": 16,
+          "graph_fallbacks": 0,
+          "graph_fallback_reasons": {},
+          "actual_kv_formats": [
+            "int8"
+          ],
+          "executed_formats": [
+            "int8"
+          ],
+          "native_c8_decode_layers_max": 8,
+          "fia_calls_max": 8
+        }
+      ]
+    },
+    {
+      "id": "context-hard-2",
+      "expected": "T608196",
+      "answer": "节点 N1476，工单 T608196",
+      "completed": true,
+      "answer_match": false,
+      "task_success": false,
+      "expected_in_prompt": true,
+      "expected_in_answer": true,
+      "prompt": "查询节点 N1476 的工单。只输出答案，不要加解释或格式。",
+      "rounds": [
+        {
+          "round": 1,
+          "request_id": "chatcmpl-a32d21ba3d0ac303",
+          "prompt_tokens": 3346,
+          "completion_tokens": 17,
+          "context_tokens_before": 3346,
+          "context_tokens_after": 3363,
+          "finish_reason": "stop",
+          "tool_call_count": 0,
+          "content": "节点 N1476，工单 T608196",
+          "retries": 0,
+          "kv_cache_precision_sent": "int8",
+          "trace_matched": true,
+          "decode_steps": 16,
+          "prefill_records": 2,
+          "decode_batch_sizes": {
+            "1": 16
+          },
+          "graph_replays": 16,
+          "graph_fallbacks": 0,
+          "graph_fallback_reasons": {},
+          "actual_kv_formats": [
+            "int8"
+          ],
+          "executed_formats": [
+            "int8"
+          ],
+          "native_c8_decode_layers_max": 8,
+          "fia_calls_max": 8
+        }
+      ]
+    }
+  ],
+  "holdout_context": {
+    "B0": {
+      "count": 42,
+      "completed": 42,
+      "success": 42,
+      "all_expected_in_prompt": true
+    },
+    "I2": {
+      "count": 42,
+      "completed": 42,
+      "success": 42,
+      "all_expected_in_prompt": true
+    }
+  }
+}
