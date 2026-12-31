@@ -1,0 +1,15 @@
+{
+ "entries": 1600,
+ "mixed_replay": 68,
+ "fallback": {
+  "missing_formats": 8,
+  "prefill": 72,
+  "mixed_graph_shape_unsupported": 106
+ },
+ "sync_modes": {
+  "all_gather_signature": 718
+ },
+ "agree": {
+  "True": 718
+ }
+}
