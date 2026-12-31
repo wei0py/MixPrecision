@@ -1,0 +1,38 @@
+{
+ "1": {
+  "entries": 802,
+  "mixed_replay": 33,
+  "fallback_reasons": {
+   "missing_formats": 4,
+   "prefill": 37,
+   "mixed_graph_shape_unsupported": 54
+  },
+  "precheck_decisions": {
+   "replay": 358
+  },
+  "sync_modes": {
+   "all_gather_signature": 358
+  },
+  "sync_agree": {
+   "True": 358
+  }
+ },
+ "0": {
+  "entries": 802,
+  "mixed_replay": 33,
+  "fallback_reasons": {
+   "missing_formats": 4,
+   "prefill": 37,
+   "mixed_graph_shape_unsupported": 54
+  },
+  "precheck_decisions": {
+   "replay": 358
+  },
+  "sync_modes": {
+   "all_gather_signature": 358
+  },
+  "sync_agree": {
+   "True": 358
+  }
+ }
+}

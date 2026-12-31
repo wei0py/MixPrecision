@@ -1,0 +1,6 @@
+[
+ "(Worker_TP1 pid=1755927) INFO 12-31 17:20:58 [worker.py:971] Native INT8 sidecar budget reserve: attention_kv_budget=10.42 GiB sidecar_reserve=5.21 GiB",
+ "(Worker_TP0 pid=1755926) INFO 12-31 17:20:59 [worker.py:971] Native INT8 sidecar budget reserve: attention_kv_budget=10.42 GiB sidecar_reserve=5.21 GiB",
+ "INFO 12-31 17:20:59 [mixed_kv.py:1232] [vllm-ascend] [attention] - Native INT8 sidecar HBM budget: {'layers': 8, 'required_bytes': 5594152960, 'reserve_bytes': 2147483648, 'free_bytes': 14905516032, 'total_bytes': 31662800896, 'decision': 'ok', 'reason': None}",
+ "INFO 12-31 17:20:59 [mixed_kv.py:1232] [vllm-ascend] [attention] - Native INT8 sidecar HBM budget: {'layers': 8, 'required_bytes': 5594152960, 'reserve_bytes': 2147483648, 'free_bytes': 14842847232, 'total_bytes': 31662800896, 'decision': 'ok', 'reason': None}"
+]

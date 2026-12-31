@@ -1,0 +1,10 @@
+{
+  "git_head": "79e2332",
+  "git_branch": "goal/pr69-m7-tp2-budget",
+  "vllm_head": "08bdd9040dae60bc38b6ff925f0237a8b7ba62f3",
+  "hardware_profile": "910B4-32GiB-TP2",
+  "cann": "9.3.0.P253",
+  "invalidated_run": {
+    "reason": "first M7 run had prewarm-only budget rejection (insufficient_hbm_budget) before default KV budget reservation; kept as invalidated budget-disabled evidence, not counted as M5/M6 TP2 validation"
+  }
+}
