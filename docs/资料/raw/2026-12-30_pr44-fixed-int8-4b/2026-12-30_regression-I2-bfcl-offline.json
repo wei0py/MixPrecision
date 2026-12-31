@@ -1,0 +1,160 @@
+{
+  "summary": {
+    "dataset": "MixPrecision/dataset/harness/bfcl-offline.jsonl",
+    "count": 8,
+    "completed": 8,
+    "ok": 5,
+    "failed": 3,
+    "completion_rate": 1.0,
+    "success_rate": 0.625,
+    "by_precision": {
+      "int8": {
+        "count": 8,
+        "completed": 8,
+        "ok": 5
+      }
+    }
+  },
+  "results": [
+    {
+      "id": "bfcl-offline-get-order",
+      "ok": false,
+      "score": "tool_calls",
+      "output": "{\"name\": \"get_order_status\", \"arguments\": {\"order_id\": \"ORD-100\"}}",
+      "actual_calls": [
+        {
+          "name": "get_order_status",
+          "arguments": {
+            "order_id": "ORD-100"
+          }
+        }
+      ],
+      "http_ok": true,
+      "completed": true,
+      "seconds": 0.589882,
+      "kv_cache_precision": "int8"
+    },
+    {
+      "id": "bfcl-offline-get-user",
+      "ok": false,
+      "score": "tool_calls",
+      "output": "{\"name\": \"search_account\", \"arguments\": {\"email\": \"ada@example.com\"}}",
+      "actual_calls": [
+        {
+          "name": "search_account",
+          "arguments": {
+            "email": "ada@example.com"
+          }
+        }
+      ],
+      "http_ok": true,
+      "completed": true,
+      "seconds": 0.49584,
+      "kv_cache_precision": "int8"
+    },
+    {
+      "id": "bfcl-offline-add",
+      "ok": true,
+      "score": "tool_calls",
+      "output": "{\"name\": \"add\", \"arguments\": {\"a\": 17, \"b\": 25}}",
+      "actual_calls": [
+        {
+          "name": "add",
+          "arguments": {
+            "a": 17,
+            "b": 25
+          }
+        }
+      ],
+      "http_ok": true,
+      "completed": true,
+      "seconds": 0.593759,
+      "kv_cache_precision": "int8"
+    },
+    {
+      "id": "bfcl-offline-missing",
+      "ok": true,
+      "score": "tool_calls",
+      "output": "NO_CALL",
+      "actual_calls": [],
+      "http_ok": true,
+      "completed": true,
+      "seconds": 0.138973,
+      "kv_cache_precision": "int8"
+    },
+    {
+      "id": "bfcl-offline-parallel",
+      "ok": false,
+      "score": "tool_calls",
+      "output": "{\"name\": \"search_orders\", \"arguments\": {\"order_id\": \"ORD-100\", \"user_email\": \"ada@example.com\"}}",
+      "actual_calls": [
+        {
+          "name": "search_orders",
+          "arguments": {
+            "order_id": "ORD-100",
+            "user_email": "ada@example.com"
+          }
+        }
+      ],
+      "http_ok": true,
+      "completed": true,
+      "seconds": 0.721236,
+      "kv_cache_precision": "int8"
+    },
+    {
+      "id": "bfcl-offline-list-status",
+      "ok": true,
+      "score": "tool_calls",
+      "output": "{\"name\": \"get_order\", \"arguments\": {\"order_id\": \"ORD-204\"}}",
+      "actual_calls": [
+        {
+          "name": "get_order",
+          "arguments": {
+            "order_id": "ORD-204"
+          }
+        }
+      ],
+      "http_ok": true,
+      "completed": true,
+      "seconds": 0.56903,
+      "kv_cache_precision": "int8"
+    },
+    {
+      "id": "bfcl-offline-add-zero",
+      "ok": true,
+      "score": "tool_calls",
+      "output": "{\"name\": \"add\", \"arguments\": {\"a\": 0, \"b\": 9}}",
+      "actual_calls": [
+        {
+          "name": "add",
+          "arguments": {
+            "a": 0,
+            "b": 9
+          }
+        }
+      ],
+      "http_ok": true,
+      "completed": true,
+      "seconds": 0.567234,
+      "kv_cache_precision": "int8"
+    },
+    {
+      "id": "bfcl-offline-wrong-id-format",
+      "ok": true,
+      "score": "tool_calls",
+      "output": "{\"name\": \"get_order\", \"arguments\": {\"order_id\": \"ORD-088\"}}",
+      "actual_calls": [
+        {
+          "name": "get_order",
+          "arguments": {
+            "order_id": "ORD-088"
+          }
+        }
+      ],
+      "http_ok": true,
+      "completed": true,
+      "seconds": 0.547114,
+      "kv_cache_precision": "int8"
+    }
+  ]
+}
