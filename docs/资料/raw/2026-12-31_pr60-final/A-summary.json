@@ -1,0 +1,692 @@
+{
+  "runtime_stamp": {
+    "runtime_dir_label": "pr60/vllm-ascend-joint",
+    "git_head": "df2e83b58148260344f4cdd4c8441326e6dbde85",
+    "git_branch": "goal/pr60-joint",
+    "git_status_porcelain": [],
+    "dirty_summary": "clean",
+    "vllm_head_expected": "08bdd9040dae60bc38b6ff925f0237a8b7ba62f3",
+    "calibration_sha256": "bb40fad78001dd68db90e0bd5f724b6fbaa31d169de2097dc6ba8c609d919650",
+    "hardware_profile": "910B4-32GiB"
+  },
+  "workload": "PR #44 60 joint build df2e83b; TP1 S3 fixed 16K in/1024 out/c8/32 req/warmup1/seed910/window17408/max_num_seqs32/gpu_mem0.75/trace off",
+  "arms": {
+    "B0": {
+      "file": "A-B0-S3.json",
+      "build": "vllm-08bdd90/ascend-df2e83b/CANN-9.3.0.P253",
+      "config": "arm=B0,graph=FULL_DECODE_ONLY,mixkv=off,prefix=on,async=on,max_num_seqs=32,gpu_mem_util=0.75,window=17408",
+      "tok_s": 248.887,
+      "ttft_p95_s": 7.3403,
+      "tpot_p95_s": 0.030507,
+      "e2e_p95_s": 38.2189,
+      "completed": 32,
+      "requests": 32,
+      "failed": 0,
+      "preemptions": 0.0,
+      "kv_peak": 0.4758,
+      "effective_args": {
+        "gpu_memory_utilization": "0.75",
+        "max_model_len": "17408",
+        "compilation_config": "{'mode': None",
+        "async_scheduling_effective": "default(True)",
+        "prefix_caching_effective": "default(True)",
+        "mixed_kv_off": true
+      }
+    },
+    "B2A": {
+      "file": "A-B2A-S3.json",
+      "build": "vllm-08bdd90/ascend-df2e83b/CANN-9.3.0.P253",
+      "config": "arm=B2A,graph=FULL_DECODE_ONLY,mixkv=on,prefix=off,async=on,max_num_seqs=32,gpu_mem_util=0.75,window=17408",
+      "tok_s": 250.716,
+      "ttft_p95_s": 7.1949,
+      "tpot_p95_s": 0.030359,
+      "e2e_p95_s": 38.0097,
+      "completed": 32,
+      "requests": 32,
+      "failed": 0,
+      "preemptions": 0.0,
+      "kv_peak": 0.4298,
+      "effective_args": {
+        "async_scheduling": "True",
+        "enable_prefix_caching": "False",
+        "gpu_memory_utilization": "0.75",
+        "max_model_len": "17408",
+        "compilation_config": "{'mode': None",
+        "additional_config": "{'mixed_kv_cache_config': {'enabled': True",
+        "async_scheduling_effective": "True",
+        "prefix_caching_effective": "False",
+        "mixed_kv_off": false
+      }
+    },
+    "I2A": {
+      "file": "A-I2A-S3.json",
+      "build": "vllm-08bdd90/ascend-df2e83b/CANN-9.3.0.P253",
+      "config": "arm=I2A,graph=FULL_DECODE_ONLY,mixkv=on,prefix=off,async=on,max_num_seqs=32,gpu_mem_util=0.75,window=17408",
+      "tok_s": 251.436,
+      "ttft_p95_s": 7.5293,
+      "tpot_p95_s": 0.030163,
+      "e2e_p95_s": 38.184,
+      "completed": 32,
+      "requests": 32,
+      "failed": 0,
+      "preemptions": 0.0,
+      "kv_peak": 0.4298,
+      "effective_args": {
+        "async_scheduling": "True",
+        "enable_prefix_caching": "False",
+        "gpu_memory_utilization": "0.75",
+        "max_model_len": "17408",
+        "compilation_config": "{'mode': None",
+        "additional_config": "{'mixed_kv_cache_config': {'enabled': True",
+        "async_scheduling_effective": "True",
+        "prefix_caching_effective": "False",
+        "mixed_kv_off": false
+      }
+    }
+  },
+  "joint_vs_11_standalone": {
+    "B0": {
+      "joint_tok_s": 248.887,
+      "standalone_11_tok_s": 248.68,
+      "ratio": 1.0008
+    },
+    "B2A": {
+      "joint_tok_s": 250.716,
+      "standalone_11_tok_s": 250.56,
+      "ratio": 1.0006
+    },
+    "I2A": {
+      "joint_tok_s": 251.436,
+      "standalone_11_tok_s": 251.74,
+      "ratio": 0.9988
+    }
+  },
+  "probe": {
+    "serial": [
+      {
+        "case": 0,
+        "length": 128,
+        "tokens": [
+          13,
+          220,
+          4310,
+          279,
+          7189,
+          321,
+          460,
+          279,
+          1534,
+          2552,
+          13,
+          220,
+          4310,
+          279,
+          7189,
+          321,
+          460,
+          279,
+          1534,
+          2552,
+          13,
+          220,
+          4310,
+          279,
+          7189,
+          321,
+          460,
+          279,
+          1534,
+          2552,
+          13,
+          220
+        ],
+        "sec": 0.691
+      },
+      {
+        "case": 1,
+        "length": 384,
+        "tokens": [
+          460,
+          279,
+          1534,
+          2552,
+          13,
+          220,
+          4310,
+          279,
+          7189,
+          321,
+          460,
+          279,
+          1534,
+          2552,
+          13,
+          220,
+          4310,
+          279,
+          7189,
+          321,
+          460,
+          279,
+          1534,
+          2552,
+          13,
+          220,
+          4310,
+          279,
+          7189,
+          321,
+          460,
+          279
+        ],
+        "sec": 0.598
+      },
+      {
+        "case": 2,
+        "length": 640,
+        "tokens": [
+          4310,
+          279,
+          7189,
+          321,
+          460,
+          279,
+          1534,
+          2552,
+          13,
+          220,
+          4310,
+          279,
+          7189,
+          321,
+          460,
+          279,
+          1534,
+          2552,
+          13,
+          220,
+          4310,
+          279,
+          7189,
+          321,
+          460,
+          279,
+          1534,
+          2552,
+          13,
+          220,
+          4310,
+          279
+        ],
+        "sec": 0.599
+      },
+      {
+        "case": 3,
+        "length": 1024,
+        "tokens": [
+          460,
+          279,
+          1534,
+          2552,
+          13,
+          220,
+          4310,
+          279,
+          7189,
+          321,
+          460,
+          279,
+          1534,
+          2552,
+          13,
+          220,
+          4310,
+          279,
+          7189,
+          321,
+          460,
+          279,
+          1534,
+          2552,
+          13,
+          220,
+          4310,
+          279,
+          7189,
+          321,
+          460,
+          279
+        ],
+        "sec": 0.636
+      }
+    ],
+    "reuse": {
+      "0": {
+        "len": 32,
+        "sec": 0.622,
+        "equal_first": false
+      },
+      "1": {
+        "len": 32,
+        "sec": 0.592,
+        "equal_first": true
+      },
+      "2": {
+        "len": 32,
+        "sec": 0.587,
+        "equal_first": true
+      }
+    },
+    "concurrent": {
+      "count": 8,
+      "all_32": true,
+      "secs": [
+        0.919,
+        0.936,
+        0.936,
+        0.935,
+        0.951,
+        0.951,
+        0.951,
+        0.95
+      ]
+    },
+    "cancel": {
+      "chunks_read": 1,
+      "closed_early": true,
+      "after_ok": true,
+      "after_sec": 0.586
+    }
+  },
+  "preemption_probe": {
+    "file": "A-probe-preempt.json",
+    "config": "arm=I2A,graph=FULL_DECODE_ONLY,mixkv=on,prefix=off,async=on,max_num_seqs=32,gpu_mem_util=0.75,window=17408,kv_mem_bytes=1900000000",
+    "completed": 4,
+    "requests": 4,
+    "failed": 0,
+    "preemptions": 1.0,
+    "kv_peak": 1.0,
+    "wall_s": 42.032,
+    "runtime_stamp": {
+      "runtime_dir_label": "pr60/vllm-ascend-joint",
+      "git_head": "df2e83b58148260344f4cdd4c8441326e6dbde85",
+      "git_branch": "goal/pr60-joint",
+      "git_status_porcelain": [],
+      "dirty_summary": "clean",
+      "vllm_head_expected": "08bdd9040dae60bc38b6ff925f0237a8b7ba62f3",
+      "calibration_sha256": "bb40fad78001dd68db90e0bd5f724b6fbaa31d169de2097dc6ba8c609d919650",
+      "hardware_profile": "910B4-32GiB"
+    }
+  },
+  "page_parity_tp1": {
+    "ranks": [
+      0
+    ],
+    "tp": 1,
+    "cases": {
+      "batch4": {
+        "ranks": {
+          "0": {
+            "graph_present_reqs": [
+              "st-batch-0",
+              "st-batch-1",
+              "st-batch-2",
+              "st-batch-3"
+            ],
+            "eager_present_reqs": [
+              "st-batch-0",
+              "st-batch-1",
+              "st-batch-2",
+              "st-batch-3"
+            ],
+            "requests": {
+              "st-batch-0": {
+                "blocks_exact": true,
+                "num_tokens": [
+                  505,
+                  505
+                ],
+                "blocks": [
+                  [
+                    9
+                  ],
+                  [
+                    9
+                  ]
+                ]
+              },
+              "st-batch-1": {
+                "blocks_exact": true,
+                "num_tokens": [
+                  324,
+                  324
+                ],
+                "blocks": [
+                  [
+                    5
+                  ],
+                  [
+                    5
+                  ]
+                ]
+              },
+              "st-batch-2": {
+                "blocks_exact": true,
+                "num_tokens": [
+                  404,
+                  404
+                ],
+                "blocks": [
+                  [
+                    1
+                  ],
+                  [
+                    1
+                  ]
+                ]
+              },
+              "st-batch-3": {
+                "blocks_exact": true,
+                "num_tokens": [
+                  454,
+                  454
+                ],
+                "blocks": [
+                  [
+                    13
+                  ],
+                  [
+                    13
+                  ]
+                ]
+              }
+            },
+            "layers": true,
+            "layer_keys_match": true,
+            "kv_tensors": 64,
+            "kv_exact": 64,
+            "kv_mismatch": []
+          }
+        }
+      },
+      "bound-127": {
+        "ranks": {
+          "0": {
+            "graph_present_reqs": [
+              "st-bound-127"
+            ],
+            "eager_present_reqs": [
+              "st-bound-127"
+            ],
+            "requests": {
+              "st-bound-127": {
+                "blocks_exact": true,
+                "num_tokens": [
+                  136,
+                  136
+                ],
+                "blocks": [
+                  [
+                    1
+                  ],
+                  [
+                    1
+                  ]
+                ]
+              }
+            },
+            "layers": true,
+            "layer_keys_match": true,
+            "kv_tensors": 16,
+            "kv_exact": 16,
+            "kv_mismatch": []
+          }
+        }
+      },
+      "bound-128": {
+        "ranks": {
+          "0": {
+            "graph_present_reqs": [
+              "st-bound-128"
+            ],
+            "eager_present_reqs": [
+              "st-bound-128"
+            ],
+            "requests": {
+              "st-bound-128": {
+                "blocks_exact": true,
+                "num_tokens": [
+                  137,
+                  137
+                ],
+                "blocks": [
+                  [
+                    4
+                  ],
+                  [
+                    4
+                  ]
+                ]
+              }
+            },
+            "layers": true,
+            "layer_keys_match": true,
+            "kv_tensors": 16,
+            "kv_exact": 16,
+            "kv_mismatch": []
+          }
+        }
+      },
+      "bound-129": {
+        "ranks": {
+          "0": {
+            "graph_present_reqs": [
+              "st-bound-129"
+            ],
+            "eager_present_reqs": [
+              "st-bound-129"
+            ],
+            "requests": {
+              "st-bound-129": {
+                "blocks_exact": true,
+                "num_tokens": [
+                  138,
+                  138
+                ],
+                "blocks": [
+                  [
+                    1
+                  ],
+                  [
+                    1
+                  ]
+                ]
+              }
+            },
+            "layers": true,
+            "layer_keys_match": true,
+            "kv_tensors": 16,
+            "kv_exact": 16,
+            "kv_mismatch": []
+          }
+        }
+      },
+      "bound-639": {
+        "ranks": {
+          "0": {
+            "graph_present_reqs": [
+              "st-bound-639"
+            ],
+            "eager_present_reqs": [
+              "st-bound-639"
+            ],
+            "requests": {
+              "st-bound-639": {
+                "blocks_exact": true,
+                "num_tokens": [
+                  648,
+                  648
+                ],
+                "blocks": [
+                  [
+                    4,
+                    5
+                  ],
+                  [
+                    4,
+                    5
+                  ]
+                ]
+              }
+            },
+            "layers": true,
+            "layer_keys_match": true,
+            "kv_tensors": 16,
+            "kv_exact": 16,
+            "kv_mismatch": []
+          }
+        }
+      },
+      "bound-640": {
+        "ranks": {
+          "0": {
+            "graph_present_reqs": [
+              "st-bound-640"
+            ],
+            "eager_present_reqs": [
+              "st-bound-640"
+            ],
+            "requests": {
+              "st-bound-640": {
+                "blocks_exact": true,
+                "num_tokens": [
+                  649,
+                  649
+                ],
+                "blocks": [
+                  [
+                    1,
+                    4
+                  ],
+                  [
+                    1,
+                    4
+                  ]
+                ]
+              }
+            },
+            "layers": true,
+            "layer_keys_match": true,
+            "kv_tensors": 16,
+            "kv_exact": 16,
+            "kv_mismatch": []
+          }
+        }
+      },
+      "bound-641": {
+        "ranks": {
+          "0": {
+            "graph_present_reqs": [
+              "st-bound-641"
+            ],
+            "eager_present_reqs": [
+              "st-bound-641"
+            ],
+            "requests": {
+              "st-bound-641": {
+                "blocks_exact": true,
+                "num_tokens": [
+                  650,
+                  650
+                ],
+                "blocks": [
+                  [
+                    5,
+                    3
+                  ],
+                  [
+                    5,
+                    3
+                  ]
+                ]
+              }
+            },
+            "layers": true,
+            "layer_keys_match": true,
+            "kv_tensors": 16,
+            "kv_exact": 16,
+            "kv_mismatch": []
+          }
+        }
+      },
+      "replace": {
+        "ranks": {
+          "0": {
+            "graph_present_reqs": [
+              "st-long",
+              "st-short"
+            ],
+            "eager_present_reqs": [
+              "st-long",
+              "st-short"
+            ],
+            "requests": {
+              "st-long": {
+                "blocks_exact": true,
+                "num_tokens": [
+                  702,
+                  702
+                ],
+                "blocks": [
+                  [
+                    5,
+                    6
+                  ],
+                  [
+                    5,
+                    6
+                  ]
+                ]
+              },
+              "st-short": {
+                "blocks_exact": true,
+                "num_tokens": [
+                  187,
+                  187
+                ],
+                "blocks": [
+                  [
+                    1
+                  ],
+                  [
+                    1
+                  ]
+                ]
+              }
+            },
+            "layers": true,
+            "layer_keys_match": true,
+            "kv_tensors": 32,
+            "kv_exact": 32,
+            "kv_mismatch": []
+          }
+        }
+      }
+    },
+    "totals": {
+      "layers": 64,
+      "kv_tensors": 192,
+      "kv_exact": 192,
+      "kv_elems": 0,
+      "kv_mismatch": 0,
+      "scales_exact": 384,
+      "scales_total": 384,
+      "fixed_exact": 64,
+      "fixed_total": 64,
+      "block_tables_exact": 12,
+      "block_tables_total": 12,
+      "pages_ready": 64,
+      "pages_total": 64
+    }
+  }
+}

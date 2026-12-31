@@ -1,0 +1,286 @@
+{
+  "runtime_stamp": {
+    "runtime_dir_label": "pr60/vllm-ascend-joint",
+    "git_head": "df2e83b58148260344f4cdd4c8441326e6dbde85",
+    "git_branch": "goal/pr60-joint",
+    "git_status_porcelain": [],
+    "dirty_summary": "clean",
+    "vllm_head_expected": "08bdd9040dae60bc38b6ff925f0237a8b7ba62f3",
+    "calibration_sha256": "bb40fad78001dd68db90e0bd5f724b6fbaa31d169de2097dc6ba8c609d919650",
+    "hardware_profile": "910B4-32GiB"
+  },
+  "candidate_locked_after_dev": "df2e83b58148260344f4cdd4c8441326e6dbde85",
+  "dataset_manifest": {
+    "dev": {
+      "path": "long-context-16k-dev.jsonl",
+      "seed": 2026123101,
+      "count": 24,
+      "sha256": "7a3bc18fcc38d2abf5f37a6733e366ca70a5772e6735a86f59aeffe1e267f14b"
+    },
+    "holdout": {
+      "path": "long-context-16k-holdout.jsonl",
+      "seed": 2026123102,
+      "count": 24,
+      "sha256": "1a68cbf85bcd57647bea294032e5813341ea109a57a8e0b7e04638759f944783"
+    },
+    "dataset_files": [
+      "dataset/long-context-16k-dev.jsonl",
+      "dataset/long-context-16k-holdout.jsonl"
+    ],
+    "generator": "dataset/generate_long_context_eval.py",
+    "scoring": "#58 runner unchanged: NFKC strip exact match; tool task requires expected code in read_file result; max 2 rounds for tool tasks; retry rule unchanged",
+    "dev_iteration": {
+      "v1_issue": "tool_refill multi-target expected joined by comma was not a contiguous substring of tool result; B0 dev 12/24 (retrieval 12/12, tool 0/12) despite exact answer text; fixed generator before locking candidate to single-target tool expected in fixture",
+      "v1_dev_file": "Q-q60-dev-v1-B0.json",
+      "v1_shas": {
+        "dev": "7a3bc18fcc38d2abf5f37a6733e366ca70a5772e6735a86f59aeffe1e267f14b",
+        "holdout": "1a68cbf85bcd57647bea294032e5813341ea109a57a8e0b7e04638759f944783"
+      },
+      "frozen_shas": {
+        "dev": "7a3bc18fcc38d2abf5f37a6733e366ca70a5772e6735a86f59aeffe1e267f14b",
+        "holdout": "1a68cbf85bcd57647bea294032e5813341ea109a57a8e0b7e04638759f944783"
+      },
+      "candidate_locked_after_dev": "df2e83b58148260344f4cdd4c8441326e6dbde85"
+    }
+  },
+  "dev": {
+    "B0": {
+      "count": 24,
+      "completed": 24,
+      "task_success": 24,
+      "success_rate": 1.0,
+      "mean_total_seconds": 1.569171,
+      "model_requests": 36,
+      "retries": 0,
+      "trace": {
+        "requests_with_trace": 0,
+        "requests_without_trace": 36,
+        "graph_replays": 0,
+        "graph_fallbacks": 0,
+        "actual_kv_formats_histogram": {},
+        "executed_formats_histogram": {},
+        "max_native_c8_decode_layers": 0,
+        "max_fia_calls": 0,
+        "total_history_gathers": 0
+      }
+    },
+    "I2A": {
+      "count": 24,
+      "completed": 24,
+      "task_success": 24,
+      "success_rate": 1.0,
+      "mean_total_seconds": 1.582189,
+      "model_requests": 36,
+      "retries": 0,
+      "trace": {
+        "requests_with_trace": 36,
+        "requests_without_trace": 0,
+        "graph_replays": 588,
+        "graph_fallbacks": 0,
+        "actual_kv_formats_histogram": {
+          "int8": 792
+        },
+        "executed_formats_histogram": {
+          "int8": 792
+        },
+        "max_native_c8_decode_layers": 8,
+        "max_fia_calls": 8,
+        "total_history_gathers": 0
+      }
+    }
+  },
+  "holdout": {
+    "B0": {
+      "count": 24,
+      "completed": 24,
+      "task_success": 22,
+      "success_rate": 0.9167,
+      "mean_total_seconds": 1.569065,
+      "model_requests": 36,
+      "retries": 0,
+      "trace": {
+        "requests_with_trace": 0,
+        "requests_without_trace": 36,
+        "graph_replays": 0,
+        "graph_fallbacks": 0,
+        "actual_kv_formats_histogram": {},
+        "executed_formats_histogram": {},
+        "max_native_c8_decode_layers": 0,
+        "max_fia_calls": 0,
+        "total_history_gathers": 0
+      }
+    },
+    "I2A": {
+      "count": 24,
+      "completed": 24,
+      "task_success": 22,
+      "success_rate": 0.9167,
+      "mean_total_seconds": 1.58646,
+      "model_requests": 36,
+      "retries": 0,
+      "trace": {
+        "requests_with_trace": 36,
+        "requests_without_trace": 0,
+        "graph_replays": 588,
+        "graph_fallbacks": 0,
+        "actual_kv_formats_histogram": {
+          "int8": 792
+        },
+        "executed_formats_histogram": {
+          "int8": 792
+        },
+        "max_native_c8_decode_layers": 8,
+        "max_fia_calls": 8,
+        "total_history_gathers": 0
+      }
+    }
+  },
+  "dev_comparison": [
+    {
+      "report": "q60-dev-B0",
+      "type": "local-agent",
+      "difficulty": "ALL",
+      "n": 24,
+      "completed": 24,
+      "success": 24,
+      "success%": 100.0,
+      "lost": 0,
+      "gained": 0,
+      "Δpp": 0.0,
+      "lower95pp": null,
+      "mean_s": 1.5691705,
+      "p95_s": 1.746053,
+      "saved%": 0.0,
+      "both_ok": 24,
+      "both_ok_time×": 1.0
+    },
+    {
+      "report": "q60-dev-B0",
+      "type": "local-agent",
+      "difficulty": "hard",
+      "n": 24,
+      "completed": 24,
+      "success": 24,
+      "success%": 100.0,
+      "lost": 0,
+      "gained": 0,
+      "Δpp": 0.0,
+      "lower95pp": null,
+      "mean_s": 1.5691705,
+      "p95_s": 1.746053,
+      "saved%": 0.0,
+      "both_ok": 24,
+      "both_ok_time×": 1.0
+    },
+    {
+      "report": "q60-dev-I2A",
+      "type": "local-agent",
+      "difficulty": "ALL",
+      "n": 24,
+      "completed": 24,
+      "success": 24,
+      "success%": 100.0,
+      "lost": 0,
+      "gained": 0,
+      "Δpp": 0.0,
+      "lower95pp": -11.734615615494882,
+      "mean_s": 1.5821891666666668,
+      "p95_s": 1.762602,
+      "saved%": -0.8296527793931086,
+      "both_ok": 24,
+      "both_ok_time×": 1.008296527793931
+    },
+    {
+      "report": "q60-dev-I2A",
+      "type": "local-agent",
+      "difficulty": "hard",
+      "n": 24,
+      "completed": 24,
+      "success": 24,
+      "success%": 100.0,
+      "lost": 0,
+      "gained": 0,
+      "Δpp": 0.0,
+      "lower95pp": -11.734615615494882,
+      "mean_s": 1.5821891666666668,
+      "p95_s": 1.762602,
+      "saved%": -0.8296527793931086,
+      "both_ok": 24,
+      "both_ok_time×": 1.008296527793931
+    }
+  ],
+  "holdout_comparison": [
+    {
+      "report": "q60-holdout-B0",
+      "type": "local-agent",
+      "difficulty": "ALL",
+      "n": 24,
+      "completed": 24,
+      "success": 22,
+      "success%": 91.66666666666667,
+      "lost": 0,
+      "gained": 0,
+      "Δpp": 0.0,
+      "lower95pp": null,
+      "mean_s": 1.5690652916666668,
+      "p95_s": 1.746456,
+      "saved%": 0.0,
+      "both_ok": 22,
+      "both_ok_time×": 1.0
+    },
+    {
+      "report": "q60-holdout-B0",
+      "type": "local-agent",
+      "difficulty": "hard",
+      "n": 24,
+      "completed": 24,
+      "success": 22,
+      "success%": 91.66666666666667,
+      "lost": 0,
+      "gained": 0,
+      "Δpp": 0.0,
+      "lower95pp": null,
+      "mean_s": 1.5690652916666668,
+      "p95_s": 1.746456,
+      "saved%": 0.0,
+      "both_ok": 22,
+      "both_ok_time×": 1.0
+    },
+    {
+      "report": "q60-holdout-I2A",
+      "type": "local-agent",
+      "difficulty": "ALL",
+      "n": 24,
+      "completed": 24,
+      "success": 22,
+      "success%": 91.66666666666667,
+      "lost": 0,
+      "gained": 0,
+      "Δpp": 0.0,
+      "lower95pp": -11.734615615494882,
+      "mean_s": 1.5864597083333332,
+      "p95_s": 1.770913,
+      "saved%": -1.1085846305471492,
+      "both_ok": 22,
+      "both_ok_time×": 1.0115522938987254
+    },
+    {
+      "report": "q60-holdout-I2A",
+      "type": "local-agent",
+      "difficulty": "hard",
+      "n": 24,
+      "completed": 24,
+      "success": 22,
+      "success%": 91.66666666666667,
+      "lost": 0,
+      "gained": 0,
+      "Δpp": 0.0,
+      "lower95pp": -11.734615615494882,
+      "mean_s": 1.5864597083333332,
+      "p95_s": 1.770913,
+      "saved%": -1.1085846305471492,
+      "both_ok": 22,
+      "both_ok_time×": 1.0115522938987254
+    }
+  ]
+}

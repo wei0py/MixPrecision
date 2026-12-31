@@ -1,0 +1,162 @@
+{
+  "local24": {
+    "B0": {
+      "requests": 24,
+      "completed": 24,
+      "task_success": 15,
+      "model_rounds": 30,
+      "retries": 0,
+      "rounds_sent_precision": [
+        "None"
+      ],
+      "rounds_trace_matched": 0,
+      "rounds_actual_kv_formats": [],
+      "rounds_executed_formats": [],
+      "graph_replays": 0,
+      "graph_fallbacks": 0,
+      "graph_fallback_reasons": [],
+      "max_native_c8_decode_layers": 0,
+      "max_fia_calls": 0,
+      "trace_summary": {
+        "available": true,
+        "trace_forward_records_rank0": 0,
+        "real_forward_records_rank0": 0,
+        "requests_with_trace": 0,
+        "requests_without_trace": 30,
+        "decode_step_batch_histogram": {},
+        "graph_replays": 0,
+        "graph_fallbacks": 0,
+        "graph_fallback_reasons": {},
+        "actual_kv_formats_histogram": {},
+        "executed_formats_histogram": {},
+        "max_native_c8_decode_layers": 0,
+        "max_fia_calls": 0,
+        "total_history_gathers": 0
+      }
+    },
+    "I2": {
+      "requests": 24,
+      "completed": 24,
+      "task_success": 15,
+      "model_rounds": 30,
+      "retries": 0,
+      "rounds_sent_precision": [
+        "int8"
+      ],
+      "rounds_trace_matched": 30,
+      "rounds_actual_kv_formats": [
+        "int8"
+      ],
+      "rounds_executed_formats": [
+        "int8"
+      ],
+      "graph_replays": 308,
+      "graph_fallbacks": 0,
+      "graph_fallback_reasons": [],
+      "max_native_c8_decode_layers": 8,
+      "max_fia_calls": 8,
+      "trace_summary": {
+        "available": true,
+        "trace_forward_records_rank0": 344,
+        "real_forward_records_rank0": 340,
+        "requests_with_trace": 30,
+        "requests_without_trace": 0,
+        "decode_step_batch_histogram": {
+          "1": 308
+        },
+        "graph_replays": 308,
+        "graph_fallbacks": 0,
+        "graph_fallback_reasons": {},
+        "actual_kv_formats_histogram": {
+          "int8": 340
+        },
+        "executed_formats_histogram": {
+          "int8": 340
+        },
+        "max_native_c8_decode_layers": 8,
+        "max_fia_calls": 8,
+        "total_history_gathers": 0
+      }
+    }
+  },
+  "holdout": {
+    "B0": {
+      "requests": 168,
+      "completed": 168,
+      "task_success": 152,
+      "model_rounds": 210,
+      "retries": 0,
+      "rounds_sent_precision": [
+        "None"
+      ],
+      "rounds_trace_matched": 0,
+      "rounds_actual_kv_formats": [],
+      "rounds_executed_formats": [],
+      "graph_replays": 0,
+      "graph_fallbacks": 0,
+      "graph_fallback_reasons": [],
+      "max_native_c8_decode_layers": 0,
+      "max_fia_calls": 0,
+      "trace_summary": {
+        "available": true,
+        "trace_forward_records_rank0": 0,
+        "real_forward_records_rank0": 0,
+        "requests_with_trace": 0,
+        "requests_without_trace": 210,
+        "decode_step_batch_histogram": {},
+        "graph_replays": 0,
+        "graph_fallbacks": 0,
+        "graph_fallback_reasons": {},
+        "actual_kv_formats_histogram": {},
+        "executed_formats_histogram": {},
+        "max_native_c8_decode_layers": 0,
+        "max_fia_calls": 0,
+        "total_history_gathers": 0
+      }
+    },
+    "I2": {
+      "requests": 168,
+      "completed": 168,
+      "task_success": 153,
+      "model_rounds": 210,
+      "retries": 0,
+      "rounds_sent_precision": [
+        "int8"
+      ],
+      "rounds_trace_matched": 210,
+      "rounds_actual_kv_formats": [
+        "int8"
+      ],
+      "rounds_executed_formats": [
+        "int8"
+      ],
+      "graph_replays": 1788,
+      "graph_fallbacks": 0,
+      "graph_fallback_reasons": [],
+      "max_native_c8_decode_layers": 8,
+      "max_fia_calls": 8,
+      "trace_summary": {
+        "available": true,
+        "trace_forward_records_rank0": 2016,
+        "real_forward_records_rank0": 2012,
+        "requests_with_trace": 210,
+        "requests_without_trace": 0,
+        "decode_step_batch_histogram": {
+          "1": 1788
+        },
+        "graph_replays": 1788,
+        "graph_fallbacks": 0,
+        "graph_fallback_reasons": {},
+        "actual_kv_formats_histogram": {
+          "int8": 2012
+        },
+        "executed_formats_histogram": {
+          "int8": 2012
+        },
+        "max_native_c8_decode_layers": 8,
+        "max_fia_calls": 8,
+        "total_history_gathers": 0
+      }
+    }
+  }
+}

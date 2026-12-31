@@ -1,0 +1,331 @@
+{
+  "workload": "8 concurrent int8 requests, 4096 prompt tokens, 64 output tokens, max_model_len=17408, B2 explicit bf16 vs I2 explicit int8, same server flags FULL_DECODE_ONLY, sync schedule, prefix off, trace off; torch_npu profiler",
+  "b2": {
+    "total_kernels": 47668,
+    "total_device_ms": 3311.484,
+    "int8_write_kernels": {
+      "aclnnScatterPaKvCache_ScatterPaKvCache_ScatterPaKvCache": {
+        "count": 640,
+        "total_ms": 5.144
+      },
+      "aclnnMul_MulAiCore_Mul": {
+        "count": 640,
+        "total_ms": 9.2
+      },
+      "aclnnInplaceCopy_CastAiCore_Cast": {
+        "count": 160,
+        "total_ms": 0.956
+      }
+    },
+    "fia": {
+      "aclnnFusedInferAttentionScoreV3_FusedInferAttentionScore_FusedInferAttentionScore": {
+        "count": 640,
+        "total_ms": 199.589,
+        "avg_ms": 0.311858
+      }
+    },
+    "host_self_total_ms": 2160.544,
+    "host_total_ms": 5162.81,
+    "device_total_from_ops_ms": 10992.594,
+    "profile_calls": [
+      [
+        64,
+        3.855
+      ],
+      [
+        64,
+        3.8
+      ],
+      [
+        64,
+        3.724
+      ],
+      [
+        64,
+        3.899
+      ],
+      [
+        64,
+        3.947
+      ],
+      [
+        64,
+        3.991
+      ],
+      [
+        64,
+        4.035
+      ],
+      [
+        64,
+        4.079
+      ]
+    ],
+    "profile_call_mean_s": 3.916,
+    "top_host_ops": {
+      "vllm::qwen_gdn_attention_core_norm_with_output": {
+        "count": 408,
+        "host_self_ms": 517.563
+      },
+      "npu_fx_compiler inference": {
+        "count": 17,
+        "host_self_ms": 199.218
+      },
+      "empty_tensor": {
+        "count": 18112,
+        "host_self_ms": 127.792
+      },
+      "npu::npu_fused_infer_attention_score": {
+        "count": 640,
+        "host_self_ms": 124.763
+      },
+      "LayerNormFn": {
+        "count": 408,
+        "host_self_ms": 113.973
+      },
+      "vllm::ascend_fused_gdn_prepare": {
+        "count": 408,
+        "host_self_ms": 92.526
+      },
+      "aten::as_strided": {
+        "count": 28185,
+        "host_self_ms": 88.519
+      },
+      "aten::matmul": {
+        "count": 2664,
+        "host_self_ms": 53.372
+      },
+      "vllm::unquantized_gemm": {
+        "count": 2584,
+        "host_self_ms": 46.589
+      },
+      "vllm::triton_split_qkv_rmsnorm_mrope": {
+        "count": 136,
+        "host_self_ms": 43.204
+      },
+      "aten::empty_strided": {
+        "count": 4068,
+        "host_self_ms": 41.724
+      },
+      "aten::slice": {
+        "count": 12608,
+        "host_self_ms": 40.41
+      },
+      "fla_npu_stable::npu_chunk_gated_delta_rule_fwd": {
+        "count": 408,
+        "host_self_ms": 38.813
+      },
+      "vllm::unified_attention_with_output": {
+        "count": 136,
+        "host_self_ms": 38.145
+      },
+      "fla_npu_stable::npu_recurrent_gated_delta_rule": {
+        "count": 360,
+        "host_self_ms": 37.506
+      },
+      "aten::copy_": {
+        "count": 2155,
+        "host_self_ms": 34.039
+      },
+      "fla_npu_stable::npu_causal_conv1d_fn": {
+        "count": 408,
+        "host_self_ms": 32.068
+      },
+      "aten::add": {
+        "count": 1457,
+        "host_self_ms": 30.444
+      },
+      "npu::npu_add_rms_norm": {
+        "count": 1088,
+        "host_self_ms": 27.324
+      },
+      "aclnnMatmul": {
+        "count": 2664,
+        "host_self_ms": 25.588
+      }
+    }
+  },
+  "i2": {
+    "total_kernels": 55483,
+    "total_device_ms": 3370.923,
+    "int8_write_kernels": {
+      "ScatterUpdate": {
+        "count": 1008,
+        "total_ms": 36.047
+      },
+      "_c8_nd_quant_scatter": {
+        "count": 136,
+        "total_ms": 20.397
+      },
+      "aclnnScatterPaKvCache_ScatterPaKvCache_ScatterPaKvCache": {
+        "count": 136,
+        "total_ms": 3.504
+      },
+      "aclnnClamp_ClipByValueV2AiCore_ClipByValueV2": {
+        "count": 1008,
+        "total_ms": 3.731
+      },
+      "aclnnClampMin_ClipByValueV2AiCore_ClipByValueV2": {
+        "count": 504,
+        "total_ms": 1.448
+      },
+      "aclnnRound_RoundDecimalsAiCore_Round": {
+        "count": 1008,
+        "total_ms": 2.118
+      },
+      "aclnnAdd_AddAiCore_Add": {
+        "count": 1008,
+        "total_ms": 5.639
+      },
+      "aclnnMul_MulAiCore_Mul": {
+        "count": 1648,
+        "total_ms": 13.831
+      },
+      "aclnnInplaceCopy_CastAiCore_Cast": {
+        "count": 2731,
+        "total_ms": 7.368
+      }
+    },
+    "fia": {
+      "aclnnFusedInferAttentionScoreV3_FusedInferAttentionScore_FusedInferAttentionScore": {
+        "count": 760,
+        "total_ms": 184.88,
+        "avg_ms": 0.243263
+      }
+    },
+    "host_self_total_ms": 2379.803,
+    "host_total_ms": 5829.073,
+    "device_total_from_ops_ms": 11018.75,
+    "profile_calls": [
+      [
+        64,
+        3.857
+      ],
+      [
+        64,
+        3.932
+      ],
+      [
+        64,
+        3.983
+      ],
+      [
+        64,
+        4.032
+      ],
+      [
+        64,
+        4.129
+      ],
+      [
+        64,
+        4.081
+      ],
+      [
+        64,
+        4.176
+      ],
+      [
+        64,
+        4.221
+      ]
+    ],
+    "profile_call_mean_s": 4.051,
+    "top_host_ops": {
+      "vllm::qwen_gdn_attention_core_norm_with_output": {
+        "count": 408,
+        "host_self_ms": 531.483
+      },
+      "npu_fx_compiler inference": {
+        "count": 17,
+        "host_self_ms": 199.7
+      },
+      "npu::npu_fused_infer_attention_score": {
+        "count": 760,
+        "host_self_ms": 146.829
+      },
+      "empty_tensor": {
+        "count": 18841,
+        "host_self_ms": 144.959
+      },
+      "LayerNormFn": {
+        "count": 408,
+        "host_self_ms": 113.432
+      },
+      "vllm::unified_attention_with_output": {
+        "count": 136,
+        "host_self_ms": 103.775
+      },
+      "aten::as_strided": {
+        "count": 28513,
+        "host_self_ms": 93.509
+      },
+      "vllm::ascend_fused_gdn_prepare": {
+        "count": 408,
+        "host_self_ms": 93.404
+      },
+      "aten::copy_": {
+        "count": 2305,
+        "host_self_ms": 77.197
+      },
+      "aten::matmul": {
+        "count": 2664,
+        "host_self_ms": 55.496
+      },
+      "vllm::unquantized_gemm": {
+        "count": 2584,
+        "host_self_ms": 46.725
+      },
+      "aten::empty_strided": {
+        "count": 4234,
+        "host_self_ms": 46.534
+      },
+      "fla_npu_stable::npu_chunk_gated_delta_rule_fwd": {
+        "count": 408,
+        "host_self_ms": 44.138
+      },
+      "aten::slice": {
+        "count": 12696,
+        "host_self_ms": 42.295
+      },
+      "vllm::triton_split_qkv_rmsnorm_mrope": {
+        "count": 136,
+        "host_self_ms": 40.596
+      },
+      "fla_npu_stable::npu_causal_conv1d_fn": {
+        "count": 408,
+        "host_self_ms": 36.589
+      },
+      "fla_npu_stable::npu_recurrent_gated_delta_rule": {
+        "count": 360,
+        "host_self_ms": 35.7
+      },
+      "fla_npu_stable::npu_causal_conv1d_update": {
+        "count": 360,
+        "host_self_ms": 29.275
+      },
+      "aten::add": {
+        "count": 1457,
+        "host_self_ms": 28.563
+      },
+      "npu::npu_add_rms_norm": {
+        "count": 1088,
+        "host_self_ms": 27.917
+      }
+    }
+  },
+  "delta": {
+    "device_total_ms": 59.439,
+    "device_total_pct_of_b2": 1.795,
+    "i2_decode_graph_write_ms": 64.379,
+    "i2_prefill_quant_scatter_ms": 20.397,
+    "i2_write_total_ms": 84.776,
+    "write_pct_of_i2_device_total": 2.515,
+    "max_i2_gain_if_write_zero_pct": 2.515,
+    "inferred_decode_layer_steps": 504,
+    "decode_graph_write_ms_per_layer_step": 0.127735,
+    "fia_i2_minus_b2_ms": -14.709,
+    "host_self_i2_minus_b2_ms": 219.259
+  },
+  "conclusion": "I2-specific decode graph write + prefill quant/scatter device time is ~84.8 ms (2.51% of I2 device time); eliminating all of it would improve I2 by at most ~2.51%, far below the 27.7% TP1 and 30.6% TP2 work reduction needed to reach 1.20x B0. FIA is larger in absolute device time and already faster per call than B2 BF16 FIA. Stop B optimization per PR #44 stop rule; no code change retained."
+}

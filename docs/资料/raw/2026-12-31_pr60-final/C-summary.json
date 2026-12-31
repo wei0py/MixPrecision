@@ -1,0 +1,608 @@
+{
+  "runtime_stamp": {
+    "runtime_dir_label": "pr60/vllm-ascend-joint",
+    "git_head": "df2e83b58148260344f4cdd4c8441326e6dbde85",
+    "git_branch": "goal/pr60-joint",
+    "git_status_porcelain": [],
+    "dirty_summary": "clean",
+    "vllm_head_expected": "08bdd9040dae60bc38b6ff925f0237a8b7ba62f3",
+    "calibration_sha256": "bb40fad78001dd68db90e0bd5f724b6fbaa31d169de2097dc6ba8c609d919650",
+    "hardware_profile": "910B4-32GiB"
+  },
+  "workload": "PR #44 60 joint build df2e83b; TP2 async S3 fixed 16K/1024/c8/32/trace off",
+  "safety": {
+    "runtime_stamp": {
+      "runtime_dir_label": "pr60/vllm-ascend-joint",
+      "git_head": "df2e83b58148260344f4cdd4c8441326e6dbde85",
+      "git_branch": "goal/pr60-joint",
+      "git_status_porcelain": [],
+      "dirty_summary": "clean",
+      "vllm_head_expected": "08bdd9040dae60bc38b6ff925f0237a8b7ba62f3",
+      "calibration_sha256": "bb40fad78001dd68db90e0bd5f724b6fbaa31d169de2097dc6ba8c609d919650",
+      "hardware_profile": "910B4-32GiB"
+    },
+    "missing_target_c4": {
+      "injection": "VLLM_ASCEND_TEST_NATIVE_C8_GRAPH_MISSING_TARGET_TP_RANK=1 REQS=4 (rank1 lacks only c4 shape; other shapes valid)",
+      "client_batches": {
+        "warm1": {
+          "requests": 1,
+          "ok": 1
+        },
+        "batch1": {
+          "requests": 1,
+          "ok": 1
+        },
+        "batch3_pad_c4": {
+          "requests": 3,
+          "ok": 3
+        },
+        "batch4_c4": {
+          "requests": 4,
+          "ok": 4
+        },
+        "batch8_c8": {
+          "requests": 8,
+          "ok": 8
+        }
+      },
+      "per_rank": {
+        "0": {
+          "c60-warm": {
+            "decode_steps": 15,
+            "descriptors_decisions": {
+              "(1, 1, 1, True, None, True, 'replay')": 15
+            },
+            "graph_replayed": {
+              "True": 15
+            },
+            "fallback_reasons": {
+              "None": 15
+            },
+            "sync_success_calls": 15,
+            "sync_mean_ms": 5.0276
+          },
+          "c60-b1": {
+            "decode_steps": 15,
+            "descriptors_decisions": {
+              "(1, 1, 1, True, None, True, 'replay')": 15
+            },
+            "graph_replayed": {
+              "True": 15
+            },
+            "fallback_reasons": {
+              "None": 15
+            },
+            "sync_success_calls": 15,
+            "sync_mean_ms": 4.6501
+          },
+          "c60-b3": {
+            "decode_steps": 15,
+            "descriptors_decisions": {
+              "(4, 4, 1, True, None, False, 'native_c8_graph_peer_unavailable')": 15
+            },
+            "graph_replayed": {
+              "False": 15
+            },
+            "fallback_reasons": {
+              "native_c8_graph_peer_unavailable": 15
+            },
+            "sync_success_calls": 15,
+            "sync_mean_ms": 0.7396
+          },
+          "c60-b4": {
+            "decode_steps": 15,
+            "descriptors_decisions": {
+              "(4, 4, 1, True, None, False, 'native_c8_graph_peer_unavailable')": 15
+            },
+            "graph_replayed": {
+              "False": 15
+            },
+            "fallback_reasons": {
+              "native_c8_graph_peer_unavailable": 15
+            },
+            "sync_success_calls": 15,
+            "sync_mean_ms": 1.7495
+          },
+          "c60-b8": {
+            "decode_steps": 17,
+            "descriptors_decisions": {
+              "(None, None, None, None, None, None, None)": 2,
+              "(8, 8, 1, True, None, True, 'replay')": 13,
+              "(4, 4, 1, True, None, False, 'native_c8_graph_peer_unavailable')": 1,
+              "(1, 1, 1, True, None, True, 'replay')": 1
+            },
+            "graph_replayed": {
+              "False": 3,
+              "True": 14
+            },
+            "fallback_reasons": {
+              "prefill": 2,
+              "None": 14,
+              "native_c8_graph_peer_unavailable": 1
+            },
+            "sync_success_calls": 15,
+            "sync_mean_ms": 5.8374
+          }
+        },
+        "1": {
+          "c60-warm": {
+            "decode_steps": 15,
+            "descriptors_decisions": {
+              "(1, 1, 1, True, None, True, 'replay')": 15
+            },
+            "graph_replayed": {
+              "True": 15
+            },
+            "fallback_reasons": {
+              "None": 15
+            },
+            "sync_success_calls": 15,
+            "sync_mean_ms": 5.0045
+          },
+          "c60-b1": {
+            "decode_steps": 15,
+            "descriptors_decisions": {
+              "(1, 1, 1, True, None, True, 'replay')": 15
+            },
+            "graph_replayed": {
+              "True": 15
+            },
+            "fallback_reasons": {
+              "None": 15
+            },
+            "sync_success_calls": 15,
+            "sync_mean_ms": 5.6817
+          },
+          "c60-b3": {
+            "decode_steps": 15,
+            "descriptors_decisions": {
+              "(4, 4, 1, False, 'native_c8_graph_unavailable', False, 'native_c8_graph_unavailable')": 15
+            },
+            "graph_replayed": {
+              "False": 15
+            },
+            "fallback_reasons": {
+              "native_c8_graph_unavailable": 15
+            },
+            "sync_success_calls": 15,
+            "sync_mean_ms": 9.9796
+          },
+          "c60-b4": {
+            "decode_steps": 15,
+            "descriptors_decisions": {
+              "(4, 4, 1, False, 'native_c8_graph_unavailable', False, 'native_c8_graph_unavailable')": 15
+            },
+            "graph_replayed": {
+              "False": 15
+            },
+            "fallback_reasons": {
+              "native_c8_graph_unavailable": 15
+            },
+            "sync_success_calls": 15,
+            "sync_mean_ms": 7.9146
+          },
+          "c60-b8": {
+            "decode_steps": 17,
+            "descriptors_decisions": {
+              "(None, None, None, None, None, None, None)": 2,
+              "(8, 8, 1, True, None, True, 'replay')": 13,
+              "(4, 4, 1, False, 'native_c8_graph_unavailable', False, 'native_c8_graph_unavailable')": 1,
+              "(1, 1, 1, True, None, True, 'replay')": 1
+            },
+            "graph_replayed": {
+              "False": 3,
+              "True": 14
+            },
+            "fallback_reasons": {
+              "prefill": 2,
+              "None": 14,
+              "native_c8_graph_unavailable": 1
+            },
+            "sync_success_calls": 15,
+            "sync_mean_ms": 6.3353
+          }
+        }
+      }
+    },
+    "one_sided_failure": {
+      "injection": "SYNC_FAIL_ONCE=1 SYNC_FAIL_TP_RANK=1 NATIVE_C8_SYNC_TIMEOUT_S=3",
+      "first_request": [
+        {
+          "rid": "c60-fail-0",
+          "ok": false,
+          "status": 500,
+          "error": "{\"error\":{\"message\":\"The server had an error while processing your request.\",\"type\":\"InternalServerError\",\"param\":null,\"code\":500}}",
+          "seconds": 8.031
+        }
+      ],
+      "runlog": [
+        "[10:55:32] START failure server",
+        "READY pid=835427 port=18506 arm=I2A log=pr60/logs/c60-onesided.server.log",
+        "[10:58:52] SEND first request",
+        "[10:59:14] FIRST_CLIENT_DONE rc=0",
+        "[10:59:18] DEAD=1 elapsed=4s health=000",
+        "[10:59:19] START recovery server",
+        "READY pid=844943 port=18506 arm=I2A log=pr60/logs/c60-recover.server.log",
+        "[11:02:58] RECOVER_CLIENT_DONE rc=0",
+        "[11:03:03] DONE"
+      ],
+      "rank1_injected_error_count": 2,
+      "rank0_watchdog_timeout_count": 1,
+      "engine_core_error_count": 1,
+      "no_rank_continued": false,
+      "fail_stop_wall_seconds": 4
+    },
+    "recovery_first_batch": {
+      "client_batches": {
+        "first_batch8": {
+          "requests": 8,
+          "ok": 8
+        },
+        "batch3_after": {
+          "requests": 3,
+          "ok": 3
+        }
+      },
+      "per_rank": {
+        "0": {
+          "c60-recover": {
+            "decode_steps": 35,
+            "descriptors_decisions": {
+              "(1, 1, 1, True, None, True, 'replay')": 2,
+              "(None, None, None, None, None, None, None)": 3,
+              "(8, 8, 1, True, None, True, 'replay')": 14,
+              "(4, 4, 1, True, None, True, 'replay')": 14,
+              "(2, 2, 1, True, None, True, 'replay')": 2
+            },
+            "graph_replayed": {
+              "True": 32,
+              "False": 3
+            },
+            "fallback_reasons": {
+              "None": 32,
+              "prefill": 3
+            },
+            "sync_success_calls": 32,
+            "sync_mean_ms": 5.4708
+          },
+          "c60-recover-b3": {
+            "decode_steps": 17,
+            "descriptors_decisions": {
+              "(1, 1, 1, True, None, True, 'replay')": 1,
+              "(None, None, None, None, None, None, None)": 1,
+              "(4, 4, 1, True, None, True, 'replay')": 13,
+              "(2, 2, 1, True, None, True, 'replay')": 2
+            },
+            "graph_replayed": {
+              "True": 16,
+              "False": 1
+            },
+            "fallback_reasons": {
+              "None": 16,
+              "prefill": 1
+            },
+            "sync_success_calls": 16,
+            "sync_mean_ms": 4.9864
+          }
+        },
+        "1": {
+          "c60-recover": {
+            "decode_steps": 35,
+            "descriptors_decisions": {
+              "(1, 1, 1, True, None, True, 'replay')": 2,
+              "(None, None, None, None, None, None, None)": 3,
+              "(8, 8, 1, True, None, True, 'replay')": 14,
+              "(4, 4, 1, True, None, True, 'replay')": 14,
+              "(2, 2, 1, True, None, True, 'replay')": 2
+            },
+            "graph_replayed": {
+              "True": 32,
+              "False": 3
+            },
+            "fallback_reasons": {
+              "None": 32,
+              "prefill": 3
+            },
+            "sync_success_calls": 32,
+            "sync_mean_ms": 6.2853
+          },
+          "c60-recover-b3": {
+            "decode_steps": 17,
+            "descriptors_decisions": {
+              "(1, 1, 1, True, None, True, 'replay')": 1,
+              "(None, None, None, None, None, None, None)": 1,
+              "(4, 4, 1, True, None, True, 'replay')": 13,
+              "(2, 2, 1, True, None, True, 'replay')": 2
+            },
+            "graph_replayed": {
+              "True": 16,
+              "False": 1
+            },
+            "fallback_reasons": {
+              "None": 16,
+              "prefill": 1
+            },
+            "sync_success_calls": 16,
+            "sync_mean_ms": 5.4777
+          }
+        }
+      },
+      "tokens_equal_to_pre_crash_run": true,
+      "output_tokens_first_batch": [
+        [
+          7189,
+          321,
+          460,
+          279,
+          1534,
+          2552,
+          13,
+          220,
+          4310,
+          279,
+          7189,
+          321,
+          460,
+          279,
+          1534,
+          2552
+        ],
+        [
+          7189,
+          321,
+          460,
+          279,
+          1534,
+          2552,
+          13,
+          220,
+          4310,
+          279,
+          7189,
+          321,
+          460,
+          279,
+          1534,
+          2552
+        ],
+        [
+          7189,
+          321,
+          460,
+          279,
+          1534,
+          2552,
+          13,
+          220,
+          4310,
+          279,
+          7189,
+          321,
+          460,
+          279,
+          1534,
+          2552
+        ],
+        [
+          7189,
+          321,
+          460,
+          279,
+          1534,
+          2552,
+          13,
+          220,
+          4310,
+          279,
+          7189,
+          321,
+          460,
+          279,
+          1534,
+          2552
+        ],
+        [
+          7189,
+          321,
+          460,
+          279,
+          1534,
+          2552,
+          13,
+          220,
+          4310,
+          279,
+          7189,
+          321,
+          460,
+          279,
+          1534,
+          2552
+        ],
+        [
+          7189,
+          321,
+          460,
+          279,
+          1534,
+          2552,
+          13,
+          220,
+          4310,
+          279,
+          7189,
+          321,
+          460,
+          279,
+          1534,
+          2552
+        ],
+        [
+          7189,
+          321,
+          460,
+          279,
+          1534,
+          2552,
+          13,
+          220,
+          4310,
+          279,
+          7189,
+          321,
+          460,
+          279,
+          1534,
+          2552
+        ],
+        [
+          7189,
+          321,
+          460,
+          279,
+          1534,
+          2552,
+          13,
+          220,
+          4310,
+          279,
+          7189,
+          321,
+          460,
+          279,
+          1534,
+          2552
+        ]
+      ]
+    }
+  },
+  "arms": {
+    "B0": {
+      "file": "C-B0-S3.json",
+      "build": "vllm-08bdd90/ascend-df2e83b/CANN-9.3.0.P253",
+      "tp": 2,
+      "config": "arm=B0,graph=FULL_DECODE_ONLY,mixkv=off,prefix=on,async=on,max_num_seqs=32,gpu_mem_util=0.75,window=17408",
+      "tok_s": 318.221,
+      "ttft_p95_s": 6.1768,
+      "tpot_p95_s": 0.024159,
+      "e2e_p95_s": 30.8465,
+      "completed": 32,
+      "requests": 32,
+      "failed": 0,
+      "preemptions": 0.0,
+      "kv_peak": 0.1701,
+      "effective_args": {
+        "tensor_parallel_size": "2",
+        "gpu_memory_utilization": "0.75",
+        "max_model_len": "17408",
+        "compilation_config": "{'mode': None",
+        "async_scheduling_effective": "default(True)",
+        "prefix_caching_effective": "default(True)",
+        "mixed_kv_off": true
+      },
+      "ratio_to_B0": 1.0
+    },
+    "B2A": {
+      "file": "C-B2A-S3.json",
+      "build": "vllm-08bdd90/ascend-df2e83b/CANN-9.3.0.P253",
+      "tp": 2,
+      "config": "arm=B2A,graph=FULL_DECODE_ONLY,mixkv=on,prefix=off,async=on,max_num_seqs=32,gpu_mem_util=0.75,window=17408",
+      "tok_s": 324.051,
+      "ttft_p95_s": 6.0285,
+      "tpot_p95_s": 0.02465,
+      "e2e_p95_s": 31.2283,
+      "completed": 32,
+      "requests": 32,
+      "failed": 0,
+      "preemptions": 0.0,
+      "kv_peak": 0.155,
+      "effective_args": {
+        "async_scheduling": "True",
+        "enable_prefix_caching": "False",
+        "tensor_parallel_size": "2",
+        "gpu_memory_utilization": "0.75",
+        "max_model_len": "17408",
+        "compilation_config": "{'mode': None",
+        "additional_config": "{'mixed_kv_cache_config': {'enabled': True",
+        "async_scheduling_effective": "True",
+        "prefix_caching_effective": "False",
+        "mixed_kv_off": false
+      },
+      "ratio_to_B0": 1.0183
+    },
+    "I2A": {
+      "file": "C-I2A-S3.json",
+      "build": "vllm-08bdd90/ascend-df2e83b/CANN-9.3.0.P253",
+      "tp": 2,
+      "config": "arm=I2A,graph=FULL_DECODE_ONLY,mixkv=on,prefix=off,async=on,max_num_seqs=32,gpu_mem_util=0.75,window=17408",
+      "tok_s": 285.24,
+      "ttft_p95_s": 6.3748,
+      "tpot_p95_s": 0.026613,
+      "e2e_p95_s": 33.3238,
+      "completed": 32,
+      "requests": 32,
+      "failed": 0,
+      "preemptions": 0.0,
+      "kv_peak": 0.155,
+      "effective_args": {
+        "async_scheduling": "True",
+        "enable_prefix_caching": "False",
+        "tensor_parallel_size": "2",
+        "gpu_memory_utilization": "0.75",
+        "max_model_len": "17408",
+        "compilation_config": "{'mode': None",
+        "additional_config": "{'mixed_kv_cache_config': {'enabled': True",
+        "async_scheduling_effective": "True",
+        "prefix_caching_effective": "False",
+        "mixed_kv_off": false
+      },
+      "ratio_to_B0": 0.8964
+    }
+  },
+  "page_parity_tp2_totals": {
+    "layers": 128,
+    "kv_tensors": 384,
+    "kv_exact": 384,
+    "kv_elems": 0,
+    "kv_mismatch": 0,
+    "scales_exact": 768,
+    "scales_total": 768,
+    "fixed_exact": 128,
+    "fixed_total": 128,
+    "block_tables_exact": 24,
+    "block_tables_total": 24,
+    "pages_ready": 128,
+    "pages_total": 128
+  },
+  "hccl": {
+    "canonical_equal": true,
+    "exact_equal": true,
+    "sequence_lengths": {
+      "0": 2143,
+      "1": 2143
+    },
+    "count1_fp32_allreduce": {
+      "0": 0,
+      "1": 0
+    },
+    "canonical_sha256": {
+      "0": "e26ef6da7d3a839a7b2121d5f597bdbba0fd93a09e73b295010de1d24b9e3020",
+      "1": "e26ef6da7d3a839a7b2121d5f597bdbba0fd93a09e73b295010de1d24b9e3020"
+    },
+    "output_tokens_equal_parent": true,
+    "trace": {
+      "0": {
+        "decode_records": 31,
+        "graph_replayed": 31,
+        "sync_calls": 31,
+        "sync_total_mean_ms": 4.3419
+      },
+      "1": {
+        "decode_records": 31,
+        "graph_replayed": 31,
+        "sync_calls": 31,
+        "sync_total_mean_ms": 3.3784
+      }
+    }
+  }
+}
