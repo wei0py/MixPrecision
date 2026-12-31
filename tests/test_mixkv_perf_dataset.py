@@ -138,6 +138,12 @@ class MixKVPerfDatasetTest(unittest.TestCase):
         wide = [r | {"nd_tile": 512, "logical_block": 1024, "actual_tile": 512,
                      "compact_static_nd": True, "unpad_gdn": True} for r in rows]
         self.assertEqual(summarize(wide)["nd_tile"], 512)
+        prefill = [r | {"prefill_span": True, "prefill_tile": True, "span_rows": 8192,
+                        "tiled_rows": 4096 if r["path"] == "fused" else 0} for r in wide]
+        self.assertEqual(summarize(prefill)["fused"]["tiled_rows"], [4096] * 3)
+        for key, value in (("span_rows", 0), ("span_rows", 9999999), ("tiled_rows", 0)):
+            with self.assertRaisesRegex(ValueError, "coverage"):
+                summarize([r | {key: value} if r["path"] == "fused" else r for r in prefill])
         with self.assertRaises(ValueError):
             summarize([r | {"async_nd": True} for r in wide])
         asynchronous = [r | {"async_nd": True, "reserve_generation": True} for r in wide]
@@ -214,6 +220,34 @@ class MixKVPerfDatasetTest(unittest.TestCase):
             check(data | {"tasks": tasks[:-1] + [tasks[0]]})
         with self.assertRaises(ValueError):
             check(data | {"tasks": tasks[:-1]})
+
+    def test_holdout_quality(self):
+        cases = runpy.run_path(str(PERF / "holdout_quality.py"))["cases"]
+        score = runpy.run_path(str(ROOT / "dataset/harness/score.py"))["score_item"]
+        rows = list(cases())
+        self.assertEqual(rows, list(cases()))
+        self.assertNotEqual(rows, list(cases(910)))
+        with patch.object(sys, "path", [str(PERF), *sys.path]):
+            route = runpy.run_path(str(PERF / "capacity_quality.py"))["quality_modes"]
+        inputs = [(row, None) for row in rows]
+        self.assertEqual(route(inputs, 32, True), ["int8"] * 12 + ["bf16"] * 16)
+        self.assertEqual(route(inputs, 32, True, True), ["int8"] * 6 + ["bf16"] * 22)
+        self.assertEqual(route([({"requires_event_order": True}, None)], 8, True, True), ["bf16"])
+        self.assertEqual(len({r["id"] for r in rows}), 28)
+        self.assertEqual(sum(bool(r.get("tools")) for r in rows), 16)
+        for r in rows:
+            if r["score"] == "exact":
+                answer = r["expected"]
+                self.assertIn(answer, r["prompt"])
+            else:
+                self.assertIn(json.dumps(r["tools"], sort_keys=True), r["prompt"])
+                calls = r["expected_calls"]
+                answer = json.dumps(calls[0]) if calls else "NO_CALL"
+                if calls:
+                    schema = next(t for t in r["tools"] if t["name"] == calls[0]["name"])
+                    self.assertEqual(set(schema["parameters"]["required"]), set(calls[0]["arguments"]))
+            self.assertTrue(score(r, answer)["ok"])
+            self.assertFalse(score(r, "wrong")["ok"])
 
     def test_steady_task_timing(self):
         check = runpy.run_path(str(PERF / "check_capacity_quality.py"))["task_summary"]

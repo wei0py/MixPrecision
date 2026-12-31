@@ -101,10 +101,17 @@ class CapacityWorker(BudgetWorker):
         min_steps=1,
         capture_map=False,
         direct_fia=False,
+        prefill_span=False,
+        prefill_tile=False,
     ):
         from vllm_ascend.attention.mixed_kv import active_mixed_kv_step
 
         self.select_budget_path(path, batch, batch >= 24)
+        if prefill_span or prefill_tile:
+            if not hasattr(self._mixed_graph, "prefill_tile"):
+                raise RuntimeError("Missing ND prefill patch")
+            self._mixed_graph.prefill_span = prefill_span
+            self._mixed_graph.prefill_tile = prefill_tile
         if direct_fia:
             if not hasattr(self._mixed_graph, "direct_fia"):
                 raise RuntimeError("Missing direct FIA patch")
@@ -169,6 +176,8 @@ class CapacityWorker(BudgetWorker):
                     "extra_calls",
                     "capture",
                     "tail_capture",
+                    "span_rows",
+                    "tiled_rows",
                 )
             }
         )
@@ -196,13 +205,22 @@ def main():
     )
     p.add_argument("--teacher", action="store_true")
     p.add_argument("--long-quality", action="store_true")
+    p.add_argument("--quality-holdout", action="store_true")
     p.add_argument("--protect-tools", action="store_true")
+    p.add_argument(
+        "--protect-order",
+        action="store_true",
+        help="Route tasks declaring a dependence on event order to BF16 KV",
+    )
+    p.add_argument("--holdout-seed", type=int, default=245)
     p.add_argument("--quality-steady", action="store_true")
     p.add_argument("--nd-tile", type=int, choices=(128, 256, 512))
     p.add_argument("--weight-nz", action="store_true")
     p.add_argument("--async-nd", action="store_true")
     p.add_argument("--capture-map", action="store_true")
     p.add_argument("--direct-fia", action="store_true")
+    p.add_argument("--prefill-span", action="store_true")
+    p.add_argument("--prefill-tile", action="store_true")
     p.add_argument("--trace-dir", type=Path)
     p.add_argument("--trace-skip", type=int, default=12)
     p.add_argument("--trace-rows", type=int, nargs=2, metavar=("BF16", "MIXED"))
@@ -225,6 +243,12 @@ def main():
     )
     p.add_argument("--interleave", action="store_true")
     a = p.parse_args()
+    if a.protect_order and not (a.protect_tools and a.quality_holdout):
+        p.error("--protect-order requires --protect-tools and --quality-holdout")
+    if a.holdout_seed != 245 and not a.quality_holdout:
+        p.error("--holdout-seed requires --quality-holdout")
+    if a.quality_holdout and not a.long_quality:
+        p.error("--quality-holdout requires --long-quality")
     if a.quality_steady and (
         not a.long_quality or not a.protect_tools or a.balance_order or a.settle
     ):
@@ -235,6 +259,8 @@ def main():
         p.error("--protect-tools requires --quality")
     if a.long_quality and not a.quality:
         p.error("--long-quality requires --quality")
+    if (a.prefill_tile or a.prefill_span) and not a.compact_static_nd:
+        p.error("Prefill optimizations require --compact-static-nd")
     if a.direct_fia and (a.eager or not a.compact_static_nd):
         p.error("Direct FIA requires compact ND graphs")
     if (a.trace_rows or a.trace_skip != 12) and not a.trace_dir:
@@ -330,6 +356,8 @@ def main():
                 a.min_steps,
                 a.capture_map,
                 a.direct_fia,
+                a.prefill_span,
+                a.prefill_tile,
             ),
         )
         params = SamplingParams(
@@ -383,6 +411,8 @@ def main():
                     a.min_steps,
                     a.capture_map,
                     a.direct_fia,
+                    a.prefill_span,
+                    a.prefill_tile,
                 ),
             )
             prompts = prompts_for(pool, a.length, a.batch)
@@ -436,6 +466,8 @@ def main():
                 weight_nz=a.weight_nz,
                 capture_map=a.capture_map,
                 direct_fia=a.direct_fia,
+                prefill_span=a.prefill_span,
+                prefill_tile=a.prefill_tile,
                 async_nd=a.async_nd,
                 align_prefill=a.align_prefill,
                 eager_only=a.eager,
@@ -479,6 +511,8 @@ def main():
                                 "weight_nz": a.weight_nz,
                                 "capture_map": a.capture_map,
                                 "direct_fia": a.direct_fia,
+                                "prefill_span": a.prefill_span,
+                                "prefill_tile": a.prefill_tile,
                                 "async_nd": a.async_nd,
                                 "align_prefill": a.align_prefill,
                                 "chunk": chunk,

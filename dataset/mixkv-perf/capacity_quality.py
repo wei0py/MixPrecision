@@ -76,10 +76,15 @@ def needle(tokenizer, n, index):
     }, ids
 
 
-def quality_modes(items, batch, protect_tools):
+def quality_modes(items, batch, protect_tools, protect_order=False):
     """Route only from tool declarations before generation, without scoring data."""
     if protect_tools:
-        return ["bf16" if row.get("tools") else "int8" for row, _ in items]
+        return [
+            "bf16"
+            if row.get("tools") or (protect_order and row.get("requires_event_order"))
+            else "int8"
+            for row, _ in items
+        ]
     return [precision(i, batch) for i in range(len(items))]
 
 
@@ -102,6 +107,8 @@ def evaluate(engine, a, pool):
                 a.min_steps,
                 a.capture_map,
                 a.direct_fia,
+                a.prefill_span,
+                a.prefill_tile,
             ),
         )
         params = [
@@ -150,23 +157,31 @@ def evaluate(engine, a, pool):
         )
         background = tok.encode(archive, add_special_tokens=False)
     cases = []
-    for name in (
-        "ruler-niah",
-        "longbench-offline",
-        "bfcl-offline",
-        "tau2-retail-offline",
-    ):
-        for line in (a.quality / f"{name}.jsonl").read_text().splitlines():
-            row = json.loads(line)
-            if row.get("sandbox"):
-                raise ValueError("Offline tasks only")
-            text = row["prompt"]
-            ids = (
-                chat_ids(tok, text)
-                if background is None
-                else extended_ids(tok, text, a.length, background)
+    if a.quality_holdout:
+        from holdout_quality import cases as held_out
+
+        records = held_out(a.holdout_seed)
+    else:
+        records = (
+            json.loads(line)
+            for name in (
+                "ruler-niah",
+                "longbench-offline",
+                "bfcl-offline",
+                "tau2-retail-offline",
             )
-            cases.append((row, ids))
+            for line in (a.quality / f"{name}.jsonl").read_text().splitlines()
+        )
+    for row in records:
+        if row.get("sandbox"):
+            raise ValueError("Offline tasks only")
+        text = row["prompt"]
+        ids = (
+            chat_ids(tok, text)
+            if background is None
+            else extended_ids(tok, text, a.length, background)
+        )
+        cases.append((row, ids))
     if len(cases) != 28:
         raise ValueError("Expected the 28-task offline suite")
     if a.quality_steady:
@@ -183,7 +198,7 @@ def evaluate(engine, a, pool):
             padded = group + items[: a.batch - len(group)]
             prompts = [{"prompt_token_ids": ids} for _, ids in padded]
             modes = quality_modes(
-                padded, a.batch, a.protect_tools and kind == "offline"
+                padded, a.batch, a.protect_tools and kind == "offline", a.protect_order
             )
             outputs = {}
             for path in (
@@ -218,6 +233,8 @@ def evaluate(engine, a, pool):
                     "weight_nz": a.weight_nz,
                     "capture_map": a.capture_map,
                     "direct_fia": a.direct_fia,
+                    "prefill_span": a.prefill_span,
+                    "prefill_tile": a.prefill_tile,
                     "async_nd": a.async_nd,
                     "align_prefill": a.align_prefill,
                     "chunk": a.chunk if a.chunk is not None else a.length // 2,
@@ -226,6 +243,9 @@ def evaluate(engine, a, pool):
                     "kind": kind,
                     "long_quality": a.long_quality,
                     "protect_tools": a.protect_tools,
+                    "quality_holdout": a.quality_holdout,
+                    "protect_order": a.protect_order,
+                    "holdout_seed": a.holdout_seed if a.quality_holdout else None,
                     "calibration_peak": peak,
                     "prompt_range": [
                         min(len(ids) for _, ids in items),
@@ -245,7 +265,7 @@ def measure_tasks(a, cases, run, score_item, peak):
         len(ids) != a.length for _, ids in cases
     ):
         raise ValueError("Expected 28 distinct exact-length tasks")
-    modes = quality_modes(cases, a.batch, True)
+    modes = quality_modes(cases, a.batch, True, a.protect_order)
     paths = ("bf16", "fused")
     stable = {path: [] for path in paths}
     reference = {}
@@ -254,7 +274,13 @@ def measure_tasks(a, cases, run, score_item, peak):
         for path in (
             paths if (turn + a.batch // 8 + a.length // 16384) % 2 == 0 else paths[::-1]
         ):
-            timing = dict(seconds=0.0, capture=0, replay=0, preemptions=0, ids=[])
+            timing = {
+                "seconds": 0.0,
+                "capture": 0,
+                "replay": 0,
+                "preemptions": 0,
+                "ids": [],
+            }
             outputs = []
             for start in range(0, len(cases), a.batch):
                 prompts = [
@@ -286,13 +312,13 @@ def measure_tasks(a, cases, run, score_item, peak):
             ]
             stable[path].append(timing)
     tasks = [
-        dict(
-            benchmark=row["benchmark"],
-            precision=modes[i],
-            bf16=scores["bf16"][i],
-            fused=scores["fused"][i],
-            exact=reference["bf16"][i] == reference["fused"][i],
-        )
+        {
+            "benchmark": row["benchmark"],
+            "precision": modes[i],
+            "bf16": scores["bf16"][i],
+            "fused": scores["fused"][i],
+            "exact": reference["bf16"][i] == reference["fused"][i],
+        }
         for i, (row, _) in enumerate(cases)
     ]
     report = {
@@ -308,8 +334,12 @@ def measure_tasks(a, cases, run, score_item, peak):
             "capture_map",
             "async_nd",
             "direct_fia",
+            "prefill_span",
+            "prefill_tile",
             "align_prefill",
             "protect_tools",
+            "quality_holdout",
+            "protect_order",
             "long_quality",
             "unpad_gdn",
             "compact_static_nd",
@@ -320,6 +350,7 @@ def measure_tasks(a, cases, run, score_item, peak):
         chunk=a.chunk or a.length // 2,
         calibration_peak=peak,
         steady=stable,
+        holdout_seed=a.holdout_seed if a.quality_holdout else None,
         prompt_range=[
             min(len(ids) for _, ids in cases),
             max(len(ids) for _, ids in cases),

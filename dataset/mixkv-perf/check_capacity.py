@@ -41,6 +41,8 @@ def summarize(rows):
             ("weight_nz", False),
             ("capture_map", False),
             ("direct_fia", False),
+            ("prefill_span", False),
+            ("prefill_tile", False),
             ("async_nd", False),
             ("align_prefill", False),
             ("physical_units", capacity),
@@ -140,6 +142,20 @@ def summarize(rows):
         if "last_first_s" in rows[0]:
             for key in ("last_first_s", "tail_s"):
                 values[key] = [r[key] for r in series]
+        for option, key in (
+            ("prefill_span", "span_rows"),
+            ("prefill_tile", "tiled_rows"),
+        ):
+            if options[option]:
+                counts = [r[key] for r in series]
+                active = option == "prefill_span" or path == "fused"
+                if (
+                    any(not 0 < v <= length * batch for v in counts)
+                    if active
+                    else any(counts)
+                ):
+                    raise ValueError("Unexpected prefill coverage")
+                values[key] = counts
         if options["settle"]:
             values["captures"] = [r["capture"] + r["tail_capture"] for r in series]
             if any(values["captures"]) or len(set(values["replay"])) != 1:
@@ -196,6 +212,8 @@ def read_log(log):
                         "weight_nz",
                         "capture_map",
                         "direct_fia",
+                        "prefill_span",
+                        "prefill_tile",
                         "async_nd",
                         "align_prefill",
                     )

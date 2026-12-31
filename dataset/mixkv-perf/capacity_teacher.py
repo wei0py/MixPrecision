@@ -90,6 +90,8 @@ def evaluate(engine, a, pool):
                 a.min_steps,
                 a.capture_map,
                 a.direct_fia,
+                a.prefill_span,
+                a.prefill_tile,
             ),
         )
         if target is not None:
@@ -142,6 +144,8 @@ def evaluate(engine, a, pool):
                         "weight_nz": a.weight_nz,
                         "capture_map": a.capture_map,
                         "direct_fia": a.direct_fia,
+                        "prefill_span": a.prefill_span,
+                        "prefill_tile": a.prefill_tile,
                         "async_nd": a.async_nd,
                         "align_prefill": a.align_prefill,
                         "unpad_gdn": a.unpad_gdn,

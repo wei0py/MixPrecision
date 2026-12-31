@@ -3,8 +3,8 @@
 import argparse
 import json
 import math
-from statistics import median
 from pathlib import Path
+from statistics import median
 
 
 def summarize(record, *, steady=False):
@@ -17,6 +17,10 @@ def summarize(record, *, steady=False):
         and record.get("prompt_range") != [record["length"]] * 2
     ):
         raise ValueError("Expected exact-length quality prompts")
+    if record.get("protect_order") and not (
+        record.get("protect_tools") and record.get("quality_holdout")
+    ):
+        raise ValueError("Invalid event-order policy")
     batch = record.get("batch", 8)
     if batch not in (8, 16, 24, 32) or record["kind"] not in ("offline", "retrieval"):
         raise ValueError("Unknown batch or task type")
@@ -26,7 +30,14 @@ def summarize(record, *, steady=False):
     for i, r in enumerate(rows):
         high = i % batch < batch // 4
         if record.get("protect_tools") and record["kind"] == "offline":
-            high = r["benchmark"] in ("bfcl-offline", "tau2-retail-offline")
+            high = r["benchmark"] in (
+                "bfcl-offline",
+                "tau2-retail-offline",
+                "room",
+                "parcel",
+            )
+            if record.get("protect_order") and r["benchmark"] == "latest":
+                high = True
         if r["precision"] != ("bf16" if high else "int8"):
             raise ValueError("Unexpected KV assignment")
         if any(type(r[k]) is not bool for k in ("bf16", "fused", "exact")):
@@ -43,9 +54,24 @@ def summarize(record, *, steady=False):
             "lost": sum(r["bf16"] and not r["fused"] for r in group),
             "gained": sum(r["fused"] and not r["bf16"] for r in group),
         }
+    composition = {k: v["completed"] for k, v in summary.items()}
+    if (
+        record.get("quality_holdout")
+        and record["kind"] == "offline"
+        and (
+            not record.get("long_quality")
+            or composition != {"seal": 6, "latest": 6, "room": 8, "parcel": 8}
+        )
+    ):
+        raise ValueError("Unexpected holdout composition")
     return {
         "length": record["length"],
         "calibration_peak": record.get("calibration_peak"),
+        "quality_holdout": record.get("quality_holdout", False),
+        "protect_order": record.get("protect_order", False),
+        "holdout_seed": record.get(
+            "holdout_seed", 245 if record.get("quality_holdout") else None
+        ),
         "protect_tools": record.get("protect_tools", False),
         "long_quality": record.get("long_quality", False),
         "prompt_range": record.get("prompt_range"),
@@ -59,6 +85,8 @@ def summarize(record, *, steady=False):
         "weight_nz": record.get("weight_nz", False),
         "capture_map": record.get("capture_map", False),
         "direct_fia": record.get("direct_fia", False),
+        "prefill_span": record.get("prefill_span", False),
+        "prefill_tile": record.get("prefill_tile", False),
         "chunk": record.get("chunk", record["length"] // 2),
         "align_prefill": record.get("align_prefill", False),
         "async_nd": record.get("async_nd", False),
@@ -83,6 +111,9 @@ def check(path):
             "length",
             "long_quality",
             "protect_tools",
+            "protect_order",
+            "holdout_seed",
+            "quality_holdout",
             "calibration_peak",
             "batch",
             "resident",
@@ -94,6 +125,8 @@ def check(path):
             "weight_nz",
             "capture_map",
             "direct_fia",
+            "prefill_span",
+            "prefill_tile",
             "async_nd",
             "chunk",
             "align_prefill",
@@ -140,12 +173,16 @@ def task_summary(record):
         ),
         steady=True,
     )
-    if {k: v["completed"] for k, v in result["summary"].items()} != {
+    expected = {
         "bfcl-offline": 8,
         "tau2-retail-offline": 8,
         "ruler-niah": 6,
         "longbench-offline": 6,
-    }:
+    }
+    if (
+        not record.get("quality_holdout")
+        and {k: v["completed"] for k, v in result["summary"].items()} != expected
+    ):
         raise ValueError("Unexpected suite composition")
     result.update(
         kind="task_time",
