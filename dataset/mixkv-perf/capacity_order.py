@@ -28,3 +28,10 @@ def generate_ordered(engine, prompts, params, balanced):
     for i, output in zip(order, outputs, strict=True):
         original[i] = output
     return original
+
+
+def rotate_prompts(prompts, shift):
+    """Move prompts only. Keep precision attached to queue positions."""
+    if not 0 <= shift < len(prompts):
+        raise ValueError("Invalid prompt shift")
+    return prompts[shift:] + prompts[:shift] if shift else prompts

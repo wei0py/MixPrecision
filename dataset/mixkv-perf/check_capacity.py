@@ -38,6 +38,7 @@ def summarize(rows):
             ("interleave", False),
             ("balance_order", False),
             ("active_limit", 32),
+            ("prompt_shift", 0),
             ("bf16_requests", None),
             ("state_ids", False),
             ("weight_nz", False),
@@ -46,6 +47,7 @@ def summarize(rows):
             ("prefill_span", False),
             ("prefill_tile", False),
             ("fresh_kv", False),
+            ("paired_kv", False),
             ("async_nd", False),
             ("align_prefill", False),
             ("physical_units", capacity),
@@ -66,6 +68,8 @@ def summarize(rows):
         and options["compact_static_nd"]
     ):
         raise ValueError("Expected compact GDN and generation reservation")
+    if not 0 <= options["prompt_shift"] < batch:
+        raise ValueError("Invalid prompt shift")
     high = options["bf16_requests"]
     if high is not None and (
         type(high) is not int
@@ -189,6 +193,19 @@ def summarize(rows):
                 ):
                     raise ValueError("Fresh KV coverage exceeds INT8 assignment")
                 values[key] = counts
+        if options["paired_kv"]:
+            if (
+                not options["capture_map"]
+                or not options["direct_fia"]
+                or any(
+                    not (0 < r["paired_replay"] <= r["replay"])
+                    if path == "fused"
+                    else r["paired_replay"] != 0
+                    for r in series
+                )
+            ):
+                raise ValueError("Unexpected paired KV replay coverage")
+            values["paired_replay"] = [r["paired_replay"] for r in series]
         if options["settle"]:
             values["captures"] = [r["capture"] + r["tail_capture"] for r in series]
             if any(values["captures"]) or len(set(values["replay"])) != 1:
@@ -244,12 +261,14 @@ def read_log(log):
                         "eager_only",
                         "balance_order",
                         "active_limit",
+                        "prompt_shift",
                         "weight_nz",
                         "capture_map",
                         "direct_fia",
                         "prefill_span",
                         "prefill_tile",
                         "fresh_kv",
+                        "paired_kv",
                         "async_nd",
                         "align_prefill",
                     )
@@ -285,6 +304,7 @@ def compare(rows, reference):
         "mib",
         "chunk",
         "interleave",
+        "prompt_shift",
         "eager_only",
     ):
         if a[key] != b[key]:

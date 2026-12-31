@@ -1,0 +1,139 @@
+diff --git a/tests/e2e/nightly/single_node/ops/singlecard_ops/triton/test_nd_short_rows.py b/tests/e2e/nightly/single_node/ops/singlecard_ops/triton/test_nd_short_rows.py
+index 8445709..716d3e0 100644
+--- a/tests/e2e/nightly/single_node/ops/singlecard_ops/triton/test_nd_short_rows.py
++++ b/tests/e2e/nightly/single_node/ops/singlecard_ops/triton/test_nd_short_rows.py
+@@ -103,3 +103,28 @@ def test_tiled_prefill():
+             restored[old:] = x.index_select(0, rows)
+             torch.testing.assert_close(cache, expected, rtol=0, atol=0)
+             torch.testing.assert_close(fresh, restored, rtol=0, atol=0)
++
++
++def test_paired_write():
++    from vllm_ascend.attention.experimental_nd import paired_write
++
++    torch.manual_seed(298)
++    for n, h in [(8, 4), (16, 4), (24, 6), (24, 12), (32, 8)]:
++        key = torch.randn(n, 8, 256, device="npu", dtype=torch.bfloat16)[:, :4]
++        value = torch.randn(n, 4, 512, device="npu", dtype=torch.bfloat16)[:, :, :256]
++        inv = [torch.rand(1, 4, 256, device="npu", dtype=torch.bfloat16) * 100 for _ in range(2)]
++        low = [torch.randint(-128, 128, (4*n, 1024), device="npu", dtype=torch.int8) for _ in range(2)]
++        full = [x.view(torch.bfloat16).reshape(-1, 1024) for x in low]
++        hs = torch.randperm(n, device="npu")[:h].contiguous()
++        ls = (2*n + torch.randperm(2*n, device="npu")[:n-h]).contiguous()
++        plans = [(False, slice(0, h), hs), (True, slice(h, n), ls)]
++        assert not paired_write(key, value, inv, full, low, plans[::-1])
++        assert not paired_write(key, value, inv, full, low, [(False, hs, hs), plans[1]])
++        expected = [x.clone() for x in low]
++        for x, i, dst in zip((key, value), inv, expected):
++            dst.view(torch.bfloat16).reshape(-1, 1024).index_copy_(0, hs, x[:h].reshape(h, 1024))
++            data = (x[h:] * i).round().clamp(-128, 127).to(torch.int8)
++            dst.index_copy_(0, ls, data.reshape(-1, 1024))
++        assert paired_write(key, value, inv, full, low, plans)
++        for x, ref in zip(low, expected):
++            torch.testing.assert_close(x, ref, atol=0, rtol=0)
+diff --git a/vllm_ascend/attention/experimental_nd.py b/vllm_ascend/attention/experimental_nd.py
+index c42316a..0358a67 100644
+--- a/vllm_ascend/attention/experimental_nd.py
++++ b/vllm_ascend/attention/experimental_nd.py
+@@ -27,6 +27,41 @@ def append(key, value, ik, iv, pk, pv, slots):
+     _write[(key.shape[0],)](key, value, ik, iv, pk, pv, slots, key.shape[1] * key.shape[2])
+
+
++@triton.jit
++def _paired_write(k, v, ik, iv, full_k, full_v, low_k, low_v, high_slots, low_slots,
++                  HIGH: tl.constexpr, KSTEP: tl.constexpr, VSTEP: tl.constexpr,
++                  KHEAD: tl.constexpr, VHEAD: tl.constexpr):
++    row = tl.program_id(0)
++    col = tl.arange(0, 1024)
++    key = tl.load(k + row * KSTEP + (col // 256) * KHEAD + col % 256)
++    value = tl.load(v + row * VSTEP + (col // 256) * VHEAD + col % 256)
++    if row < HIGH:
++        dst = tl.load(high_slots + row).to(tl.int64) * 1024 + col
++        tl.store(full_k + dst, key)
++        tl.store(full_v + dst, value)
++    else:
++        dst = tl.load(low_slots + row - HIGH).to(tl.int64) * 1024 + col
++        tl.store(low_k + dst, _codes(key, tl.load(ik + col)))
++        tl.store(low_v + dst, _codes(value, tl.load(iv + col)))
++
++
++def paired_write(key, value, inv, full, low, plans):
++    """Write a BF16 run followed by an INT8 run to disjoint packed units."""
++    if len(plans) != 2 or plans[0][0] or not plans[1][0]:
++        return False
++    high_slots, low_slots = plans[0][2], plans[1][2]
++    high = high_slots.numel()
++    total = high + low_slots.numel()
++    if (plans[0][1] != slice(0, high) or plans[1][1] != slice(high, total)
++            or not high_slots.is_contiguous() or not low_slots.is_contiguous()
++            or any(x.shape[0] < total or x.shape[1:] != (4, 256) or x.stride(-1) != 1
++                   or x.dtype != torch.bfloat16 for x in (key, value))):
++        return False
++    _paired_write[(total,)](key, value, *inv, *full, *low, high_slots, low_slots, high,
++                             key.stride(0), value.stride(0), key.stride(1), value.stride(1))
++    return True
++
++
+ def views(cache, low):
+     n, block, heads, size = cache.shape
+     pitch = cache.stride(0) // 1024
+@@ -355,13 +390,19 @@ def forward_nd(impl, step, query, key, value, caches, metadata, output):
+                 h = data if src is None else flat.index_select(0, src).view(-1, 4, 256)
+                 history.append(h.bfloat16() * s if low else h)
+             _prefill_attention(impl, query, history, output, plan, metadata.attn_mask, span)
++    paired = (packed and getattr(step, "_paired_kv", False) and hasattr(step, "_paged_plans")
++              and paired_write(key, value, inv, planes(False), planes(True), plans))
++    if paired:
++        step._paired_layers = getattr(step, "_paired_layers", 0) + 1
+     for low, idx, loc, table, lens in plans:
+-        k, v, q = (x[idx].contiguous() for x in (key, value, query))
++        if not paired:
++            k, v = (x[idx].contiguous() for x in (key, value))
++        q = query[idx].contiguous()
+         tile = (step.packed.c8_tile if low else block // 2) if packed else 128
+         pages = [flat.view(-1, tile, 1024) for flat in planes(low)]
+-        if low:
++        if low and not paired:
+             append(k, v, *inv, *pages, loc)
+-        else:
++        elif not paired:
+             npu.npu_scatter_pa_kv_cache(key=k, value=v, key_cache=pages[0].view(-1, tile, 4, 256),
+                                         value_cache=pages[1].view(-1, tile, 4, 256), slot_mapping=loc,
+                                         cache_mode="Norm")
+diff --git a/vllm_ascend/attention/mixed_decode_graph.py b/vllm_ascend/attention/mixed_decode_graph.py
+index 2e8ef7c..6b3c50a 100644
+--- a/vllm_ascend/attention/mixed_decode_graph.py
++++ b/vllm_ascend/attention/mixed_decode_graph.py
+@@ -267,6 +267,7 @@ class MixedDecodeGraph:
+         self.prefill_tile = False
+         self.fresh_kv = False
+         self.bf16_requests = None
++        self.paired_kv = self.paired_capture = False
+         self.warm = 0
+         self.signature = None
+         self.layer_count = sum(hasattr(layer, "self_attn") for layer in self.layers)
+@@ -474,6 +475,7 @@ class MixedDecodeGraph:
+                     step._paged_plans = self.plans
+                     step._split_fia = self.split_fia
+                     step._direct_fia = self.direct_fia
++                    step._paired_kv = self.paired_kv
+                 else:
+                     self.desc = desc.clone()
+                     self.graph = torch.npu.NPUGraph()
+@@ -484,6 +486,7 @@ class MixedDecodeGraph:
+                     self.output = self.forward(**self.kw)
+                 if step.attention_layers != 8 or getattr(step, "_graph_layers", 0) != 8:
+                     raise RuntimeError("Expected eight captured attention layers")
++                self.paired_capture = getattr(step, "_paired_layers", 0) == 8
+                 self.counts["tail_capture" if self.tail else "capture"] += 1
+             else:
+                 for k, x in kwargs.items():
+@@ -514,6 +517,8 @@ class MixedDecodeGraph:
+             self.graph.replay()
+             if self.paged:
+                 self.graph.update(self.update_stream, tasks)
++            if self.paired_capture:
++                self.counts["paired_replay"] = self.counts.get("paired_replay", 0) + 1
+             self.counts["replay"] += 1
+             if self.tail:
+                 self.counts["tail_replay"] += 1

@@ -65,6 +65,9 @@ class MixKVPerfDatasetTest(unittest.TestCase):
             mod["balanced_order"](6)
         with self.assertRaises(ValueError):
             mod["balanced_order"](24, 7)
+        self.assertEqual(mod["rotate_prompts"]([1, 2, 3, 4], 2), [3, 4, 1, 2])
+        with self.assertRaises(ValueError):
+            mod["rotate_prompts"]([1, 2], 2)
         self.assertEqual(mod["balanced_order"](24, 4),
                          [*range(4), *range(6, 18), 4, 5, *range(18, 24)])
         for count in (8, 16, 24, 32):
@@ -151,6 +154,12 @@ class MixKVPerfDatasetTest(unittest.TestCase):
         self.assertEqual(summarize(fresh)["fused"]["fresh_rows"], [4096] * 3)
         half = [r | {"bf16_requests": 4} for r in fresh]
         self.assertEqual(summarize(half)["bf16_requests"], 4)
+        paired = [r | {"capture_map": True, "direct_fia": True, "paired_kv": True,
+                       "paired_replay": 80 if r["path"] == "fused" else 0} for r in half]
+        self.assertEqual(summarize(paired)["fused"]["paired_replay"], [80] * 3)
+        for path, n in (("fused", 0), ("fused", 81), ("bf16", 1)):
+            with self.assertRaisesRegex(ValueError, "paired KV"):
+                summarize([r | {"paired_replay": n} if r["path"] == path else r for r in paired])
         for change in ({"bf16_requests": 8}, {"bf16_requests": 0}, {"balance_order": 2},
                        {"interleave": True}, {"bf16_requests": True}):
             with self.assertRaisesRegex(ValueError, "BF16 group"):
@@ -195,6 +204,8 @@ class MixKVPerfDatasetTest(unittest.TestCase):
         self.assertEqual(compare(candidate, rows)["bf16"]["exact_vs_reference"], [8, 8, 7])
         with self.assertRaises(ValueError):
             compare([r | {"chunk": 2048} for r in candidate], rows)
+        with self.assertRaisesRegex(ValueError, "prompt_shift"):
+            compare([r | {"prompt_shift": 4} for r in candidate], rows)
         with self.assertRaises(ValueError):
             summarize(candidate[:-1] + [candidate[-1] | {"resident_graphs": 13}])
         with self.assertRaises(ValueError):
@@ -237,6 +248,13 @@ class MixKVPerfDatasetTest(unittest.TestCase):
                   "bf16": i != 3, "fused": i != 4, "exact": i not in (3, 4)} for i in range(24)]
         data = {"tasks": tasks, "kind": "retrieval", "length": 16384, "replay": {}}
         result = check(data)["summary"]["needle"]
+        shifted = [r | {"precision": "bf16" if 2 <= i % 8 < 6 else "int8"}
+                   for i, r in enumerate(tasks)]
+        custom = data | {"tasks": shifted, "prompt_shift": 2, "bf16_requests": 4, "compact_static_nd": True}
+        self.assertEqual(check(custom)["summary"]["needle"]["int8"], 12)
+        for change in ({"prompt_shift": 0}, {"prompt_shift": 8}, {"bf16_requests": 2}):
+            with self.assertRaises(ValueError):
+                check(custom | change)
         self.assertEqual((result["bf16"], result["fused"]), (23, 23))
         self.assertEqual((result["lost"], result["gained"]), (1, 1))
         with self.assertRaises(ValueError):

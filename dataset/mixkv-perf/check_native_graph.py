@@ -52,6 +52,8 @@ def compare(native_log, capacity_log):
         or any(f"{k!r}: {v!r}," not in startup[0] for k, v in expected.items())
     ):
         raise ValueError("Unexpected native graph startup configuration")
+    if summary["prompt_shift"]:
+        raise ValueError("Native graph requires the original prompt order")
     if summary["bf16_requests"] is not None:
         raise ValueError("Native comparison expects the quarter-BF16 queue")
     for r in rows:

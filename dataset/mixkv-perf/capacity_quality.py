@@ -5,7 +5,7 @@ import random
 import sys
 import time
 
-from capacity_order import generate_ordered
+from capacity_order import generate_ordered, rotate_prompts
 from run_budget import precision, prompts_for
 
 
@@ -131,6 +131,7 @@ def evaluate(engine, a, pool):
                 a.prefill_tile,
                 a.fresh_kv,
                 a.bf16_requests,
+                a.paired_kv,
             ),
         )
         params = [
@@ -230,6 +231,7 @@ def evaluate(engine, a, pool):
             group = items[start : start + a.batch]
             # Pad only the final partial batch. Exclude padding when scoring.
             padded = group + items[: a.batch - len(group)]
+            padded = rotate_prompts(padded, a.prompt_shift)
             prompts = [{"prompt_token_ids": ids} for _, ids in padded]
             modes = quality_modes(
                 padded,
@@ -245,12 +247,13 @@ def evaluate(engine, a, pool):
                 outputs[path], count = run(path, prompts, modes=modes)
                 replays[path] += count
             for i, (row, _) in enumerate(group):
-                base, new = outputs["bf16"][i], outputs["fused"][i]
+                position = (i - a.prompt_shift) % a.batch
+                base, new = outputs["bf16"][position], outputs["fused"][position]
                 results.append(
                     {
                         "benchmark": row["benchmark"],
                         "id": row["id"],
-                        "precision": modes[i],
+                        "precision": modes[position],
                         "bf16": score_item(row, base)["ok"],
                         "fused": score_item(row, new)["ok"],
                         "exact": base == new,
@@ -275,6 +278,8 @@ def evaluate(engine, a, pool):
                     "prefill_tile": a.prefill_tile,
                     "fresh_kv": a.fresh_kv,
                     "bf16_requests": a.bf16_requests,
+                    "paired_kv": a.paired_kv,
+                    "prompt_shift": a.prompt_shift,
                     "async_nd": a.async_nd,
                     "align_prefill": a.align_prefill,
                     "chunk": a.chunk if a.chunk is not None else a.length // 2,
@@ -377,6 +382,7 @@ def measure_tasks(a, cases, run, score_item, peak):
             "prefill_span",
             "prefill_tile",
             "fresh_kv",
+            "paired_kv",
             "align_prefill",
             "protect_tools",
             "quality_holdout",

@@ -5,7 +5,7 @@ import json
 import time
 from pathlib import Path
 
-from capacity_order import generate_ordered
+from capacity_order import generate_ordered, rotate_prompts
 from run_budget import BudgetWorker, metrics, precision, prompts_for
 
 
@@ -105,6 +105,7 @@ class CapacityWorker(BudgetWorker):
         prefill_tile=False,
         fresh_kv=False,
         bf16_requests=None,
+        paired_kv=False,
     ):
         from vllm_ascend.attention.mixed_kv import active_mixed_kv_step
 
@@ -113,6 +114,10 @@ class CapacityWorker(BudgetWorker):
             if not hasattr(self._mixed_graph, "bf16_requests"):
                 raise RuntimeError("Missing custom BF16 group support")
             self._mixed_graph.bf16_requests = bf16_requests
+        if paired_kv and path == "fused":
+            if not hasattr(self._mixed_graph, "paired_kv"):
+                raise RuntimeError("Missing paired KV backend patch")
+            self._mixed_graph.paired_kv = True
         if prefill_span or prefill_tile:
             if not hasattr(self._mixed_graph, "prefill_tile"):
                 raise RuntimeError("Missing ND prefill patch")
@@ -188,6 +193,7 @@ class CapacityWorker(BudgetWorker):
                     "span_rows",
                     "tiled_rows",
                     "fresh_rows",
+                    "paired_replay",
                 )
             }
         )
@@ -257,7 +263,9 @@ def main():
         help="BF16 requests per group of one-quarter BF16 and three-quarters INT8",
     )
     p.add_argument("--active-limit", type=int, default=32)
+    p.add_argument("--paired-kv", action="store_true")
     p.add_argument("--bf16-requests", type=int)
+    p.add_argument("--prompt-shift", type=int, default=0)
     p.add_argument("--interleave", action="store_true")
     a = p.parse_args()
     if a.single_gate and not a.short_events:
@@ -318,6 +326,15 @@ def main():
         p.error("Async ND requires --unpad-gdn and --reserve-generation")
     if a.state_ids and not (a.unpad_gdn and a.reserve_generation):
         p.error("Extra state IDs require --unpad-gdn and --reserve-generation")
+    if a.prompt_shift and (
+        not 0 < a.prompt_shift < a.batch
+        or a.protect_tools
+        or a.trace_dir
+        or a.probe_state
+    ):
+        p.error("Prompt shift applies only to a fixed queue or teacher run")
+    if a.paired_kv and (not a.capture_map or not a.direct_fia or a.probe_state):
+        p.error("Paired KV requires direct FIA and captured map")
     if a.bf16_requests is not None and (
         not 0 < a.bf16_requests < a.batch
         or a.interleave
@@ -405,6 +422,7 @@ def main():
                 a.prefill_tile,
                 a.fresh_kv,
                 a.bf16_requests,
+                a.paired_kv,
             ),
         )
         params = SamplingParams(
@@ -462,9 +480,12 @@ def main():
                     a.prefill_tile,
                     a.fresh_kv,
                     a.bf16_requests,
+                    a.paired_kv,
                 ),
             )
-            prompts = prompts_for(pool, a.length, a.batch)
+            prompts = rotate_prompts(
+                prompts_for(pool, a.length, a.batch), a.prompt_shift
+            )
             params = [
                 SamplingParams(
                     temperature=0,
@@ -519,6 +540,7 @@ def main():
                 prefill_tile=a.prefill_tile,
                 fresh_kv=a.fresh_kv,
                 bf16_requests=a.bf16_requests,
+                paired_kv=a.paired_kv,
                 async_nd=a.async_nd,
                 align_prefill=a.align_prefill,
                 eager_only=a.eager,
@@ -527,6 +549,7 @@ def main():
                 settle=a.settle,
                 chunk=chunk,
                 interleave=a.interleave,
+                prompt_shift=a.prompt_shift,
                 balance_order=a.balance_order,
                 active_limit=a.active_limit,
                 path=path,
@@ -568,6 +591,8 @@ def main():
                                 "prefill_tile": a.prefill_tile,
                                 "fresh_kv": a.fresh_kv,
                                 "bf16_requests": a.bf16_requests,
+                                "paired_kv": a.paired_kv,
+                                "prompt_shift": a.prompt_shift,
                                 "async_nd": a.async_nd,
                                 "align_prefill": a.align_prefill,
                                 "chunk": chunk,

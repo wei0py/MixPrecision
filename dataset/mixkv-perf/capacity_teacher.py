@@ -3,7 +3,7 @@
 import hashlib
 import json
 
-from capacity_order import generate_ordered
+from capacity_order import generate_ordered, rotate_prompts
 from run_budget import precision, prompts_for
 
 
@@ -72,7 +72,7 @@ def install(runner, prompts, targets, *, check_schedule=False):
 def evaluate(engine, a, pool):
     from vllm import SamplingParams
 
-    prompts = prompts_for(pool, a.length, a.batch)
+    prompts = rotate_prompts(prompts_for(pool, a.length, a.batch), a.prompt_shift)
     target = None
     for path, steps in (
         ("bf16", 4),
@@ -94,6 +94,7 @@ def evaluate(engine, a, pool):
                 a.prefill_tile,
                 a.fresh_kv,
                 a.bf16_requests,
+                a.paired_kv,
             ),
         )
         if target is not None:
@@ -150,6 +151,8 @@ def evaluate(engine, a, pool):
                         "prefill_tile": a.prefill_tile,
                         "fresh_kv": a.fresh_kv,
                         "bf16_requests": a.bf16_requests,
+                        "paired_kv": a.paired_kv,
+                        "prompt_shift": a.prompt_shift,
                         "async_nd": a.async_nd,
                         "align_prefill": a.align_prefill,
                         "unpad_gdn": a.unpad_gdn,
@@ -160,6 +163,7 @@ def evaluate(engine, a, pool):
                         "matched_schedule": schedule == reference_schedule,
                         "active": stats["active"],
                         "fresh_rows": stats["fresh_rows"],
+                        "paired_replay": stats["paired_replay"],
                         "chunk": a.chunk if a.chunk is not None else a.length // 2,
                         "replay": stats["replay"],
                     }

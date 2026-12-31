@@ -47,6 +47,9 @@ def summarize(record, *, steady=False):
     batch = record.get("batch", 8)
     if batch not in (8, 16, 24, 32) or record["kind"] not in ("offline", "retrieval"):
         raise ValueError("Unknown batch or task type")
+    shift = record.get("prompt_shift", 0)
+    if not 0 <= shift < batch or (shift and record.get("protect_tools")):
+        raise ValueError("Invalid quality prompt shift")
     count = record.get("bf16_requests")
     if count is not None and (
         type(count) is not int
@@ -60,7 +63,7 @@ def summarize(record, *, steady=False):
     if len(rows) != expected or len({r["id"] for r in rows}) != expected:
         raise ValueError("Missing or duplicate task")
     for i, r in enumerate(rows):
-        high = i % batch < (batch // 4 if count is None else count)
+        high = (i - shift) % batch < (batch // 4 if count is None else count)
         if record.get("protect_tools") and record["kind"] == "offline":
             high = r["benchmark"] in (
                 "bfcl-offline",
@@ -119,6 +122,7 @@ def summarize(record, *, steady=False):
         "prompt_range": record.get("prompt_range"),
         "batch": batch,
         "bf16_requests": count,
+        "prompt_shift": shift,
         "kind": record["kind"],
         "resident": record.get("resident", 12),
         "min_steps": record.get("min_steps", 1),
@@ -131,6 +135,7 @@ def summarize(record, *, steady=False):
         "prefill_span": record.get("prefill_span", False),
         "prefill_tile": record.get("prefill_tile", False),
         "fresh_kv": record.get("fresh_kv", False),
+        "paired_kv": record.get("paired_kv", False),
         "chunk": record.get("chunk", record["length"] // 2),
         "align_prefill": record.get("align_prefill", False),
         "async_nd": record.get("async_nd", False),
@@ -166,6 +171,7 @@ def check(path):
             "nd_tile",
             "balance_order",
             "bf16_requests",
+            "prompt_shift",
             "state_ids",
             "weight_nz",
             "capture_map",
@@ -173,6 +179,7 @@ def check(path):
             "prefill_span",
             "prefill_tile",
             "fresh_kv",
+            "paired_kv",
             "async_nd",
             "chunk",
             "align_prefill",
