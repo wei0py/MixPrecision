@@ -5,7 +5,7 @@ import random
 from holdout_quality import request_case, tool
 
 
-def cases(seed=286):
+def cases(seed=286, *, short_events=False):
     rng = random.Random(seed)
     writes = [
         tool("publish", "Publish a draft exhibit.", exhibit="string"),
@@ -78,7 +78,7 @@ def cases(seed=286):
     for i in range(6):
         actions = []
         active = set()
-        for _ in range(36):
+        for _ in range(5 + i if short_events else 36):
             code = rng.choice("ABCDEFGH")
             if code in active:
                 active.remove(code)

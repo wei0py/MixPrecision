@@ -22,6 +22,9 @@ def summarize(record, *, steady=False):
     ):
         raise ValueError("Invalid event-order policy")
     transfer = record.get("transfer_suite", False)
+    short = record.get("short_events", False)
+    if type(short) is not bool or (short and not transfer):
+        raise ValueError("Invalid short-event suite")
     readonly = record.get("allow_readonly_int8", False)
     if (
         type(transfer) is not bool
@@ -89,6 +92,7 @@ def summarize(record, *, steady=False):
         raise ValueError("Unexpected transfer suite composition")
     return {
         "transfer_suite": transfer,
+        "short_events": short,
         "allow_readonly_int8": readonly,
         "length": record["length"],
         "calibration_peak": record.get("calibration_peak"),

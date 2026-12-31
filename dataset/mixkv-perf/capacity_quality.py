@@ -180,7 +180,9 @@ def evaluate(engine, a, pool):
     if a.transfer_suite:
         from transfer_quality import cases as transfer_cases
 
-        records = transfer_cases()
+        records = transfer_cases(
+            289 if a.short_events else 286, short_events=a.short_events
+        )
     elif a.quality_holdout:
         from holdout_quality import cases as held_out
 
@@ -366,6 +368,7 @@ def measure_tasks(a, cases, run, score_item, peak):
             "protect_tools",
             "quality_holdout",
             "transfer_suite",
+            "short_events",
             "allow_readonly_int8",
             "protect_order",
             "long_quality",

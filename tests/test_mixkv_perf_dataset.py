@@ -311,6 +311,12 @@ class MixKVPerfDatasetTest(unittest.TestCase):
         check = runpy.run_path(str(PERF / "check_capacity_quality.py"))["summarize"]
         suite = cases()
         self.assertEqual(suite, cases())
+        short = cases(289, short_events=True)
+        self.assertEqual(sorted(len(r["prompt"].splitlines()[1].split(", "))
+                                for r in short if r["benchmark"] == "gates"),
+                         list(range(5, 11)))
+        self.assertNotEqual({r["expected"] for r in suite if r["benchmark"] == "join"},
+                            {r["expected"] for r in short if r["benchmark"] == "join"})
         self.assertEqual(len({r["id"] for r in suite}), 28)
         for item in suite:
             if item["score"] == "exact":
