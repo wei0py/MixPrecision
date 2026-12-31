@@ -1,7 +1,7 @@
 {
   "milestone": "PR #69 M7 TP2 rank metadata consensus and native INT8 sidecar HBM budget",
   "backend_branch": "goal/pr69-m7-tp2-budget",
-  "backend_head": "79e2332",
+  "backend_head": "1ac89da",
   "backend_parent": "1b7740c3d1c518b10019f29bade4361e9c7019e4",
   "backend_pr": "https://github.com/wei0py/vllm-ascend/pull/17",
   "vllm_head": "08bdd9040dae60bc38b6ff925f0237a8b7ba62f3",
