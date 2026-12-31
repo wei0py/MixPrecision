@@ -109,6 +109,7 @@ def evaluate(engine, a, pool):
                 a.direct_fia,
                 a.prefill_span,
                 a.prefill_tile,
+                a.fresh_kv,
             ),
         )
         params = [
@@ -135,6 +136,10 @@ def evaluate(engine, a, pool):
             raise RuntimeError("Requested ND layout not active")
         if len(out) != len(prompts) or not all(o.finished for o in out):
             raise RuntimeError("Incomplete quality batch")
+        if a.fresh_kv:
+            expected = path == "fused" and "int8" in modes
+            if bool(stats["fresh_rows"]) != expected:
+                raise RuntimeError("Unexpected fresh KV coverage")
         if timing is not None:
             from run_budget import metrics
 
@@ -235,6 +240,7 @@ def evaluate(engine, a, pool):
                     "direct_fia": a.direct_fia,
                     "prefill_span": a.prefill_span,
                     "prefill_tile": a.prefill_tile,
+                    "fresh_kv": a.fresh_kv,
                     "async_nd": a.async_nd,
                     "align_prefill": a.align_prefill,
                     "chunk": a.chunk if a.chunk is not None else a.length // 2,
@@ -336,6 +342,7 @@ def measure_tasks(a, cases, run, score_item, peak):
             "direct_fia",
             "prefill_span",
             "prefill_tile",
+            "fresh_kv",
             "align_prefill",
             "protect_tools",
             "quality_holdout",

@@ -103,6 +103,7 @@ class CapacityWorker(BudgetWorker):
         direct_fia=False,
         prefill_span=False,
         prefill_tile=False,
+        fresh_kv=False,
     ):
         from vllm_ascend.attention.mixed_kv import active_mixed_kv_step
 
@@ -112,6 +113,9 @@ class CapacityWorker(BudgetWorker):
                 raise RuntimeError("Missing ND prefill patch")
             self._mixed_graph.prefill_span = prefill_span
             self._mixed_graph.prefill_tile = prefill_tile
+            if fresh_kv and not hasattr(self._mixed_graph, "fresh_kv"):
+                raise RuntimeError("Missing fresh KV backend patch")
+            self._mixed_graph.fresh_kv = fresh_kv
         if direct_fia:
             if not hasattr(self._mixed_graph, "direct_fia"):
                 raise RuntimeError("Missing direct FIA patch")
@@ -178,6 +182,7 @@ class CapacityWorker(BudgetWorker):
                     "tail_capture",
                     "span_rows",
                     "tiled_rows",
+                    "fresh_rows",
                 )
             }
         )
@@ -220,6 +225,7 @@ def main():
     p.add_argument("--capture-map", action="store_true")
     p.add_argument("--direct-fia", action="store_true")
     p.add_argument("--prefill-span", action="store_true")
+    p.add_argument("--fresh-kv", action="store_true")
     p.add_argument("--prefill-tile", action="store_true")
     p.add_argument("--trace-dir", type=Path)
     p.add_argument("--trace-skip", type=int, default=12)
@@ -259,6 +265,8 @@ def main():
         p.error("--protect-tools requires --quality")
     if a.long_quality and not a.quality:
         p.error("--long-quality requires --quality")
+    if a.fresh_kv and not a.prefill_tile:
+        p.error("--fresh-kv requires --prefill-tile")
     if (a.prefill_tile or a.prefill_span) and not a.compact_static_nd:
         p.error("Prefill optimizations require --compact-static-nd")
     if a.direct_fia and (a.eager or not a.compact_static_nd):
@@ -358,6 +366,7 @@ def main():
                 a.direct_fia,
                 a.prefill_span,
                 a.prefill_tile,
+                a.fresh_kv,
             ),
         )
         params = SamplingParams(
@@ -413,6 +422,7 @@ def main():
                     a.direct_fia,
                     a.prefill_span,
                     a.prefill_tile,
+                    a.fresh_kv,
                 ),
             )
             prompts = prompts_for(pool, a.length, a.batch)
@@ -468,6 +478,7 @@ def main():
                 direct_fia=a.direct_fia,
                 prefill_span=a.prefill_span,
                 prefill_tile=a.prefill_tile,
+                fresh_kv=a.fresh_kv,
                 async_nd=a.async_nd,
                 align_prefill=a.align_prefill,
                 eager_only=a.eager,
@@ -513,6 +524,7 @@ def main():
                                 "direct_fia": a.direct_fia,
                                 "prefill_span": a.prefill_span,
                                 "prefill_tile": a.prefill_tile,
+                                "fresh_kv": a.fresh_kv,
                                 "async_nd": a.async_nd,
                                 "align_prefill": a.align_prefill,
                                 "chunk": chunk,

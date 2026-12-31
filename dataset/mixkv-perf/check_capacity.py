@@ -43,6 +43,7 @@ def summarize(rows):
             ("direct_fia", False),
             ("prefill_span", False),
             ("prefill_tile", False),
+            ("fresh_kv", False),
             ("async_nd", False),
             ("align_prefill", False),
             ("physical_units", capacity),
@@ -51,6 +52,8 @@ def summarize(rows):
             ("settle", False),
         )
     }
+    if options["fresh_kv"] and not options["prefill_tile"]:
+        raise ValueError("Fresh KV requires tiled prefill")
     if options["align_prefill"] and (
         not options["async_nd"] or options["chunk"] != length // 2 + 32
     ):
@@ -145,6 +148,7 @@ def summarize(rows):
         for option, key in (
             ("prefill_span", "span_rows"),
             ("prefill_tile", "tiled_rows"),
+            ("fresh_kv", "fresh_rows"),
         ):
             if options[option]:
                 counts = [r[key] for r in series]
@@ -155,6 +159,10 @@ def summarize(rows):
                     else any(counts)
                 ):
                     raise ValueError("Unexpected prefill coverage")
+                if option == "fresh_kv" and any(
+                    n < r["tiled_rows"] for n, r in zip(counts, series, strict=True)
+                ):
+                    raise ValueError("Missing fresh KV coverage for tiled rows")
                 values[key] = counts
         if options["settle"]:
             values["captures"] = [r["capture"] + r["tail_capture"] for r in series]
@@ -214,6 +222,7 @@ def read_log(log):
                         "direct_fia",
                         "prefill_span",
                         "prefill_tile",
+                        "fresh_kv",
                         "async_nd",
                         "align_prefill",
                     )

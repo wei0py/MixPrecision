@@ -92,6 +92,7 @@ def evaluate(engine, a, pool):
                 a.direct_fia,
                 a.prefill_span,
                 a.prefill_tile,
+                a.fresh_kv,
             ),
         )
         if target is not None:
@@ -146,6 +147,7 @@ def evaluate(engine, a, pool):
                         "direct_fia": a.direct_fia,
                         "prefill_span": a.prefill_span,
                         "prefill_tile": a.prefill_tile,
+                        "fresh_kv": a.fresh_kv,
                         "async_nd": a.async_nd,
                         "align_prefill": a.align_prefill,
                         "unpad_gdn": a.unpad_gdn,
@@ -155,6 +157,7 @@ def evaluate(engine, a, pool):
                         "changed": diff,
                         "matched_schedule": schedule == reference_schedule,
                         "active": stats["active"],
+                        "fresh_rows": stats["fresh_rows"],
                         "chunk": a.chunk if a.chunk is not None else a.length // 2,
                         "replay": stats["replay"],
                     }

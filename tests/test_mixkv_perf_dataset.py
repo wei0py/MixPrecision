@@ -141,6 +141,11 @@ class MixKVPerfDatasetTest(unittest.TestCase):
         prefill = [r | {"prefill_span": True, "prefill_tile": True, "span_rows": 8192,
                         "tiled_rows": 4096 if r["path"] == "fused" else 0} for r in wide]
         self.assertEqual(summarize(prefill)["fused"]["tiled_rows"], [4096] * 3)
+        fresh = [r | {"fresh_kv": True, "fresh_rows": r["tiled_rows"]} for r in prefill]
+        self.assertEqual(summarize(fresh)["fused"]["fresh_rows"], [4096] * 3)
+        for change in ({"fresh_rows": 4095}, {"fresh_rows": 0}, {"prefill_tile": False}):
+            with self.assertRaises(ValueError):
+                summarize([r | change if r["path"] == "fused" else r for r in fresh])
         for key, value in (("span_rows", 0), ("span_rows", 9999999), ("tiled_rows", 0)):
             with self.assertRaisesRegex(ValueError, "coverage"):
                 summarize([r | {key: value} if r["path"] == "fused" else r for r in prefill])
