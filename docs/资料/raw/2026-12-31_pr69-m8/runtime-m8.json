@@ -1,0 +1,12 @@
+{
+  "runtime_dir_label": "pr69/vllm-ascend",
+  "git_head": "9a86ffe43f7178e3292b05ea9bb385e9102ae102",
+  "git_branch": "goal/pr69-m5-paged-mixed",
+  "git_status_porcelain": [
+    "?? runtime/"
+  ],
+  "dirty_summary": "1 changed path(s)",
+  "vllm_head_expected": "08bdd9040dae60bc38b6ff925f0237a8b7ba62f3",
+  "calibration_sha256": "bb40fad78001dd68db90e0bd5f724b6fbaa31d169de2097dc6ba8c609d919650",
+  "hardware_profile": "910B4-32GiB"
+}

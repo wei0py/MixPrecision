@@ -1,0 +1,334 @@
+{
+  "arm": "mixed",
+  "mode": "mixed",
+  "serial": {
+    "pr62-holdout-failure_retry-018": {
+      "rid": "pr62-holdout-failure_retry-018",
+      "prec": "bf16",
+      "ok": true,
+      "content": "失败",
+      "token_ids": [
+        101757,
+        248046
+      ],
+      "logprobs": null,
+      "finish_reason": "stop",
+      "seconds": 0.268
+    },
+    "pr62-holdout-failure_retry-026": {
+      "rid": "pr62-holdout-failure_retry-026",
+      "prec": "bf16",
+      "ok": true,
+      "content": "成功",
+      "token_ids": [
+        97378,
+        248046
+      ],
+      "logprobs": null,
+      "finish_reason": "stop",
+      "seconds": 0.125
+    },
+    "pr62-holdout-failure_retry-027": {
+      "rid": "pr62-holdout-failure_retry-027",
+      "prec": "bf16",
+      "ok": true,
+      "content": "成功",
+      "token_ids": [
+        97378,
+        248046
+      ],
+      "logprobs": null,
+      "finish_reason": "stop",
+      "seconds": 0.125
+    },
+    "pr62-holdout-failure_retry-006": {
+      "rid": "pr62-holdout-failure_retry-006",
+      "prec": "bf16",
+      "ok": true,
+      "content": "成功",
+      "token_ids": [
+        97378,
+        248046
+      ],
+      "logprobs": null,
+      "finish_reason": "stop",
+      "seconds": 0.142
+    },
+    "pr62-holdout-failure_retry-008": {
+      "rid": "pr62-holdout-failure_retry-008",
+      "prec": "bf16",
+      "ok": true,
+      "content": "成功",
+      "token_ids": [
+        97378,
+        248046
+      ],
+      "logprobs": null,
+      "finish_reason": "stop",
+      "seconds": 0.155
+    },
+    "pr62-holdout-failure_retry-016": {
+      "rid": "pr62-holdout-failure_retry-016",
+      "prec": "bf16",
+      "ok": true,
+      "content": "成功",
+      "token_ids": [
+        97378,
+        248046
+      ],
+      "logprobs": null,
+      "finish_reason": "stop",
+      "seconds": 0.134
+    },
+    "pr62-holdout-failure_retry-028": {
+      "rid": "pr62-holdout-failure_retry-028",
+      "prec": "bf16",
+      "ok": true,
+      "content": "成功",
+      "token_ids": [
+        97378,
+        248046
+      ],
+      "logprobs": null,
+      "finish_reason": "stop",
+      "seconds": 0.129
+    }
+  },
+  "c8": {
+    "pr62-holdout-failure_retry-018": {
+      "rid": "pr62-holdout-failure_retry-018",
+      "prec": "bf16",
+      "ok": true,
+      "content": "失败",
+      "token_ids": [
+        101757,
+        248046
+      ],
+      "logprobs": null,
+      "finish_reason": "stop",
+      "seconds": 1.061
+    },
+    "pr62-holdout-failure_retry-026": {
+      "rid": "pr62-holdout-failure_retry-026",
+      "prec": "bf16",
+      "ok": true,
+      "content": "成功",
+      "token_ids": [
+        97378,
+        248046
+      ],
+      "logprobs": null,
+      "finish_reason": "stop",
+      "seconds": 1.732
+    },
+    "pr62-holdout-failure_retry-027": {
+      "rid": "pr62-holdout-failure_retry-027",
+      "prec": "bf16",
+      "ok": true,
+      "content": "成功",
+      "token_ids": [
+        97378,
+        248046
+      ],
+      "logprobs": null,
+      "finish_reason": "stop",
+      "seconds": 2.991
+    },
+    "pr62-holdout-failure_retry-006": {
+      "rid": "pr62-holdout-failure_retry-006",
+      "prec": "bf16",
+      "ok": true,
+      "content": "失败",
+      "token_ids": [
+        101757,
+        248046
+      ],
+      "logprobs": null,
+      "finish_reason": "stop",
+      "seconds": 2.991
+    },
+    "pr62-holdout-failure_retry-008": {
+      "rid": "pr62-holdout-failure_retry-008",
+      "prec": "bf16",
+      "ok": true,
+      "content": "成功",
+      "token_ids": [
+        97378,
+        248046
+      ],
+      "logprobs": null,
+      "finish_reason": "stop",
+      "seconds": 2.99
+    },
+    "pr62-holdout-failure_retry-016": {
+      "rid": "pr62-holdout-failure_retry-016",
+      "prec": "bf16",
+      "ok": true,
+      "content": "成功",
+      "token_ids": [
+        97378,
+        248046
+      ],
+      "logprobs": null,
+      "finish_reason": "stop",
+      "seconds": 2.99
+    },
+    "pr62-holdout-failure_retry-028": {
+      "rid": "pr62-holdout-failure_retry-028",
+      "prec": "bf16",
+      "ok": true,
+      "content": "成功",
+      "token_ids": [
+        97378,
+        248046
+      ],
+      "logprobs": null,
+      "finish_reason": "stop",
+      "seconds": 2.989
+    }
+  },
+  "decoys": {
+    "m8decoy-0": {
+      "rid": "m8decoy-0",
+      "ok": true,
+      "tokens": [
+        1534,
+        2552,
+        13,
+        220,
+        4310,
+        279,
+        7189,
+        321,
+        460,
+        279,
+        1534,
+        2552,
+        13,
+        220,
+        4310,
+        279,
+        7189,
+        321,
+        460,
+        279,
+        1534,
+        2552,
+        13,
+        220,
+        4310,
+        279,
+        7189,
+        321,
+        460,
+        279,
+        1534,
+        2552,
+        13,
+        220,
+        4310,
+        279,
+        7189,
+        321,
+        460,
+        279,
+        1534,
+        2552,
+        13,
+        220,
+        4310,
+        279,
+        7189,
+        321,
+        460,
+        279,
+        1534,
+        2552,
+        13,
+        220,
+        4310,
+        279,
+        7189,
+        321,
+        460,
+        279,
+        1534,
+        2552,
+        13,
+        220
+      ],
+      "seconds": 29.954
+    },
+    "m8decoy-1": {
+      "rid": "m8decoy-1",
+      "ok": true,
+      "tokens": [
+        1534,
+        2552,
+        13,
+        220,
+        4310,
+        279,
+        7189,
+        321,
+        460,
+        279,
+        1534,
+        2552,
+        13,
+        220,
+        4310,
+        279,
+        7189,
+        321,
+        460,
+        279,
+        1534,
+        2552,
+        13,
+        220,
+        4310,
+        279,
+        7189,
+        321,
+        460,
+        279,
+        1534,
+        2552,
+        13,
+        220,
+        4310,
+        279,
+        7189,
+        321,
+        460,
+        279,
+        1534,
+        2552,
+        13,
+        220,
+        4310,
+        279,
+        7189,
+        321,
+        460,
+        279,
+        1534,
+        2552,
+        13,
+        220,
+        4310,
+        279,
+        7189,
+        321,
+        460,
+        279,
+        1534,
+        2552,
+        13,
+        220
+      ],
+      "seconds": 30.079
+    }
+  }
+}

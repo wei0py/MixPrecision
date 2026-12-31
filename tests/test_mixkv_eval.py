@@ -83,6 +83,34 @@ class MetricsTest(unittest.TestCase):
                 compare.compare_tasks([a, b])
 
 
+    def test_pr69_regression_bound_and_independent_ids(self):
+        # Exact Clopper-Pearson upper bound on paired loss rate, ignoring gains.
+        self.assertAlmostEqual(compare.regression_bound(160, 3), -4.7744666996, places=6)
+        self.assertAlmostEqual(compare.regression_bound(160, 0), -1.8549134078, places=6)
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory) / "b0.json"
+            cand = Path(directory) / "cand.json"
+            rows = [dict(id=f"task-{i}", difficulty="easy", completed=True,
+                         task_success=i >= 3, total_seconds=1.0) for i in range(160)]
+            base.write_text(json.dumps({"results": [dict(r, task_success=True) for r in rows]}))
+            cand.write_text(json.dumps({"results": rows}))
+            out = compare.compare_tasks([base, cand])
+            all_row = next(r for r in out if r["report"] == cand.stem and r["difficulty"] == "ALL")
+            self.assertEqual((all_row["n"], all_row["lost"], all_row["gained"]), (160, 3, 0))
+            self.assertAlmostEqual(all_row["Δpp"], -1.875)
+            self.assertAlmostEqual(all_row["lower95pp"], -4.7744666996, places=6)
+            # Repeated runs share one effective ID and cannot use independent-task bounds.
+            repeated = [dict(r, repeat=rep) for rep in (0, 1) for r in rows]
+            base_rep = Path(directory) / "b0_rep.json"
+            cand_rep = Path(directory) / "cand_rep.json"
+            base_rep.write_text(json.dumps({"results": [dict(r, task_success=True) for r in repeated]}))
+            cand_rep.write_text(json.dumps({"results": repeated}))
+            out_rep = compare.compare_tasks([base_rep, cand_rep])
+            all_rep = next(r for r in out_rep if r["report"] == cand_rep.stem and r["difficulty"] == "ALL")
+            self.assertEqual(all_rep["n"], 320)
+            self.assertIsNone(all_rep["lower95pp"])
+
+
 class Service(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
