@@ -1,0 +1,410 @@
+{
+  "smoke-I2.torch.log": {
+    "log": "smoke-I2.torch.log",
+    "forward_records_total": 456,
+    "real_forward_records": 452,
+    "classes": [
+      {
+        "count": 387,
+        "attention_layers": 8,
+        "executed_formats": {
+          "int8": 8
+        },
+        "fia_calls": 8,
+        "graph_fallback_reason": null,
+        "graph_format": "int8",
+        "graph_replayed": true,
+        "native_c8_decode_layers": 8,
+        "native_c8_direct_coverage": 1.0,
+        "native_c8_graph_layers": 8,
+        "native_c8_history_gathers": 0,
+        "native_c8_layers": 8
+      },
+      {
+        "count": 34,
+        "attention_layers": 8,
+        "executed_formats": {
+          "int8": 8
+        },
+        "fia_calls": 16,
+        "graph_fallback_reason": "prefill",
+        "graph_format": "int8",
+        "graph_replayed": false,
+        "native_c8_decode_layers": 0,
+        "native_c8_direct_coverage": 1.0,
+        "native_c8_graph_layers": 0,
+        "native_c8_history_gathers": 0,
+        "native_c8_layers": 8
+      },
+      {
+        "count": 21,
+        "attention_layers": 8,
+        "executed_formats": {
+          "int8": 8
+        },
+        "fia_calls": 8,
+        "graph_fallback_reason": "prefill",
+        "graph_format": "int8",
+        "graph_replayed": false,
+        "native_c8_decode_layers": 0,
+        "native_c8_direct_coverage": 1.0,
+        "native_c8_graph_layers": 0,
+        "native_c8_history_gathers": 0,
+        "native_c8_layers": 8
+      },
+      {
+        "count": 10,
+        "attention_layers": 8,
+        "executed_formats": {
+          "int8": 8
+        },
+        "fia_calls": 8,
+        "graph_fallback_reason": "request_count_exceeds_c16",
+        "graph_format": "int8",
+        "graph_replayed": false,
+        "native_c8_decode_layers": 8,
+        "native_c8_direct_coverage": 1.0,
+        "native_c8_graph_layers": 0,
+        "native_c8_history_gathers": 0,
+        "native_c8_layers": 8
+      }
+    ],
+    "replayed_forward_records": 387,
+    "fallback_forward_records": 65,
+    "graph_replay_reasons": {
+      "null": 387
+    },
+    "fallback_reasons": {
+      "prefill": 55,
+      "request_count_exceeds_c16": 10
+    }
+  },
+  "smoke-I2.torch3.log": {
+    "log": "smoke-I2.torch3.log",
+    "forward_records_total": 225,
+    "real_forward_records": 221,
+    "classes": [
+      {
+        "count": 197,
+        "attention_layers": 8,
+        "executed_formats": {
+          "int8": 8
+        },
+        "fia_calls": 8,
+        "graph_fallback_reason": null,
+        "graph_format": "int8",
+        "graph_replayed": true,
+        "native_c8_decode_layers": 8,
+        "native_c8_direct_coverage": 1.0,
+        "native_c8_graph_layers": 8,
+        "native_c8_history_gathers": 0,
+        "native_c8_layers": 8
+      },
+      {
+        "count": 12,
+        "attention_layers": 8,
+        "executed_formats": {
+          "int8": 8
+        },
+        "fia_calls": 8,
+        "graph_fallback_reason": "prefill",
+        "graph_format": "int8",
+        "graph_replayed": false,
+        "native_c8_decode_layers": 0,
+        "native_c8_direct_coverage": 1.0,
+        "native_c8_graph_layers": 0,
+        "native_c8_history_gathers": 0,
+        "native_c8_layers": 8
+      },
+      {
+        "count": 12,
+        "attention_layers": 8,
+        "executed_formats": {
+          "int8": 8
+        },
+        "fia_calls": 16,
+        "graph_fallback_reason": "prefill",
+        "graph_format": "int8",
+        "graph_replayed": false,
+        "native_c8_decode_layers": 0,
+        "native_c8_direct_coverage": 1.0,
+        "native_c8_graph_layers": 0,
+        "native_c8_history_gathers": 0,
+        "native_c8_layers": 8
+      }
+    ],
+    "replayed_forward_records": 197,
+    "fallback_forward_records": 24,
+    "graph_replay_reasons": {
+      "null": 197
+    },
+    "fallback_reasons": {
+      "prefill": 24
+    }
+  },
+  "smoke-I1.trace2.log": {
+    "log": "smoke-I1.trace2.log",
+    "forward_records_total": 309,
+    "real_forward_records": 309,
+    "classes": [
+      {
+        "count": 265,
+        "attention_layers": 8,
+        "executed_formats": {
+          "int8": 8
+        },
+        "fia_calls": 8,
+        "graph_fallback_reason": "graph_decode_disabled",
+        "graph_format": null,
+        "graph_replayed": false,
+        "native_c8_decode_layers": 8,
+        "native_c8_direct_coverage": 1.0,
+        "native_c8_graph_layers": null,
+        "native_c8_history_gathers": 0,
+        "native_c8_layers": 8
+      },
+      {
+        "count": 28,
+        "attention_layers": 8,
+        "executed_formats": {
+          "int8": 8
+        },
+        "fia_calls": 16,
+        "graph_fallback_reason": "graph_decode_disabled",
+        "graph_format": null,
+        "graph_replayed": false,
+        "native_c8_decode_layers": 0,
+        "native_c8_direct_coverage": 1.0,
+        "native_c8_graph_layers": null,
+        "native_c8_history_gathers": 0,
+        "native_c8_layers": 8
+      },
+      {
+        "count": 16,
+        "attention_layers": 8,
+        "executed_formats": {
+          "int8": 8
+        },
+        "fia_calls": 8,
+        "graph_fallback_reason": "graph_decode_disabled",
+        "graph_format": null,
+        "graph_replayed": false,
+        "native_c8_decode_layers": 0,
+        "native_c8_direct_coverage": 1.0,
+        "native_c8_graph_layers": null,
+        "native_c8_history_gathers": 0,
+        "native_c8_layers": 8
+      }
+    ],
+    "replayed_forward_records": 0,
+    "fallback_forward_records": 309,
+    "graph_replay_reasons": {},
+    "fallback_reasons": {
+      "graph_decode_disabled": 309
+    }
+  },
+  "smoke-I2.neg.log": {
+    "log": "smoke-I2.neg.log",
+    "forward_records_total": 225,
+    "real_forward_records": 221,
+    "classes": [
+      {
+        "count": 197,
+        "attention_layers": 8,
+        "executed_formats": {
+          "int8": 8
+        },
+        "fia_calls": 8,
+        "graph_fallback_reason": "native_c8_graph_unavailable",
+        "graph_format": "int8",
+        "graph_replayed": false,
+        "native_c8_decode_layers": 8,
+        "native_c8_direct_coverage": 1.0,
+        "native_c8_graph_layers": 0,
+        "native_c8_history_gathers": 0,
+        "native_c8_layers": 8
+      },
+      {
+        "count": 12,
+        "attention_layers": 8,
+        "executed_formats": {
+          "int8": 8
+        },
+        "fia_calls": 8,
+        "graph_fallback_reason": "prefill",
+        "graph_format": "int8",
+        "graph_replayed": false,
+        "native_c8_decode_layers": 0,
+        "native_c8_direct_coverage": 1.0,
+        "native_c8_graph_layers": 0,
+        "native_c8_history_gathers": 0,
+        "native_c8_layers": 8
+      },
+      {
+        "count": 12,
+        "attention_layers": 8,
+        "executed_formats": {
+          "int8": 8
+        },
+        "fia_calls": 16,
+        "graph_fallback_reason": "prefill",
+        "graph_format": "int8",
+        "graph_replayed": false,
+        "native_c8_decode_layers": 0,
+        "native_c8_direct_coverage": 1.0,
+        "native_c8_graph_layers": 0,
+        "native_c8_history_gathers": 0,
+        "native_c8_layers": 8
+      }
+    ],
+    "replayed_forward_records": 0,
+    "fallback_forward_records": 221,
+    "graph_replay_reasons": {},
+    "fallback_reasons": {
+      "prefill": 24,
+      "native_c8_graph_unavailable": 197
+    }
+  },
+  "tp2-I2.server.log": {
+    "log": "tp2-I2.server.log",
+    "forward_records_total": 450,
+    "real_forward_records": 442,
+    "classes": [
+      {
+        "count": 394,
+        "attention_layers": 8,
+        "executed_formats": {
+          "int8": 8
+        },
+        "fia_calls": 8,
+        "graph_fallback_reason": null,
+        "graph_format": "int8",
+        "graph_replayed": true,
+        "native_c8_decode_layers": 8,
+        "native_c8_direct_coverage": 1.0,
+        "native_c8_graph_layers": 8,
+        "native_c8_history_gathers": 0,
+        "native_c8_layers": 8
+      },
+      {
+        "count": 24,
+        "attention_layers": 8,
+        "executed_formats": {
+          "int8": 8
+        },
+        "fia_calls": 8,
+        "graph_fallback_reason": "prefill",
+        "graph_format": "int8",
+        "graph_replayed": false,
+        "native_c8_decode_layers": 0,
+        "native_c8_direct_coverage": 1.0,
+        "native_c8_graph_layers": 0,
+        "native_c8_history_gathers": 0,
+        "native_c8_layers": 8
+      },
+      {
+        "count": 24,
+        "attention_layers": 8,
+        "executed_formats": {
+          "int8": 8
+        },
+        "fia_calls": 16,
+        "graph_fallback_reason": "prefill",
+        "graph_format": "int8",
+        "graph_replayed": false,
+        "native_c8_decode_layers": 0,
+        "native_c8_direct_coverage": 1.0,
+        "native_c8_graph_layers": 0,
+        "native_c8_history_gathers": 0,
+        "native_c8_layers": 8
+      }
+    ],
+    "replayed_forward_records": 394,
+    "fallback_forward_records": 48,
+    "graph_replay_reasons": {
+      "null": 394
+    },
+    "fallback_reasons": {
+      "prefill": 48
+    }
+  },
+  "tp2-I2-neg.server.log": {
+    "log": "tp2-I2-neg.server.log",
+    "forward_records_total": 450,
+    "real_forward_records": 442,
+    "classes": [
+      {
+        "count": 197,
+        "attention_layers": 8,
+        "executed_formats": {
+          "int8": 8
+        },
+        "fia_calls": 8,
+        "graph_fallback_reason": "native_c8_graph_unavailable",
+        "graph_format": "int8",
+        "graph_replayed": false,
+        "native_c8_decode_layers": 8,
+        "native_c8_direct_coverage": 1.0,
+        "native_c8_graph_layers": 0,
+        "native_c8_history_gathers": 0,
+        "native_c8_layers": 8
+      },
+      {
+        "count": 197,
+        "attention_layers": 8,
+        "executed_formats": {
+          "int8": 8
+        },
+        "fia_calls": 8,
+        "graph_fallback_reason": "native_c8_graph_peer_unavailable",
+        "graph_format": "int8",
+        "graph_replayed": false,
+        "native_c8_decode_layers": 8,
+        "native_c8_direct_coverage": 1.0,
+        "native_c8_graph_layers": 0,
+        "native_c8_history_gathers": 0,
+        "native_c8_layers": 8
+      },
+      {
+        "count": 24,
+        "attention_layers": 8,
+        "executed_formats": {
+          "int8": 8
+        },
+        "fia_calls": 8,
+        "graph_fallback_reason": "prefill",
+        "graph_format": "int8",
+        "graph_replayed": false,
+        "native_c8_decode_layers": 0,
+        "native_c8_direct_coverage": 1.0,
+        "native_c8_graph_layers": 0,
+        "native_c8_history_gathers": 0,
+        "native_c8_layers": 8
+      },
+      {
+        "count": 24,
+        "attention_layers": 8,
+        "executed_formats": {
+          "int8": 8
+        },
+        "fia_calls": 16,
+        "graph_fallback_reason": "prefill",
+        "graph_format": "int8",
+        "graph_replayed": false,
+        "native_c8_decode_layers": 0,
+        "native_c8_direct_coverage": 1.0,
+        "native_c8_graph_layers": 0,
+        "native_c8_history_gathers": 0,
+        "native_c8_layers": 8
+      }
+    ],
+    "replayed_forward_records": 0,
+    "fallback_forward_records": 442,
+    "graph_replay_reasons": {},
+    "fallback_reasons": {
+      "prefill": 48,
+      "native_c8_graph_unavailable": 197,
+      "native_c8_graph_peer_unavailable": 197
+    }
+  }
+}

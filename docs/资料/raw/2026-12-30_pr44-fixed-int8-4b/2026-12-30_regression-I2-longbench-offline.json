@@ -1,0 +1,80 @@
+{
+  "summary": {
+    "dataset": "MixPrecision/dataset/harness/longbench-offline.jsonl",
+    "count": 6,
+    "completed": 6,
+    "ok": 6,
+    "failed": 0,
+    "completion_rate": 1.0,
+    "success_rate": 1.0,
+    "by_precision": {
+      "int8": {
+        "count": 6,
+        "completed": 6,
+        "ok": 6
+      }
+    }
+  },
+  "results": [
+    {
+      "id": "longbench-offline-01",
+      "ok": true,
+      "score": "exact",
+      "output": "T448201",
+      "http_ok": true,
+      "completed": true,
+      "seconds": 0.271221,
+      "kv_cache_precision": "int8"
+    },
+    {
+      "id": "longbench-offline-02",
+      "ok": true,
+      "score": "exact",
+      "output": "T991002",
+      "http_ok": true,
+      "completed": true,
+      "seconds": 0.247434,
+      "kv_cache_precision": "int8"
+    },
+    {
+      "id": "longbench-offline-03",
+      "ok": true,
+      "score": "exact",
+      "output": "T110774",
+      "http_ok": true,
+      "completed": true,
+      "seconds": 0.242139,
+      "kv_cache_precision": "int8"
+    },
+    {
+      "id": "longbench-offline-04",
+      "ok": true,
+      "score": "exact",
+      "output": "T556830",
+      "http_ok": true,
+      "completed": true,
+      "seconds": 0.24592,
+      "kv_cache_precision": "int8"
+    },
+    {
+      "id": "longbench-offline-05",
+      "ok": true,
+      "score": "exact",
+      "output": "T773190",
+      "http_ok": true,
+      "completed": true,
+      "seconds": 0.247909,
+      "kv_cache_precision": "int8"
+    },
+    {
+      "id": "longbench-offline-06",
+      "ok": true,
+      "score": "exact",
+      "output": "T220441",
+      "http_ok": true,
+      "completed": true,
+      "seconds": 0.235198,
+      "kv_cache_precision": "int8"
+    }
+  ]
+}

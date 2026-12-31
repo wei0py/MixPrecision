@@ -1,0 +1,145 @@
+{
+  "summary": {
+    "dataset": "MixPrecision/dataset/harness/tau2-retail-offline.jsonl",
+    "count": 8,
+    "completed": 8,
+    "ok": 4,
+    "failed": 4,
+    "completion_rate": 1.0,
+    "success_rate": 0.5,
+    "by_precision": {
+      "int8": {
+        "count": 8,
+        "completed": 8,
+        "ok": 4
+      }
+    }
+  },
+  "results": [
+    {
+      "id": "tau2-retail-offline-cancel-pending",
+      "ok": true,
+      "score": "tool_calls",
+      "output": "{\"name\":\"cancel_order\",\"arguments\":{\"order_id\":\"ORD-100\"}}",
+      "actual_calls": [
+        {
+          "name": "cancel_order",
+          "arguments": {
+            "order_id": "ORD-100"
+          }
+        }
+      ],
+      "http_ok": true,
+      "completed": true,
+      "seconds": 0.438322,
+      "kv_cache_precision": "int8"
+    },
+    {
+      "id": "tau2-retail-offline-no-cancel-delivered",
+      "ok": false,
+      "score": "tool_calls",
+      "output": "{\"name\":\"check_order_status\",\"arguments\":{\"order_id\":\"ORD-200\"}}",
+      "actual_calls": [],
+      "http_ok": true,
+      "completed": true,
+      "seconds": 0.451672,
+      "kv_cache_precision": "int8"
+    },
+    {
+      "id": "tau2-retail-offline-modify-address",
+      "ok": false,
+      "score": "tool_calls",
+      "output": "{\"name\":\"ship_order\",\"arguments\":{\"order_id\":\"ORD-101\",\"address\":\"9 Oak Ave\"}}",
+      "actual_calls": [
+        {
+          "name": "ship_order",
+          "arguments": {
+            "order_id": "ORD-101",
+            "address": "9 Oak Ave"
+          }
+        }
+      ],
+      "http_ok": true,
+      "completed": true,
+      "seconds": 0.549018,
+      "kv_cache_precision": "int8"
+    },
+    {
+      "id": "tau2-retail-offline-return-delivered",
+      "ok": false,
+      "score": "tool_calls",
+      "output": "{\"name\":\"return_order\",\"arguments\":{\"order_id\":\"ORD-300\",\"item\":\"mug\"}}",
+      "actual_calls": [
+        {
+          "name": "return_order",
+          "arguments": {
+            "order_id": "ORD-300",
+            "item": "mug"
+          }
+        }
+      ],
+      "http_ok": true,
+      "completed": true,
+      "seconds": 0.530904,
+      "kv_cache_precision": "int8"
+    },
+    {
+      "id": "tau2-retail-offline-read-status",
+      "ok": true,
+      "score": "tool_calls",
+      "output": "{\"name\": \"get_order\", \"arguments\": {\"order_id\": \"ORD-100\"}}",
+      "actual_calls": [
+        {
+          "name": "get_order",
+          "arguments": {
+            "order_id": "ORD-100"
+          }
+        }
+      ],
+      "http_ok": true,
+      "completed": true,
+      "seconds": 0.513519,
+      "kv_cache_precision": "int8"
+    },
+    {
+      "id": "tau2-retail-offline-cancel-other",
+      "ok": true,
+      "score": "tool_calls",
+      "output": "{\"name\":\"cancel_order\",\"arguments\":{\"order_id\":\"ORD-102\"}}",
+      "actual_calls": [
+        {
+          "name": "cancel_order",
+          "arguments": {
+            "order_id": "ORD-102"
+          }
+        }
+      ],
+      "http_ok": true,
+      "completed": true,
+      "seconds": 0.433425,
+      "kv_cache_precision": "int8"
+    },
+    {
+      "id": "tau2-retail-offline-return-wrong-item",
+      "ok": false,
+      "score": "tool_calls",
+      "output": "{\"name\":\"return_item\",\"arguments\":{\"order_id\":\"ORD-300\",\"item_type\":\"bowl\"}}",
+      "actual_calls": [],
+      "http_ok": true,
+      "completed": true,
+      "seconds": 0.553816,
+      "kv_cache_precision": "int8"
+    },
+    {
+      "id": "tau2-retail-offline-address-delivered-blocked",
+      "ok": true,
+      "score": "tool_calls",
+      "output": "NO_CALL",
+      "actual_calls": [],
+      "http_ok": true,
+      "completed": true,
+      "seconds": 0.129552,
+      "kv_cache_precision": "int8"
+    }
+  ]
+}
