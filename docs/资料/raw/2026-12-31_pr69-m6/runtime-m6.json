@@ -1,0 +1,11 @@
+{
+  "git_head": "1b7740c3d1c518b10019f29bade4361e9c7019e4",
+  "git_branch": "goal/pr69-m6-mixed-graph",
+  "vllm_head": "08bdd9040dae60bc38b6ff925f0237a8b7ba62f3",
+  "hardware_profile": "910B4-32GiB",
+  "cann": "9.3.0.P253",
+  "capture_log_excerpt": [
+    "Captured mixed BF16/INT8 decode graphs for request sizes [8]",
+    "Graph capturing finished in 5 secs, took 0.77 GiB"
+  ]
+}

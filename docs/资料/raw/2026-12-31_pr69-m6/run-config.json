@@ -1,0 +1,23 @@
+{
+  "milestone": "PR #69 M6 4+4 mixed BF16/INT8 single-token decode graph replay",
+  "backend_branch": "goal/pr69-m6-mixed-graph",
+  "backend_head": "1b7740c3d1c518b10019f29bade4361e9c7019e4",
+  "backend_parent": "9a86ffe43f7178e3292b05ea9bb385e9102ae102",
+  "backend_pr": "https://github.com/wei0py/vllm-ascend/pull/16",
+  "vllm_head": "08bdd9040dae60bc38b6ff925f0237a8b7ba62f3",
+  "hardware": "910B4 32GiB, TP1",
+  "model": "Qwen3.5-4B",
+  "calibration_sha256": "bb40fad78001dd68db90e0bd5f724b6fbaa31d169de2097dc6ba8c609d919650",
+  "switches": {
+    "enabled": true,
+    "split_mixed_layout": true,
+    "paged_mixed_decode": true,
+    "mixed_graph_decode": true,
+    "native_int8_decode": true,
+    "native_int8_graph": true,
+    "packed_pages": false
+  },
+  "capture_memory_gib": 0.77,
+  "protocol": "Qwen3.5-4B TP1; correctness 4+4/7+1/1+7/8-to-3 + cancel/reuse; short trace-on probe 16384/64 c8 count8 seed910 warmup1",
+  "card_time_note": "correct server ~3 min + refs/cases ~1 min; probe server ~3 min + eval ~20 s"
+}
