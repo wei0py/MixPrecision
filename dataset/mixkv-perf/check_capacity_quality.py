@@ -22,7 +22,10 @@ def summarize(record, *, steady=False):
     ):
         raise ValueError("Invalid event-order policy")
     transfer = record.get("transfer_suite", False)
+    single = record.get("single_gate", False)
     short = record.get("short_events", False)
+    if type(single) is not bool or (single and not short):
+        raise ValueError("Invalid single gate task")
     if type(short) is not bool or (short and not transfer):
         raise ValueError("Invalid short-event suite")
     readonly = record.get("allow_readonly_int8", False)
@@ -93,6 +96,7 @@ def summarize(record, *, steady=False):
     return {
         "transfer_suite": transfer,
         "short_events": short,
+        "single_gate": single,
         "allow_readonly_int8": readonly,
         "length": record["length"],
         "calibration_peak": record.get("calibration_peak"),

@@ -210,6 +210,7 @@ def main():
     )
     p.add_argument("--teacher", action="store_true")
     p.add_argument("--long-quality", action="store_true")
+    p.add_argument("--single-gate", action="store_true")
     p.add_argument("--short-events", action="store_true")
     p.add_argument("--transfer-suite", action="store_true")
     p.add_argument("--allow-readonly-int8", action="store_true")
@@ -253,6 +254,8 @@ def main():
     p.add_argument("--active-limit", type=int, default=32)
     p.add_argument("--interleave", action="store_true")
     a = p.parse_args()
+    if a.single_gate and not a.short_events:
+        p.error("--single-gate requires --short-events")
     if a.short_events and not a.transfer_suite:
         p.error("--short-events requires --transfer-suite")
     if a.transfer_suite and (not a.quality_steady or a.quality_holdout):

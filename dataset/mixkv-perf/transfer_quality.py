@@ -5,7 +5,7 @@ import random
 from holdout_quality import request_case, tool
 
 
-def cases(seed=286, *, short_events=False):
+def cases(seed=286, *, short_events=False, single_gate=False):
     rng = random.Random(seed)
     writes = [
         tool("publish", "Publish a draft exhibit.", exhibit="string"),
@@ -98,5 +98,16 @@ def cases(seed=286, *, short_events=False):
                 "expected": "".join(sorted(active)) or "NONE",
             }
         )
+        if single_gate:
+            touched = {action[-1] for action in actions}
+            candidates = sorted(active if i % 2 else touched - active)
+            if not candidates:
+                raise ValueError("Event sequence cannot supply a balanced query")
+            target = candidates[0]
+            groups[-1].update(
+                prompt=groups[-1]["prompt"].rsplit("\n", 1)[0]
+                + f"\nWhat is the final state of gate {target}? Answer only OPEN or CLOSED.",
+                expected="OPEN" if target in active else "CLOSED",
+            )
     rng.shuffle(groups)
     return groups

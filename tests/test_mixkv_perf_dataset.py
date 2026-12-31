@@ -317,6 +317,18 @@ class MixKVPerfDatasetTest(unittest.TestCase):
                          list(range(5, 11)))
         self.assertNotEqual({r["expected"] for r in suite if r["benchmark"] == "join"},
                             {r["expected"] for r in short if r["benchmark"] == "join"})
+        single = cases(289, short_events=True, single_gate=True)
+        outcomes = []
+        for item, original in zip(single, short, strict=True):
+            if item["benchmark"] != "gates":
+                self.assertEqual(item, original)
+                continue
+            self.assertEqual(item["prompt"].splitlines()[:2], original["prompt"].splitlines()[:2])
+            target = item["prompt"].split("gate ")[1][0]
+            last = [x for x in item["prompt"].splitlines()[1].split(", ") if x.endswith(target)][-1]
+            self.assertEqual(item["expected"], "OPEN" if last.startswith("open") else "CLOSED")
+            outcomes.append(item["expected"])
+        self.assertEqual(sorted(outcomes), ["CLOSED"] * 3 + ["OPEN"] * 3)
         self.assertEqual(len({r["id"] for r in suite}), 28)
         for item in suite:
             if item["score"] == "exact":
