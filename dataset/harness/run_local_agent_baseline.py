@@ -63,6 +63,21 @@ def request_with_retry(url, payload, timeout, max_attempts=2, retry_delay=1.0):
         retry_seconds += retry_delay
     raise RuntimeError("retry exhausted")
 
+ROUTING_MANIFEST = {}
+
+
+def task_precision(row):
+    if ROUTING_MANIFEST:
+        entry = ROUTING_MANIFEST.get(row["id"])
+        if entry is None:
+            return "bf16", "unknown_task_default_bf16"
+        precision = entry.get("precision")
+        if precision not in ("bf16", "int8"):
+            return "bf16", "invalid_precision_default_bf16"
+        return precision, entry.get("reason", "manifest")
+    return ARGS.kv_cache_precision, "cli"
+
+
 def task_work(row):
     prompt = row["prompt"]
     messages = [
@@ -81,6 +96,7 @@ def task_work(row):
     model_seconds = 0.0
     max_rounds = 2 if required_tool else 1
     tools = [READ_TOOL] if required_tool else None
+    precision, precision_reason = task_precision(row)
     fixture = row.get("fixture")
     with TemporaryDirectory(prefix="agent-baseline-") as td:
         workdir = Path(td)
@@ -99,8 +115,8 @@ def task_work(row):
                 if tools:
                     payload["tools"] = tools
                     payload["tool_choice"] = "auto"
-                if ARGS.kv_cache_precision != "native":
-                    payload["vllm_xargs"] = {"kv_cache_precision": ARGS.kv_cache_precision}
+                if precision != "native":
+                    payload["vllm_xargs"] = {"kv_cache_precision": precision}
                 data, r, rs, errs, call_seconds = request_with_retry(
                     ARGS.base_url.rstrip("/") + "/v1/chat/completions",
                     payload, ARGS.timeout)
@@ -126,7 +142,7 @@ def task_work(row):
                     "content": message.get("content"),
                     "retries": r,
                     "kv_cache_precision_sent": (
-                        None if ARGS.kv_cache_precision == "native" else ARGS.kv_cache_precision
+                        None if precision == "native" else precision
                     ),
                 }
                 rounds.append(round_info)
@@ -193,6 +209,8 @@ def task_work(row):
         "answer_match": answer_match,
         "required_tool": required_tool,
         "required_tool_ok": required_tool_ok,
+        "routing_precision": precision,
+        "routing_reason": precision_reason,
         "completed": completed,
         "task_success": task_success,
         "error": error,
@@ -202,6 +220,10 @@ def task_work(row):
         "tool_seconds": round(tool_seconds, 6),
         "retry_seconds": round(retry_seconds, 6),
         "retries": retries,
+        "precision_consistent_all_rounds": all(
+            rd.get("kv_cache_precision_sent") == (None if precision == "native" else precision)
+            for rd in rounds
+        ),
         "total_seconds": round(total_seconds, 6),
         "overhead_seconds": round(overhead, 6),
     }
@@ -408,6 +430,20 @@ def summarize(rows, trace_summary, meta):
         "context_tokens_after_distribution": dist(contexts),
         "by_task": by_task,
         "by_difficulty": by_difficulty,
+        "routing_precision_counts": dict(Counter(r.get("routing_precision", "unspecified") for r in rows)),
+        "precision_consistent_all_rounds": all(r.get("precision_consistent_all_rounds", True) for r in rows),
+        "by_routing_precision": {
+            p: {
+                "count": sum(1 for r in rows if r.get("routing_precision") == p),
+                "completed": sum(1 for r in rows if r.get("routing_precision") == p and r["completed"]),
+                "task_success": sum(1 for r in rows if r.get("routing_precision") == p and r["task_success"]),
+                "mean_total_seconds": (
+                    round(statistics.fmean(r["total_seconds"] for r in rows if r.get("routing_precision") == p), 6)
+                    if any(r.get("routing_precision") == p for r in rows) else None
+                ),
+            }
+            for p in sorted(set(r.get("routing_precision", "unspecified") for r in rows))
+        },
         "trace": trace_summary,
     }
 
@@ -423,7 +459,17 @@ def main():
     p.add_argument("--output", type=Path, required=True)
     p.add_argument("--tag", default="")
     p.add_argument("--kv-cache-precision", choices=["native", "bf16", "int8"], default="native")
+    p.add_argument("--routing-manifest", type=Path, default=None)
     ARGS = p.parse_args()
+    global ROUTING_MANIFEST
+    ROUTING_MANIFEST = {}
+    routing_manifest_sha256 = None
+    if ARGS.routing_manifest is not None:
+        raw_manifest = ARGS.routing_manifest.read_bytes()
+        import hashlib
+        routing_manifest_sha256 = hashlib.sha256(raw_manifest).hexdigest()
+        manifest = json.loads(raw_manifest)
+        ROUTING_MANIFEST = manifest["tasks"]
     dataset = [json.loads(line) for line in ARGS.dataset.read_text(encoding="utf-8").splitlines() if line.strip()]
     results = []
     if ARGS.concurrency <= 1:
@@ -451,6 +497,8 @@ def main():
         "max_tokens": 128,
         "temperature": 0,
         "kv_cache_precision": ARGS.kv_cache_precision,
+        "routing_manifest": str(ARGS.routing_manifest) if ARGS.routing_manifest else None,
+        "routing_manifest_sha256": routing_manifest_sha256,
     }
     summary = summarize(results, trace_summary, meta)
     ARGS.output.parent.mkdir(parents=True, exist_ok=True)

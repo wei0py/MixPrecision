@@ -1,0 +1,369 @@
+{
+  "version": 1,
+  "dataset": "pr62-routing-dev.jsonl",
+  "dataset_sha256": "397924b8466daf309b3fe6e754e372347259082d05b01a0a883dab0715f2f273",
+  "rule": {
+    "name": "pr62-m4-easy-lowrisk-short-no-tool",
+    "condition": {
+      "difficulty": "easy",
+      "risk": "low",
+      "tool_dependencies": "none",
+      "context_class": "short"
+    },
+    "int8_precision": "int8",
+    "default_precision": "bf16",
+    "note": "Labels and expected answers are never read. Unknown/hard/high-risk/tool/long tasks stay BF16.",
+    "verified_benefit_interval": {
+      "backend": "goal/pr62-m2-batch-wait @ df2e83b + default-off wait switch",
+      "scope": "short-context explicit INT8 (pure int8 graph replay 31/31 in M1 reuse; no quality regression in PR #61 dev)",
+      "excluded": [
+        "context_class=long_16k",
+        "tool_dependencies non-empty",
+        "difficulty!=easy",
+        "risk!=low"
+      ]
+    }
+  },
+  "tasks": {
+    "pr62-dev-long_retrieval-001": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "long_16k"
+    },
+    "pr62-dev-long_retrieval-002": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "long_16k"
+    },
+    "pr62-dev-long_retrieval-003": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "long_16k"
+    },
+    "pr62-dev-long_retrieval-004": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "long_16k"
+    },
+    "pr62-dev-long_retrieval-005": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "long_16k"
+    },
+    "pr62-dev-long_retrieval-006": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "long_16k"
+    },
+    "pr62-dev-long_retrieval-007": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "long_16k"
+    },
+    "pr62-dev-long_retrieval-008": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "long_16k"
+    },
+    "pr62-dev-long_retrieval-009": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "long_16k"
+    },
+    "pr62-dev-long_retrieval-010": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "long_16k"
+    },
+    "pr62-dev-tool_refill-001": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,tool_dependency,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [
+        "read_file"
+      ],
+      "context_class": "long_16k"
+    },
+    "pr62-dev-tool_refill-002": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,tool_dependency,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [
+        "read_file"
+      ],
+      "context_class": "long_16k"
+    },
+    "pr62-dev-tool_refill-003": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,tool_dependency,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [
+        "read_file"
+      ],
+      "context_class": "long_16k"
+    },
+    "pr62-dev-tool_refill-004": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,tool_dependency,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [
+        "read_file"
+      ],
+      "context_class": "long_16k"
+    },
+    "pr62-dev-tool_refill-005": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,tool_dependency,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [
+        "read_file"
+      ],
+      "context_class": "long_16k"
+    },
+    "pr62-dev-tool_refill-006": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,tool_dependency,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [
+        "read_file"
+      ],
+      "context_class": "long_16k"
+    },
+    "pr62-dev-tool_refill-007": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,tool_dependency,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [
+        "read_file"
+      ],
+      "context_class": "long_16k"
+    },
+    "pr62-dev-tool_refill-008": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,tool_dependency,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [
+        "read_file"
+      ],
+      "context_class": "long_16k"
+    },
+    "pr62-dev-tool_refill-009": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,tool_dependency,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [
+        "read_file"
+      ],
+      "context_class": "long_16k"
+    },
+    "pr62-dev-tool_refill-010": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty,tool_dependency,context_class",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [
+        "read_file"
+      ],
+      "context_class": "long_16k"
+    },
+    "pr62-dev-complex_reasoning-001": {
+      "precision": "int8",
+      "reason": "easy_lowrisk_short_no_tool_verified_interval",
+      "difficulty": "easy",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-dev-complex_reasoning-002": {
+      "precision": "int8",
+      "reason": "easy_lowrisk_short_no_tool_verified_interval",
+      "difficulty": "easy",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-dev-complex_reasoning-003": {
+      "precision": "int8",
+      "reason": "easy_lowrisk_short_no_tool_verified_interval",
+      "difficulty": "easy",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-dev-complex_reasoning-004": {
+      "precision": "int8",
+      "reason": "easy_lowrisk_short_no_tool_verified_interval",
+      "difficulty": "easy",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-dev-complex_reasoning-005": {
+      "precision": "int8",
+      "reason": "easy_lowrisk_short_no_tool_verified_interval",
+      "difficulty": "easy",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-dev-complex_reasoning-006": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty",
+      "difficulty": "medium",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-dev-complex_reasoning-007": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty",
+      "difficulty": "medium",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-dev-complex_reasoning-008": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty",
+      "difficulty": "medium",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-dev-complex_reasoning-009": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-dev-complex_reasoning-010": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-dev-failure_retry-001": {
+      "precision": "int8",
+      "reason": "easy_lowrisk_short_no_tool_verified_interval",
+      "difficulty": "easy",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-dev-failure_retry-002": {
+      "precision": "int8",
+      "reason": "easy_lowrisk_short_no_tool_verified_interval",
+      "difficulty": "easy",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-dev-failure_retry-003": {
+      "precision": "int8",
+      "reason": "easy_lowrisk_short_no_tool_verified_interval",
+      "difficulty": "easy",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-dev-failure_retry-004": {
+      "precision": "int8",
+      "reason": "easy_lowrisk_short_no_tool_verified_interval",
+      "difficulty": "easy",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-dev-failure_retry-005": {
+      "precision": "int8",
+      "reason": "easy_lowrisk_short_no_tool_verified_interval",
+      "difficulty": "easy",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-dev-failure_retry-006": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty",
+      "difficulty": "medium",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-dev-failure_retry-007": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty",
+      "difficulty": "medium",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-dev-failure_retry-008": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty",
+      "difficulty": "medium",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-dev-failure_retry-009": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    },
+    "pr62-dev-failure_retry-010": {
+      "precision": "bf16",
+      "reason": "default_bf16:difficulty",
+      "difficulty": "hard",
+      "risk": "low",
+      "tool_dependencies": [],
+      "context_class": "short"
+    }
+  }
+}

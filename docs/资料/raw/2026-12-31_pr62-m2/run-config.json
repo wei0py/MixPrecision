@@ -1,0 +1,38 @@
+{
+  "milestone": "PR #62 M2 default-off bounded same-precision waiting preference (candidate evaluated on S3 mixed)",
+  "backend_branch": "goal/pr62-m2-batch-wait",
+  "backend_head": "8fb803c028c4ae4d186eeb35b9aba07f6bc2fa07",
+  "backend_dir_label": "pr62/vllm-ascend-m2",
+  "vllm_head": "08bdd9040dae60bc38b6ff925f0237a8b7ba62f3",
+  "hardware": "Ascend 910B4 32GiB x1 (NPU0/NPU1)",
+  "model": "Qwen3.5-4B",
+  "cann": "9.3.0.P253",
+  "calibration_sha256": "bb40fad78001dd68db90e0bd5f724b6fbaa31d169de2097dc6ba8c609d919650",
+  "switches": {
+    "B0": {
+      "arm": "B0",
+      "policy": "native",
+      "desc": "native BF16 deployment defaults, FULL_DECODE_ONLY, max_num_seqs 32, gpu_mem 0.75, window 17408"
+    },
+    "M0": {
+      "arm": "I2A",
+      "policy": "mixed",
+      "same_precision_wait_ms": 0.0,
+      "desc": "explicit parity alternating bf16/int8, prefix off, async on, trace off for perf"
+    },
+    "M2": {
+      "arm": "I2A",
+      "policy": "mixed",
+      "same_precision_wait_ms": 30.6,
+      "desc": "TP1 B0 S3 measured decode step = 8/248.4066 tok/s = 32.2 ms; TPOT P95 30.555 ms; budget 30.6 ms"
+    }
+  },
+  "workload": "kv-eval S3: Qwen3.5-4B, contexts 16384, output 1024, concurrency 8, count 32, warmup 1, seed 910, window 17408, max_num_seqs 32, gpu_mem 0.75, prefix 0; mixed policy alternates bf16/int8 by request id parity",
+  "card_time_s": {
+    "B0_S3_s": 328,
+    "M0_S3_s": 2822,
+    "M2_S3_s": 2798,
+    "M0_S3_trace_partial_s": null
+  },
+  "notes": "S3 mixed 16K runs are dominated by mixed-format legacy eager decode (~0.61 s/step); full completion ~45 min per arm. M0 and M2 scheduler traces record per-step request composition/wait; M2 preference cannot form a pure batch because the one-decode-step budget expires during the first 16K prefill before the next admission. Candidate stopped; default BF16, INT8 off."
+}

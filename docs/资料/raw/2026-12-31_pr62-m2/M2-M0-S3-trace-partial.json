@@ -1,0 +1,36 @@
+{
+  "note": "M0 S3 with trace was aborted to bound card time; used only for mixed-step classification/fallback evidence, not for throughput.",
+  "real_records": 1472,
+  "decode_records": 1456,
+  "decode_execution_counts": {
+    "replayed": 1023,
+    "prefill": 57,
+    "mixed_formats": 376
+  },
+  "decode_batch_hist": {
+    "1": 1032,
+    "2": 8,
+    "3": 8,
+    "4": 8,
+    "5": 8,
+    "6": 8,
+    "7": 8,
+    "8": 376
+  },
+  "formats_seen": {
+    "('bf16',)": 1023,
+    "('bf16', 'int8')": 433
+  },
+  "sample_mixed_decode": {
+    "id": 1044,
+    "requests": 2,
+    "executed_formats": {
+      "bf16": 8,
+      "int8": 8
+    },
+    "fia_calls": 16,
+    "graph_replayed": false,
+    "graph_fallback_reason": "prefill",
+    "forward_seconds": 0.399907
+  }
+}
