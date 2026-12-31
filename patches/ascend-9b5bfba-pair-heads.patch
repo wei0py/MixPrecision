@@ -1,0 +1,36 @@
+diff --git a/vllm_ascend/ops/triton/nd_short_attention.py b/vllm_ascend/ops/triton/nd_short_attention.py
+index 6be7bfb..5c9197a 100644
+--- a/vllm_ascend/ops/triton/nd_short_attention.py
++++ b/vllm_ascend/ops/triton/nd_short_attention.py
+@@ -36,3 +36,3 @@ def _attention(q, k, v, fk, fv, lk, lv, ik, iv, sk, sv, desc, out,
+                STEP: tl.constexpr, HEAD: tl.constexpr, TILE: tl.constexpr):
+-    task = tl.program_id(0)
++    task = tl.program_id(0) * 2
+     row = task // 16
+@@ -51,2 +51,6 @@ def _attention(q, k, v, fk, fv, lk, lv, ik, iv, sk, sv, desc, out,
+     total = 0.0
++    query2 = tl.load(q + index + 256).to(tl.float32)
++    acc2 = tl.full([256], 0, tl.float32)
++    high2 = -float("inf")
++    total2 = 0.0
+     for start in range(0, length, TILE):
+@@ -61,2 +65,7 @@ def _attention(q, k, v, fk, fv, lk, lv, ik, iv, sk, sv, desc, out,
+         weights = tl.exp(score - top)
++        score2 = tl.sum(keys * query2[None, :], axis=1) * 0.0625
++        score2 = tl.where(pos < length, score2, -float("inf"))
++        top2 = tl.maximum(high2, tl.max(score2, axis=0))
++        prior2 = tl.exp(high2 - top2)
++        weights2 = tl.exp(score2 - top2)
+         vals = _read_row(v, fv, lv, sv, iv, row, head, slot, quant, src, pos, length, last, STEP, HEAD)
+@@ -65,2 +74,6 @@ def _attention(q, k, v, fk, fv, lk, lv, ik, iv, sk, sv, desc, out,
+         high = top
++        acc2 = acc2 * prior2 + tl.sum(vals * weights2[:, None], axis=0)
++        total2 = total2 * prior2 + tl.sum(weights2, axis=0)
++        high2 = top2
++    tl.store(out + index + 256, (acc2 / total2).to(tl.bfloat16))
+     tl.store(out + index, (acc / total).to(tl.bfloat16))
+@@ -76,3 +89,3 @@ def attention_short(query, key, value, full, low, inv, scales, desc):
+     out = query.new_empty(query.shape)
+-    _attention[(count * 16,)](query, key, value, *full, *low, *inv, *scales, desc, out, *key.stride()[:2], 16)
++    _attention[(count * 8,)](query, key, value, *full, *low, *inv, *scales, desc, out, *key.stride()[:2], 16)
+     return out

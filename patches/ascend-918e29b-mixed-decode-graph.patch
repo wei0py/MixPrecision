@@ -1,0 +1,336 @@
+diff --git a/tests/ut/attention/test_mixed_decode_graph.py b/tests/ut/attention/test_mixed_decode_graph.py
+new file mode 100644
+index 0000000..948878f
+--- /dev/null
++++ b/tests/ut/attention/test_mixed_decode_graph.py
+@@ -0,0 +1,96 @@
++# SPDX-License-Identifier: Apache-2.0
++from types import SimpleNamespace as NS
++
++import pytest
++import torch
++
++from vllm_ascend.attention.mixed_decode_graph import bind_fields, eligible, fixed_inputs, signature
++
++
++@pytest.fixture
++def batch(monkeypatch):
++    monkeypatch.setenv("MIXKV_EXPERIMENT_ND", "1")
++    monkeypatch.delenv("MIXKV_VERIFY_ND", raising=False)
++    ids = tuple(range(16))
++    step = NS(
++        request_ids=ids,
++        decode_request_ids=ids,
++        executed_formats=None,
++        formats={i: ("int8" if i % 4 else "bf16", False) for i in ids},
++        packed=NS(conversions=None, addresses=torch.empty(48, 2)),
++    )
++    meta = {
++        "attn": NS(
++            causal=True,
++            num_actual_tokens=16,
++            num_prefills=0,
++            seq_lens_list=[640] * 16,
++            actual_seq_lengths_q=list(range(1, 17)),
++        )
++    }
++    for i in range(3):
++        meta[i] = NS(
++            non_spec_state_indices_tensor=torch.arange(16),
++            num_prefills=0,
++            num_spec_decodes=0,
++            num_decodes=16,
++            num_decode_tokens=16,
++            num_actual_tokens=16,
++            non_spec_decode_metadata=NS(),
++            checkpoint=None,
++        )
++    return step, meta
++
++
++def test_formats(batch):
++    step, meta = batch
++    assert eligible(step, meta)
++    assert not eligible(step, meta, True)
++    step.formats[0] = ("int8", False)
++    assert not eligible(step, meta)
++    step.formats = dict.fromkeys(step.request_ids, ("bf16", False))
++    assert eligible(step, meta, True)
++    assert not eligible(step, meta)
++
++
++def test_unsupported(batch):
++    step, meta = batch
++    meta["attn"].seq_lens_list[0] = 641
++    assert not eligible(step, meta)
++    meta["attn"].seq_lens_list[0] = 320
++    assert eligible(step, meta)
++    step.decode_request_ids = step.request_ids[:-1]
++    assert not eligible(step, meta)
++    step.decode_request_ids = step.request_ids
++    step.packed.conversions = object()
++    assert not eligible(step, meta)
++
++
++def test_gdn_topology(batch):
++    step, meta = batch
++    old = signature(meta, {}, [])
++    meta[0].non_spec_state_indices_tensor.add_(7)
++    assert signature(meta, {}, []) == old
++    meta[0] = meta[2]
++    assert signature(meta, {}, []) != old
++    assert not eligible(step, meta)
++
++
++def test_restore_after_capture_exception():
++    obj = NS(index=1)
++    with pytest.raises(RuntimeError), bind_fields([(obj, "index")], [3]):
++        assert obj.index == 3
++        raise RuntimeError
++    assert obj.index == 1
++
++
++def test_inputs():
++    kw = {
++        "positions": torch.zeros(3, 16, dtype=torch.long),
++        "inputs_embeds": torch.zeros(16, 2560, dtype=torch.bfloat16),
++        "input_ids": None,
++        "intermediate_tensors": None,
++    }
++    assert fixed_inputs(kw)
++    assert not fixed_inputs(dict(kw, positions=torch.zeros(3, 15, dtype=torch.long)))
++    assert not fixed_inputs(dict(kw, images=1))
+diff --git a/vllm_ascend/attention/experimental_nd.py b/vllm_ascend/attention/experimental_nd.py
+index 73bd0f1..524f903 100644
+--- a/vllm_ascend/attention/experimental_nd.py
++++ b/vllm_ascend/attention/experimental_nd.py
+@@ -133,3 +133,6 @@ def short_forward(impl, step, query, key, value, metadata, output, planes, pitch
+
+-    if tag not in step._nd_plans:
++    if hasattr(step, "_graph_desc"):
++        step._graph_layers = getattr(step, "_graph_layers", 0) + 1
++        step._nd_plans[tag] = step._graph_desc
++    elif tag not in step._nd_plans:
+         step._nd_plans[tag] = short_plan(step, metadata, pitch)
+diff --git a/vllm_ascend/attention/mixed_decode_graph.py b/vllm_ascend/attention/mixed_decode_graph.py
+new file mode 100644
+index 0000000..a8fd6c1
+--- /dev/null
++++ b/vllm_ascend/attention/mixed_decode_graph.py
+@@ -0,0 +1,216 @@
++# SPDX-License-Identifier: Apache-2.0
++"""Opt-in, fixed-batch Qwen3.5-4B decode graph for the offline ND benchmark."""
++
++import hashlib
++import os
++from contextlib import contextmanager
++
++import torch
++from vllm.forward_context import get_forward_context
++
++from .experimental_nd import packed_view, short_plan
++from .mixed_kv import active_mixed_kv_step
++
++
++def eligible(step, metadata, all_bf16=False):
++    if (
++        step is None
++        or len(step.request_ids) != 16
++        or step.request_ids != step.decode_request_ids
++        or step.packed is None
++        or step.packed.conversions is not None
++        or step.packed.addresses.shape[1] != 2
++        or step.executed_formats is not None
++        or os.getenv("MIXKV_EXPERIMENT_ND") != "1"
++        or os.getenv("MIXKV_VERIFY_ND") == "1"
++    ):
++        return None
++    formats = [step.formats[r] for r in step.request_ids]
++    high = 16 if all_bf16 else 4
++    if formats.count(("bf16", False)) != high or formats.count(("int8", False)) != 16 - high:
++        return None
++    if not isinstance(metadata, dict):
++        return None
++    unique = {id(m): m for m in metadata.values()}
++    attention = []
++    states = []
++    for m in unique.values():
++        if hasattr(m, "non_spec_state_indices_tensor"):
++            if (
++                m.num_prefills
++                or m.num_spec_decodes
++                or m.num_decodes != 16
++                or m.non_spec_decode_metadata is None
++                or m.num_actual_tokens != 16
++                or m.num_decode_tokens != 16
++                or m.checkpoint is not None
++            ):
++                return None
++            states.append(m)
++        elif hasattr(m, "seq_lens_list"):
++            if (
++                not m.causal
++                or m.num_actual_tokens != 16
++                or m.num_prefills
++                or m.actual_seq_lengths_q != list(range(1, 17))
++                or len(m.seq_lens_list) != 16
++                or not all(1 <= n <= 640 for n in m.seq_lens_list)
++            ):
++                return None
++            attention.append(m)
++        else:
++            return None
++    if len(attention) != 1 or len(states) != 3:
++        return None
++    return attention[0], states
++
++
++def signature(metadata, kwargs, sources):
++    # Each of the three GDN groups uses its own state slots. A replay must
++    # keep the original layer -> group layout even if indices change.
++    group_ids = {}
++    layout = tuple((key, group_ids.setdefault(id(m), len(group_ids))) for key, m in metadata.items())
++
++    def spec(x):
++        return None if x is None else (x.shape, x.device, x.dtype)
++
++    return layout, tuple((k, spec(v)) for k, v in kwargs.items()), tuple(map(spec, sources))
++
++
++def fixed_inputs(kwargs):
++    if set(kwargs) != {"positions", "inputs_embeds", "input_ids", "intermediate_tensors"}:
++        return False
++    x = kwargs["inputs_embeds"]
++    pos = kwargs["positions"]
++    return (
++        kwargs["input_ids"] is None
++        and kwargs["intermediate_tensors"] is None
++        and torch.is_tensor(x)
++        and x.shape == (16, 2560)
++        and x.dtype == torch.bfloat16
++        and torch.is_tensor(pos)
++        and pos.shape == (3, 16)
++        and pos.dtype == torch.int64
++    )
++
++
++def gdn_fields(m):
++    dec = m.non_spec_decode_metadata
++    conv = dec.causal_conv1d
++    return [
++        (m, "non_spec_state_indices_tensor"),
++        (dec, "actual_seq_lengths"),
++        (conv, "query_start_loc"),
++        (conv, "cache_indices"),
++    ]
++
++
++@contextmanager
++def bind_fields(fields, buffers):
++    saved = [getattr(obj, key) for obj, key in fields]
++    try:
++        for (obj, key), buf in zip(fields, buffers):
++            setattr(obj, key, buf)
++        yield
++    finally:
++        for (obj, key), buf in zip(fields, saved):
++            setattr(obj, key, buf)
++
++
++def fingerprint(layers, desc, metadata):
++    """Copy only active rows to the host, outside graph capture, for correctness tests."""
++    hashes = {k: hashlib.sha256() for k in ("conv", "ssm", "key", "value")}
++
++    def update(name, x):
++        hashes[name].update(x.contiguous().view(torch.uint8).cpu().numpy().tobytes())
++
++    ids = [(desc[:, 0] == i).nonzero().flatten() for i in (0, 1)]
++    for layer in layers:
++        if hasattr(layer, "linear_attn"):
++            cache = layer.linear_attn.kv_cache
++            gdn = metadata[layer.linear_attn.prefix]
++            state = gdn.non_spec_state_indices_tensor.flatten().long()
++            conv = gdn.non_spec_decode_metadata.causal_conv1d.cache_indices.flatten().long()
++            update("conv", cache[0].index_select(0, conv))
++            update("ssm", cache[1].index_select(0, state))
++        else:
++            cache = layer.self_attn.attn.kv_cache[0]
++            for low, rows in enumerate(ids):
++                dst = desc[:, 1].index_select(0, rows)
++                for plane, name in enumerate(("key", "value")):
++                    update(name, packed_view(cache, bool(low), plane).index_select(0, dst))
++    return {k: h.hexdigest() for k, h in hashes.items()}
++
++
++class MixedDecodeGraph:
++    def __init__(self, model, enabled, audit, all_bf16=False):
++        self.layers = model.language_model.model.layers
++        self.forward = model.forward
++        self.all_bf16 = all_bf16
++        self.enabled = enabled
++        self.audit = audit
++        self.graph = None
++        self.warm = 0
++        self.signature = None
++        self.layer_count = sum(hasattr(layer, "self_attn") for layer in self.layers)
++        self.counts = {"capture": 0, "replay": 0, "eager": 0, "eligible": 0}
++        self.checks = []
++        model.forward = self.run
++
++    def stats(self):
++        result = {**self.counts, "checks": self.checks}
++        self.checks = []
++        return result
++
++    def run(self, *args, **kwargs):
++        step = active_mixed_kv_step.get()
++        metadata = get_forward_context().attn_metadata
++        plan = eligible(step, metadata, self.all_bf16)
++        if args or plan is None or not fixed_inputs(kwargs) or self.layer_count != 8 or len(self.layers) != 32:
++            self.counts["eager"] += 1
++            return self.forward(*args, **kwargs)
++        attn, states = plan
++        fields = [pair for m in states for pair in gdn_fields(m)]
++        sources = [getattr(obj, key) for obj, key in fields]
++        if not all(torch.is_tensor(x) and x.device.type == "npu" for x in sources):
++            self.counts["eager"] += 1
++            return self.forward(**kwargs)
++        shape = signature(metadata, kwargs, sources)
++        if self.signature is not None and self.signature != shape:
++            self.counts["eager"] += 1
++            return self.forward(**kwargs)
++        self.signature = shape
++        self.counts["eligible"] += 1
++        desc, ends, tiles = short_plan(step, attn, 0)
++        if self.warm < 2 or not self.enabled:
++            self.warm += 1
++            self.counts["eager"] += 1
++            result = self.forward(**kwargs)
++        else:
++            if self.graph is None:
++                self.kw = {k: x.clone() if x is not None else None for k, x in kwargs.items()}
++                self.buffers = [x.clone() for x in sources]
++                self.desc = desc.clone()
++                self.graph = torch.npu.NPUGraph()
++                step._graph_desc = (self.desc, ends, tiles)
++                with bind_fields(fields, self.buffers), torch.npu.graph(self.graph):
++                    self.output = self.forward(**self.kw)
++                if step.attention_layers != 8 or getattr(step, "_graph_layers", 0) != 8:
++                    raise RuntimeError("Expected eight captured attention layers")
++                self.counts["capture"] += 1
++            else:
++                for k, x in kwargs.items():
++                    if x is not None:
++                        self.kw[k].copy_(x)
++                for x, y in zip(self.buffers, sources):
++                    x.copy_(y)
++                self.desc.copy_(desc)
++            self.graph.replay()
++            self.counts["replay"] += 1
++            # Accounting for a validated graph replay. Python layer callbacks
++            # run only at capture. Do not count the captured pass twice.
++            step.attention_layers = self.layer_count
++            result = self.output.clone()
++        if self.audit:
++            self.checks.append(fingerprint(self.layers, desc, metadata))
++        return result

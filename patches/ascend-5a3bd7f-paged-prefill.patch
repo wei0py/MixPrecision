@@ -1,0 +1,149 @@
+diff --git a/tests/ut/attention/test_experimental_nd.py b/tests/ut/attention/test_experimental_nd.py
+index a31a0a8..25c1e0c 100644
+--- a/tests/ut/attention/test_experimental_nd.py
++++ b/tests/ut/attention/test_experimental_nd.py
+@@ -89,2 +89,39 @@ def test_short_plan():
+     desc, ends, tiles = short_plan(step, meta, 1280)
+     assert desc.tolist() == [[1, 5136, 5120, 5120, 17], [0, 1600, 1280, 1280, 338]]
++
++
++def test_paged_prefill_skips_decode_and_low_rows():
++    from vllm_ascend.attention.experimental_nd import bf16_spans, single_tokens
++    from vllm_ascend.attention.mixed_kv import _make_plan
++
++    step = SimpleNamespace(request_ids=("a", "b", "c", "d"), packed=None,
++                           formats={"a": ("bf16", False), "b": ("int8", False),
++                                    "c": ("bf16", False), "d": ("bf16", False)})
++    ends = [2, 4, 5, 8]
++    meta = SimpleNamespace(actual_seq_lengths_q=ends, seq_lens_list=[2, 2, 7, 3],
++                           block_tables=torch.tensor([[3], [4], [2], [1]], dtype=torch.int32),
++                           slot_mapping=torch.tensor([1920, 1921, 2560, 2561, 1286, 640, 641, 642]))
++    singles = single_tokens(ends)
++    spans = bf16_spans(step, ends, singles)
++    assert spans == {0: range(2), 3: range(5, 8)}
++    idx, loc, table, lens, q_ends = next(groups(step, meta, 640, 1280, spans, multi=True))
++    assert idx.tolist() == [0, 1, 5, 6, 7]
++    assert loc.tolist() == [3840, 3841, 1280, 1281, 1282]
++    assert table[:, 0].tolist() == [30, 10]
++    assert lens == [2, 3] and q_ends == [2, 5]
++    low, = _make_plan(step, meta, 640, exclude_rows=singles.keys() | spans.keys())
++    assert low.query_rows.tolist() == [2, 3]
++
++
++def test_paged_prefill_packed_crosses_fragmented_units():
++    from vllm_ascend.attention.experimental_nd import bf16_spans
++
++    step = SimpleNamespace(request_ids=("a",), formats={"a": ("bf16", False)},
++                           packed=SimpleNamespace(kernel_block_size=640,
++                                                  addresses=torch.tensor([[-1, -1], [7, 2], [5, 1]])))
++    meta = SimpleNamespace(block_tables=torch.tensor([[1, 2, -1]]), slot_mapping=torch.tensor([1279, 1280]),
++                           seq_lens_list=[641])
++    p, = groups(step, meta, 640, 1300, bf16_spans(step, [2], {}), multi=True)
++    assert p[1].tolist() == [959, 1600]
++    assert p[2].tolist() == [[7, 2, 5, 1, 0, 0]]
++    assert p[3:] == ([641], [2])
+diff --git a/vllm_ascend/attention/experimental_nd.py b/vllm_ascend/attention/experimental_nd.py
+index 7da4e40..5c3b6e1 100644
+--- a/vllm_ascend/attention/experimental_nd.py
++++ b/vllm_ascend/attention/experimental_nd.py
+@@ -68,5 +68,5 @@ def single_tokens(ends):
+
+
+-def groups(step, metadata, block, pitch, singles=None):
++def groups(step, metadata, block, pitch, singles=None, *, multi=False):
+     table = metadata.block_tables
+     slots = metadata.slot_mapping
+@@ -81,5 +81,8 @@ def groups(step, metadata, block, pitch, singles=None):
+         stride = pitch * (2 if low else 1)
+         request_idx = _index(rows, table.device)
+-        tokens = [singles[i] for i in rows] if singles is not None else rows
++        if multi:
++            tokens = [t for i in rows for t in singles[i]]
++        else:
++            tokens = [singles[i] for i in rows] if singles is not None else rows
+         idx = request_idx if tokens == rows else _index(tokens, table.device)
+         pos = slots[idx].long()
+@@ -105,5 +108,17 @@ def groups(step, metadata, block, pitch, singles=None):
+                                  mapped, 0)
+         lens = [metadata.seq_lens_list[i] for i in rows]
+-        yield low, idx, loc, mapped, lens
++        if multi:
++            from itertools import accumulate
++            yield idx, loc, mapped, lens, list(accumulate(len(singles[i]) for i in rows))
++        else:
++            yield low, idx, loc, mapped, lens
++
++
++def bf16_spans(step, ends, singles):
++    return {
++        i: range(ends[i - 1] if i else 0, end)
++        for i, end in enumerate(ends)
++        if i not in singles and step.formats[step.request_ids[i]][0] == "bf16"
++    }
+
+
+@@ -202,10 +217,38 @@ def forward_nd(impl, step, query, key, value, caches, metadata, output):
+     if tag not in step._nd_plans:
+         singles = single_tokens(metadata.actual_seq_lengths_q)
+-        prefill = [] if len(singles) == len(step.request_ids) else _make_plan(
+-            step, metadata, block, exclude_rows=singles
++        spans = bf16_spans(step, metadata.actual_seq_lengths_q, singles)
++        direct = list(groups(step, metadata, block, pitch, spans, multi=True)) if spans else []
++        exclude = singles.keys() | spans.keys()
++        prefill = [] if len(exclude) == len(step.request_ids) else _make_plan(
++            step, metadata, block, exclude_rows=exclude
+         )
+         decode = list(groups(step, metadata, block, pitch, singles)) if singles else []
+-        step._nd_plans[tag] = (prefill, decode)
+-    prefill, plans = step._nd_plans[tag]
++        step._nd_plans[tag] = (prefill, decode, direct)
++    prefill, plans, direct = step._nd_plans[tag]
++    for idx, loc, table, lens, ends in direct:
++        tile = 320 if packed else 128
++        pages = [flat.view(-1, tile, 1024) for flat in planes(False)]
++        k, v, q = (x[idx].contiguous() for x in (key, value, query))
++        npu.npu_scatter_pa_kv_cache(key=k, value=v, key_cache=pages[0].view(-1, tile, 4, 256),
++                                    value_cache=pages[1].view(-1, tile, 4, 256), slot_mapping=loc,
++                                    cache_mode="Norm")
++        result = npu.npu_fused_infer_attention_score(
++            q, *pages, input_layout="TND", block_table=table, block_size=tile,
++            actual_seq_lengths=ends, actual_seq_lengths_kv=lens, atten_mask=metadata.attn_mask,
++            num_heads=16, num_key_value_heads=4, scale=impl.scale, sparse_mode=3)[0].reshape_as(q)
++        if os.getenv("MIXKV_VERIFY_ND") == "1":
++            from itertools import accumulate
++            indices = []
++            for row, length in enumerate(lens):
++                pos = torch.arange(length, device=q.device)
++                indices.append(table[row, pos // tile].long() * tile + pos % tile)
++            src = torch.cat(indices)
++            dense = [x.view(-1, 1024).index_select(0, src).view(-1, 4, 256) for x in pages]
++            ref = _attention(impl, q, *dense, ends, list(accumulate(lens)), metadata.attn_mask)
++            torch.testing.assert_close(result, ref, atol=0.05, rtol=0.05)
++        if isinstance(idx, slice):
++            output[idx].copy_(result)
++        else:
++            output.index_copy_(0, idx, result)
+     if prefill:
+         for plan in prefill:
+@@ -225,5 +268,12 @@ def forward_nd(impl, step, query, key, value, caches, metadata, output):
+                     data = (data * i).round().clamp(-128, 127).to(torch.int8)
+                 npu.npu_scatter_nd_update_(flat, dst[:, None], data.reshape(-1, 1024))
+-                h = flat.index_select(0, src).view(-1, 4, 256)
++                if plan.kv_ends == plan.query_ends:
++                    h = data
++                elif len(plan.kv_ends) == 1:
++                    old = plan.kv_ends[0] - plan.query_ends[0]
++                    prefix = flat.index_select(0, src[:old]).view(-1, 4, 256)
++                    h = torch.cat((prefix, data))
++                else:
++                    h = flat.index_select(0, src).view(-1, 4, 256)
+                 history.append(h.bfloat16() * s if low else h)
+             result = _attention(impl, query.index_select(0, rows), *history,
+@@ -261,4 +311,6 @@ def forward_nd(impl, step, query, key, value, caches, metadata, output):
+     formats = {p.precision for p in prefill}
+     formats.update("int8" if p[0] else "bf16" for p in plans)
+-    _record_attention(step, formats, len(prefill) + len(plans))
++    if direct:
++        formats.add("bf16")
++    _record_attention(step, formats, len(prefill) + len(plans) + len(direct))
+     return output

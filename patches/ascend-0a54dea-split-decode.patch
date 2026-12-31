@@ -1,0 +1,101 @@
+diff --git a/vllm_ascend/attention/experimental_nd.py b/vllm_ascend/attention/experimental_nd.py
+index ed3c60e..3451d09 100644
+--- a/vllm_ascend/attention/experimental_nd.py
++++ b/vllm_ascend/attention/experimental_nd.py
+@@ -62,5 +62,16 @@ def packed_slots(units, offsets, low):
+
+
+-def groups(step, metadata, block, pitch):
++def _index(rows, device):
++    if rows == list(range(rows[0], rows[0] + len(rows))):
++        return slice(rows[0], rows[0] + len(rows))
++    return torch.tensor(rows, device="cpu").to(device, non_blocking=True)
++
++
++def single_tokens(ends):
++    # Query tensors use token offsets. Page tables always use request rows.
++    return {i: end - 1 for i, end in enumerate(ends) if end - (ends[i - 1] if i else 0) == 1}
++
++
++def groups(step, metadata, block, pitch, singles=None):
+     table = metadata.block_tables
+     slots = metadata.slot_mapping
+@@ -68,15 +79,16 @@ def groups(step, metadata, block, pitch):
+     for fmt in ("bf16", "int8"):
+         rows = [i for i, req in enumerate(step.request_ids) if step.formats[req][0] == fmt]
++        if singles is not None:
++            rows = [i for i in rows if i in singles]
+         if not rows:
+             continue
+         low = fmt == "int8"
+         stride = pitch * (2 if low else 1)
+-        if rows == list(range(rows[0], rows[0] + len(rows))):
+-            idx = slice(rows[0], rows[0] + len(rows))
+-        else:
+-            idx = torch.tensor(rows, device="cpu").to(table.device, non_blocking=True)
++        request_idx = _index(rows, table.device)
++        tokens = [singles[i] for i in rows] if singles is not None else rows
++        idx = request_idx if tokens == rows else _index(tokens, table.device)
+         pos = slots[idx].long()
+         loc = pos // block * stride + pos % block
+-        pages = table[idx].to(torch.int32)
++        pages = table[request_idx].to(torch.int32)
+         if step.packed is None:
+             mapped = (pages[..., None] * (stride // 128) + sub).flatten(1)
+@@ -132,13 +144,17 @@ def forward_nd(impl, step, query, key, value, caches, metadata, output):
+         impl._nd_scale = (scales, [s.reciprocal() for s in scales])
+     scales, inv = impl._nd_scale
+-    pure = metadata.actual_seq_lengths_q == list(range(1, len(step.request_ids) + 1))
+     tag = (id(metadata), block, pitch)
+     if not hasattr(step, "_nd_plans"):
+         step._nd_plans = {}
+     if tag not in step._nd_plans:
+-        step._nd_plans[tag] = list(groups(step, metadata, block, pitch)) if pure else _make_plan(step, metadata, block)
+-    plans = step._nd_plans[tag]
+-    if not pure:
+-        for plan in plans:
++        singles = single_tokens(metadata.actual_seq_lengths_q)
++        prefill = [] if len(singles) == len(step.request_ids) else _make_plan(
++            step, metadata, block, exclude_rows=singles
++        )
++        decode = list(groups(step, metadata, block, pitch, singles)) if singles else []
++        step._nd_plans[tag] = (prefill, decode)
++    prefill, plans = step._nd_plans[tag]
++    if prefill:
++        for plan in prefill:
+             low = plan.precision == "int8"
+             stride = pitch * (2 if low else 1)
+@@ -161,7 +177,4 @@ def forward_nd(impl, step, query, key, value, caches, metadata, output):
+                                 plan.query_ends, plan.kv_ends, metadata.attn_mask)
+             output.index_copy_(0, rows, result)
+-        _record_attention(step, [p.precision for p in plans], len(plans))
+-        return output
+-
+     for low, idx, loc, table, lens in plans:
+         k, v, q = (x[idx].contiguous() for x in (key, value, query))
+@@ -193,4 +206,6 @@ def forward_nd(impl, step, query, key, value, caches, metadata, output):
+         else:
+             output.index_copy_(0, idx, result)
+-    _record_attention(step, ["int8" if p[0] else "bf16" for p in plans], len(plans))
++    formats = {p.precision for p in prefill}
++    formats.update("int8" if p[0] else "bf16" for p in plans)
++    _record_attention(step, formats, len(prefill) + len(plans))
+     return output
+diff --git a/vllm_ascend/attention/mixed_kv.py b/vllm_ascend/attention/mixed_kv.py
+index 2b9b473..779446a 100644
+--- a/vllm_ascend/attention/mixed_kv.py
++++ b/vllm_ascend/attention/mixed_kv.py
+@@ -241,5 +241,5 @@ def _read_write_packed(key, value, caches, plan: FormatBatch, *, compact=False):
+
+
+-def _make_plan(step: MixedKVStep, metadata, block_size: int) -> list[FormatBatch]:
++def _make_plan(step: MixedKVStep, metadata, block_size: int, *, exclude_rows=()) -> list[FormatBatch]:
+     query_ends = metadata.actual_seq_lengths_q
+     seq_lens = metadata.seq_lens_list
+@@ -261,5 +261,5 @@ def _make_plan(step: MixedKVStep, metadata, block_size: int) -> list[FormatBatch
+         for row, request_id in enumerate(step.request_ids):
+             effective, convert = step.formats[request_id]
+-            if effective != precision:
++            if effective != precision or row in exclude_rows:
+                 continue
+             start, end, kv_len = query_starts[row], query_ends[row], seq_lens[row]

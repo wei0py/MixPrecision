@@ -1,0 +1,144 @@
+diff --git a/tests/e2e/nightly/single_node/ops/singlecard_ops/triton/test_mixed_kv_decode.py b/tests/e2e/nightly/single_node/ops/singlecard_ops/triton/test_mixed_kv_decode.py
+index cf3ecfc..a057e70 100644
+--- a/tests/e2e/nightly/single_node/ops/singlecard_ops/triton/test_mixed_kv_decode.py
++++ b/tests/e2e/nightly/single_node/ops/singlecard_ops/triton/test_mixed_kv_decode.py
+@@ -24,9 +24,9 @@ from vllm_ascend.ops.triton.mixed_kv_decode import READ_TILE, gather_decode_kv,
+ @pytest.mark.skipif(
+     get_ascend_device_type() not in (AscendDeviceType.A2, AscendDeviceType.A3), reason="Requires Ascend A2/A3"
+ )
+-@pytest.mark.parametrize("hnd", [False, True])
++@pytest.mark.parametrize("hnd, interleaved", [(False, False), (True, False), (False, True)])
+ @torch.inference_mode()
+-def test_mixed_decode_cache_bytes_and_request_order(hnd):
++def test_mixed_decode_cache_bytes_and_request_order(hnd, interleaved):
+     # Qwen3.5-4B cache geometry. Exercise a partial tile, a page boundary,
+     # non-monotonic page IDs, and different quantization in the same launch.
+     block_size = 640
+@@ -88,7 +88,17 @@ def test_mixed_decode_cache_bytes_and_request_order(hnd):
+         expected_outputs.append(torch.cat([per_request[row] for row in plan.request_order]))
+         expected_caches.append(cache.view(torch.uint8))
+
++    if interleaved:
++        # Simulate hybrid K/V pages with a leading offset and untouched padding.
++        arena = torch.full((7, 3, block_size, heads, head_size), 19, dtype=torch.bfloat16, device="npu")
++        for i, cache in enumerate(device_caches):
++            arena[1:, i].copy_(cache)
++        device_caches = [arena[1:, 0], arena[1:, 1]]
++
+     _write_fused_decode(*inputs.npu(), device_caches, plan)
++    if interleaved:
++        assert (arena[0] == 19).all().item()
++        assert (arena[:, 2] == 19).all().item()
+     actual_outputs = gather_decode_kv(
+         device_caches,
+         tuple(_page_views(cache, "int8") for cache in device_caches),
+diff --git a/vllm_ascend/attention/mixed_kv.py b/vllm_ascend/attention/mixed_kv.py
+index 70a2ff1..9bd090d 100644
+--- a/vllm_ascend/attention/mixed_kv.py
++++ b/vllm_ascend/attention/mixed_kv.py
+@@ -3,6 +3,7 @@
+
+ """Request-scoped BF16, INT8 and INT4 pages for eager dense attention."""
+
++import os
+ from contextvars import ContextVar
+ from dataclasses import dataclass, field
+ from functools import cached_property
+@@ -130,14 +131,65 @@ def _dequantize(values: torch.Tensor, scales: torch.Tensor, precision: str) -> t
+     return (values.float() * scales).to(torch.bfloat16)
+
+
+-def write_quantized(cache, pages, offsets, data, precision):
++_ROW_IO = os.getenv("MIXKV_ROW_IO") == "1"
++
++
++def _physical_rows(cache, pages, offsets):
++    if not _ROW_IO or cache.device.type != "npu" or cache.ndim != 4:
++        return None
++    blocks, tokens, heads, width = cache.shape
++    row_size = heads * width
++    if not blocks or cache.stride()[1:] != (row_size, width, 1):
++        return None
++    pitch, remainder = divmod(cache.stride(0), row_size)
++    if remainder or pitch < tokens:
++        return None
++    # In a hybrid arena, each K page may be followed by V or padding.
++    # Keep the original storage offset and address only the selected slots.
++    span = (blocks - 1) * pitch + tokens
++    flat = cache.as_strided((span, heads, width), (row_size, width, 1))
++    return flat, pages.long() * pitch + offsets
++
++
++def _scatter_rows(flat, slots, rows):
++    import torch_npu
++
++    torch_npu.npu_scatter_nd_update_(flat, slots.view(-1, 1), rows.contiguous())
++
++
++def _store_bf16(cache, pages, offsets, data):
++    if (physical := _physical_rows(cache, pages, offsets)) is not None:
++        _scatter_rows(*physical, data)
++    else:
++        cache[pages, offsets] = data
++
++
++def _store_quantized(cache, pages, offsets, quantized, scale, precision):
++    # A sliced payload/scale view can cause an NPU index update to copy
++    # the entire cache. Only gather and scatter the rows being changed.
++    if (physical := _physical_rows(cache, pages, offsets)) is not None:
++        flat, slots = physical
++        rows = flat.index_select(0, slots)
++        values, scales = _page_views(rows, precision)
++        values.copy_(quantized)
++        scales.copy_(scale)
++        _scatter_rows(flat, slots, rows)
++        return
+     values, scales = _page_views(cache, precision)
+-    quantized, scale = _quantize(data, precision)
+     values[pages, offsets] = quantized
+     scales[pages, offsets] = scale
+
+
++def write_quantized(cache, pages, offsets, data, precision):
++    quantized, scale = _quantize(data, precision)
++    _store_quantized(cache, pages, offsets, quantized, scale, precision)
++
++
+ def read_quantized(cache, pages, offsets, precision):
++    if (physical := _physical_rows(cache, pages, offsets)) is not None:
++        flat, slots = physical
++        rows = flat.index_select(0, slots)
++        return _dequantize(*_page_views(rows, precision), precision)
+     values, scales = _page_views(cache, precision)
+     return _dequantize(values[pages, offsets], scales[pages, offsets], precision)
+
+@@ -317,8 +369,8 @@ def _read_write_fixed(key, value, caches, plan: FormatBatch, *, compact=False):
+     write_pages, write_offsets = plan.write_pages, plan.write_offsets
+     key_cache, value_cache = caches
+     if plan.precision == "bf16":
+-        key_cache[write_pages, write_offsets] = key
+-        value_cache[write_pages, write_offsets] = value
++        _store_bf16(key_cache, write_pages, write_offsets, key)
++        _store_bf16(value_cache, write_pages, write_offsets, value)
+         keys = key_cache[plan.read_pages, plan.read_offsets]
+         values = value_cache[plan.read_pages, plan.read_offsets]
+     else:
+@@ -471,15 +523,11 @@ def _write_fused_decode(key, value, caches, plan):
+         )
+         if batch.precision == "bf16":
+             for cache, data in zip(caches, current, strict=True):
+-                cache[batch.pages, batch.offsets] = data
++                _store_bf16(cache, batch.pages, batch.offsets, data)
+         else:
+-            # Batch the arithmetic for K and V. Leave the actual cache stores
+-            # on the same typed PyTorch views used by the reference path.
+             codes, scales = _quantize(torch.stack(current), batch.precision)
+             for cache, data, scale in zip(caches, codes, scales, strict=True):
+-                payload, scale_page = _page_views(cache, batch.precision)
+-                payload[batch.pages, batch.offsets] = data
+-                scale_page[batch.pages, batch.offsets] = scale
++                _store_quantized(cache, batch.pages, batch.offsets, data, scale, batch.precision)
+
+
+ def _verify_fused_gather(step, metadata, caches, outputs, block_size, plan):
+# End of patch

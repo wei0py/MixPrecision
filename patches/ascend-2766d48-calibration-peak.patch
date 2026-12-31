@@ -1,0 +1,45 @@
+diff --git a/tests/ut/attention/test_experimental_nd.py b/tests/ut/attention/test_experimental_nd.py
+index 9e02daf..b6c6102 100644
+--- a/tests/ut/attention/test_experimental_nd.py
++++ b/tests/ut/attention/test_experimental_nd.py
+@@ -178,2 +178,15 @@ def test_nd_state_groups_keep_original_spec(monkeypatch):
+     assert compact[0].kv_cache_specs["0"].page_size_bytes == 256
+     assert groups_[0].kv_cache_specs["0"].page_size_bytes == 512
++
++
++def test_calibration_peak(monkeypatch):
++    from vllm_ascend.attention.experimental_nd import calibration_peak
++
++    monkeypatch.delenv("MIXKV_ND_CALIBRATION_PEAK", raising=False)
++    assert calibration_peak() == 110
++    for n in (96, 120):
++        monkeypatch.setenv("MIXKV_ND_CALIBRATION_PEAK", str(n))
++        assert calibration_peak() == n
++    monkeypatch.setenv("MIXKV_ND_CALIBRATION_PEAK", "0")
++    with pytest.raises(ValueError, match="calibration peak"):
++        calibration_peak()
+diff --git a/vllm_ascend/attention/experimental_nd.py b/vllm_ascend/attention/experimental_nd.py
+index e205eb3..402fd2e 100644
+--- a/vllm_ascend/attention/experimental_nd.py
++++ b/vllm_ascend/attention/experimental_nd.py
+@@ -208,4 +208,12 @@ def chunk_kv(flat, src, current, scale, ranges):
+
+
++def calibration_peak():
++    """Offline sensitivity probe. Change only between independent engine runs."""
++    peak = int(os.getenv("MIXKV_ND_CALIBRATION_PEAK", "110"))
++    if peak not in (96, 110, 120):
++        raise ValueError("Expected calibration peak 96, 110 or 120")
++    return peak
++
++
+ def forward_nd(impl, step, query, key, value, caches, metadata, output):
+     if (not metadata.causal or len(caches) != 2
+@@ -238,5 +246,6 @@ def forward_nd(impl, step, query, key, value, caches, metadata, output):
+     if not hasattr(impl, "_nd_scale"):
+         # Freeze one set per layer from the first mixed chunk, for offline comparison only.
+-        scales = [(x.float().abs().amax(0, keepdim=True).clamp_min(1e-4) / 110).bfloat16() for x in (key, value)]
++        impl._nd_peak = calibration_peak()
++        scales = [(x.float().abs().amax(0, keepdim=True).clamp_min(1e-4) / impl._nd_peak).bfloat16() for x in (key, value)]
+         impl._nd_scale = (scales, [s.reciprocal() for s in scales])
+     scales, inv = impl._nd_scale

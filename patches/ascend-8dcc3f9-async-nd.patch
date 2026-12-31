@@ -1,0 +1,139 @@
+diff --git a/docs/source/user_guide/configuration/additional_config.md b/docs/source/user_guide/configuration/additional_config.md
+index 63cb3ad..8bee007 100644
+--- a/docs/source/user_guide/configuration/additional_config.md
++++ b/docs/source/user_guide/configuration/additional_config.md
+@@ -98,5 +98,6 @@ transfer or offload. Recurrent GDN state uses the original cache layout.
+ | `compact_static_nd` | `false` | Omit unused per-row scales in experimental static ND mode only. Requires packed two-unit pages, 640 or 1024 rows, four KV heads and head size 256. Wide pages use paged decode. |
+ | `nd_c8_tile` | `128` | INT8 rows per attention tile. Compact static ND with 1024 rows also supports 256 and 512. |
+-| `nd_unpad_gdn` | `false` | Remove attention alignment padding from separate compact GDN slots. Requires compact static ND, fixed memory, synchronous TP1 and three unsharded recurrent groups without prefix sharing or speculation. |
++| `nd_unpad_gdn` | `false` | Remove attention alignment padding from separate compact GDN slots. Requires compact static ND, fixed memory, TP1 and three unsharded recurrent groups without prefix sharing or speculation. |
++| `nd_async` | `false` | Experimental offline scheduler for fixed BF16 or INT8 requests with compact GDN. Requires async scheduling at depth 2, unpadded states and generation reservation. Automatic downshifts are unsupported. |
+ | `packed_int4` | `false` | Split the packed pool into smaller units so BF16, INT8 and INT4 pages use four, two and one unit respectively. Requires `packed_pages`. |
+ | `optimize_decode` | `false` | In a decode-only batch, read quantized data and scales together and merge formats into one FIA call per layer. Applies to fixed and packed pages. |
+diff --git a/tests/ut/attention/test_packed_mixed_kv.py b/tests/ut/attention/test_packed_mixed_kv.py
+index 4b9dfa5..cd54b1f 100644
+--- a/tests/ut/attention/test_packed_mixed_kv.py
++++ b/tests/ut/attention/test_packed_mixed_kv.py
+@@ -300,2 +300,32 @@ def test_generation_reservation_uses_physical_units_and_releases_on_free():
+     manager.free(second)
+     assert not manager.reservations and manager.reserved_units == 0
++
++
++def test_async_mixed_requires_fixed_precision_and_reserved_states(monkeypatch):
++    from types import SimpleNamespace
++
++    from vllm.v1.core.sched.async_scheduler import AsyncScheduler
++    from vllm.v1.core.sched.scheduler import Scheduler
++
++    from vllm_ascend.ascend_config import MixedKVCacheConfig
++    from vllm_ascend.core.mixed_kv_scheduler import AsyncMixedKVScheduler, MixedKVScheduler
++
++    assert not MixedKVCacheConfig().nd_async
++    options = dict(enabled=True, packed_pages=True, compact_static_nd=True, nd_async=True)
++    for patch in ({"nd_unpad_gdn": True}, {"reserve_generation": True}):
++        with pytest.raises(ValueError, match="Async ND requires"):
++            MixedKVCacheConfig(**options, **patch)
++    assert MixedKVCacheConfig(**options, nd_unpad_gdn=True, reserve_generation=True).nd_async
++    scheduler = object.__new__(AsyncMixedKVScheduler)
++    assert scheduler.schedule.__func__ is MixedKVScheduler.schedule
++    assert scheduler._update_after_schedule.__func__ is AsyncScheduler._update_after_schedule
++    received = []
++    monkeypatch.setattr(Scheduler, "add_request", lambda self, req: received.append(req))
++    for mode in ("int8", "bf16", "auto"):
++        req = SimpleNamespace(sampling_params=SimpleNamespace(extra_args={"kv_cache_precision": mode}))
++        if mode == "auto":
++            with pytest.raises(ValueError, match="fixed per-request"):
++                scheduler.add_request(req)
++        else:
++            scheduler.add_request(req)
++    assert len(received) == 2
+diff --git a/vllm_ascend/ascend_config.py b/vllm_ascend/ascend_config.py
+index 5da734f..37552c4 100644
+--- a/vllm_ascend/ascend_config.py
++++ b/vllm_ascend/ascend_config.py
+@@ -680,7 +680,10 @@ class MixedKVCacheConfig:
+     nd_c8_tile: int = 128
+     nd_unpad_gdn: bool = False
++    nd_async: bool = False
+
+     @model_validator(mode="after")
+     def _validate_decode_paths(self):
++        if self.nd_async and not (self.nd_unpad_gdn and self.reserve_generation):
++            raise ValueError("Async ND requires unpadded compact GDN and generation reservation.")
+         if self.nd_unpad_gdn and not self.compact_static_nd:
+             raise ValueError("Unpadded GDN requires compact static ND")
+diff --git a/vllm_ascend/core/compact_gdn.py b/vllm_ascend/core/compact_gdn.py
+index e23b260..362759c 100644
+--- a/vllm_ascend/core/compact_gdn.py
++++ b/vllm_ascend/core/compact_gdn.py
+@@ -9,12 +9,13 @@ def state_rows(config):
+         return None
+     cache = config.cache_config
++    options = (getattr(config, "additional_config", None) or {}).get("mixed_kv_cache_config", {})
+     if (
+         cache.enable_prefix_caching
+         or not cache.kv_cache_memory_bytes
+         or config.speculative_config is not None
+-        or config.scheduler_config.async_scheduling
++        or (config.scheduler_config.async_scheduling and not options.get("nd_async"))
+         or config.parallel_config.tensor_parallel_size != 1
+     ):
+-        raise ValueError("Compact GDN needs a fixed budget and synchronous TP1 without prefix sharing or speculation")
++        raise ValueError("Compact GDN needs a fixed budget and TP1 without prefix sharing or speculation")
+     # Independent slots for the three groups sharing recurrent backing. Slot 0 is reserved.
+     return 1 + 3 * config.scheduler_config.max_num_seqs
+diff --git a/vllm_ascend/core/mixed_kv_scheduler.py b/vllm_ascend/core/mixed_kv_scheduler.py
+index 3d8e8a8..3957e04 100644
+--- a/vllm_ascend/core/mixed_kv_scheduler.py
++++ b/vllm_ascend/core/mixed_kv_scheduler.py
+@@ -7,4 +7,5 @@ from vllm.exceptions import VLLMValidationError
+ from vllm.utils.math_utils import cdiv
+ from vllm.v1.core.kv_cache_manager import KVCacheManager
++from vllm.v1.core.sched.async_scheduler import AsyncScheduler
+ from vllm.v1.core.sched.output import KVCachePackedMetadata
+ from vllm.v1.core.sched.scheduler import Scheduler
+@@ -165,4 +166,13 @@ class MixedKVScheduler(Scheduler):
+
+
++class AsyncMixedKVScheduler(MixedKVScheduler, AsyncScheduler):
++    """Keep packed admission and use vLLM's one-step-ahead output placeholders."""
++
++    def add_request(self, request) -> None:
++        if request_precision(request.sampling_params) == "auto":
++            raise ValueError("Async ND requires fixed per-request KV precision.")
++        super().add_request(request)
++
++
+ def configure_mixed_kv(config, ascend_config) -> None:
+     import torch
+@@ -175,14 +185,23 @@ def configure_mixed_kv(config, ascend_config) -> None:
+     cache = config.cache_config
+     model = config.model_config
++    use_async = getattr(ascend_config.mixed_kv_cache_config, "nd_async", False)
++    scheduler_cls = "vllm_ascend.core.mixed_kv_scheduler." + (
++        "AsyncMixedKVScheduler" if use_async else "MixedKVScheduler"
++    )
++    if use_async:
++        from .compact_gdn import state_rows
++
++        if not state_rows(config) or scheduler.async_scheduling_depth != 2:
++            raise ValueError("Async ND requires compact GDN with async scheduling depth 2.")
+     requirements = {
+         "Ascend 910B/910C": get_ascend_device_type() in (AscendDeviceType.A2, AscendDeviceType.A3),
+         "--dtype bfloat16 --kv-cache-dtype auto": model.dtype == torch.bfloat16 and cache.cache_dtype == "auto",
+         "--enforce-eager": model.enforce_eager,
+-        "--no-async-scheduling": scheduler.async_scheduling is False,
++        ("--async-scheduling" if use_async else "--no-async-scheduling"): scheduler.async_scheduling is use_async,
+         "--no-enable-prefix-caching": not cache.enable_prefix_caching,
+         "standard scheduler": scheduler.scheduler_cls
+         in (
+             None,
+-            "vllm_ascend.core.mixed_kv_scheduler.MixedKVScheduler",
++            scheduler_cls,
+         )
+         and not ascend_config.scheduler_config.enable_balance_scheduling,
+@@ -224,3 +243,3 @@ def configure_mixed_kv(config, ascend_config) -> None:
+     additional["packed_pages"] = mixed.packed_pages
+     additional["packed_int4"] = mixed.packed_int4
+-    scheduler.scheduler_cls = "vllm_ascend.core.mixed_kv_scheduler.MixedKVScheduler"
++    scheduler.scheduler_cls = scheduler_cls

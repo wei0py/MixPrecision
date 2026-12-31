@@ -1,0 +1,72 @@
+diff --git a/tests/ut/attention/test_mixed_decode_graph.py b/tests/ut/attention/test_mixed_decode_graph.py
+index 46a9f11..cbb8974 100644
+--- a/tests/ut/attention/test_mixed_decode_graph.py
++++ b/tests/ut/attention/test_mixed_decode_graph.py
+@@ -339,2 +339,21 @@ def test_resident_streak_resets_on_prefill_and_format_change(monkeypatch):
+     graph.run()
+     assert list(graph.resident_graphs) == [(lo, lo)]
++
++
++@pytest.mark.parametrize("low,n", [(False, 6), (True, 6), (True, 18), (True, 24)])
++def test_direct_fia(monkeypatch, low, n):
++    from vllm_ascend.attention import mixed_decode_graph as mod
++
++    def fake(q, pages, scales, table, lens, low, tile, scale, provider, out):
++        assert out.shape == (q.unsqueeze(2) if low else q).shape
++        assert table.flatten().tolist() == lens
++        out.view_as(q).copy_(q + 1)
++
++    monkeypatch.setattr(mod, "_capture", fake)
++    data = torch.arange(n).view(n, 1, 1)
++    buffer = torch.full((n + 2, 1, 1), -1)
++    args = data, None, None, data, list(range(n)), low, 512, 1, "int8"
++    mod.capture_fia(*args, dest=buffer[1:-1])
++    assert buffer.flatten().tolist() == [-1, *range(1, n + 1), -1]
++    with pytest.raises(ValueError, match="Direct FIA"):
++        mod.capture_fia(*args, dest=buffer)
+diff --git a/vllm_ascend/attention/experimental_nd.py b/vllm_ascend/attention/experimental_nd.py
+index 25efc25..e205eb3 100644
+--- a/vllm_ascend/attention/experimental_nd.py
++++ b/vllm_ascend/attention/experimental_nd.py
+@@ -338,4 +338,8 @@ def forward_nd(impl, step, query, key, value, caches, metadata, output):
+         if hasattr(step, "_paged_plans"):
+             from .mixed_decode_graph import capture_fia
++            # A basic row slice aliases the caller's output. Advanced indexing does not.
++            if getattr(step, "_direct_fia", False) and isinstance(idx, slice):
++                capture_fia(q, pages, scales, table, lens, low, tile, impl.scale, step._split_fia, dest=output[idx])
++                continue
+             result = capture_fia(q, pages, scales, table, lens, low, tile, impl.scale, step._split_fia)
+         elif low:
+diff --git a/vllm_ascend/attention/mixed_decode_graph.py b/vllm_ascend/attention/mixed_decode_graph.py
+index df60a80..2294f7b 100644
+--- a/vllm_ascend/attention/mixed_decode_graph.py
++++ b/vllm_ascend/attention/mixed_decode_graph.py
+@@ -28,6 +28,15 @@ def fia_width(low, count, policy=True):
+
+
+-def capture_fia(q, pages, scales, table, lens, low, tile, scale, split=False):
++def capture_fia(q, pages, scales, table, lens, low, tile, scale, split=False, dest=None):
+     width = fia_width(low, len(lens), split) if split else len(lens)
++    if dest is not None:
++        if dest.shape != q.shape or dest.dtype != q.dtype or dest.device != q.device or not dest.is_contiguous():
++            raise ValueError("Direct FIA needs a contiguous output matching the query")
++        for start in range(0, len(lens), width):
++            end = min(start + width, len(lens))
++            out = dest[start:end]
++            _capture(q[start:end], pages, scales, table[start:end], lens[start:end], low, tile,
++                     scale, (low, start, end), out.unsqueeze(2) if low else out)
++        return dest
+     if width == len(lens):
+         return _capture(q, pages, scales, table, lens, low, tile, scale, (low, 0, width))
+@@ -250,4 +259,5 @@ class MixedDecodeGraph:
+         self.graph = None
+         self.capture_map = False
++        self.direct_fia = False
+         self.warm = 0
+         self.signature = None
+@@ -452,4 +462,5 @@ class MixedDecodeGraph:
+                     step._paged_plans = self.plans
+                     step._split_fia = self.split_fia
++                    step._direct_fia = self.direct_fia
+                 else:
+                     self.desc = desc.clone()

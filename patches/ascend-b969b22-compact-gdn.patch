@@ -1,0 +1,225 @@
+diff --git a/tests/ut/attention/test_compact_gdn.py b/tests/ut/attention/test_compact_gdn.py
+new file mode 100644
+index 0000000..efe21f6
+--- /dev/null
++++ b/tests/ut/attention/test_compact_gdn.py
+@@ -0,0 +1,103 @@
++# SPDX-License-Identifier: Apache-2.0
++from types import SimpleNamespace as NS
++
++import numpy as np
++import pytest
++import torch
++
++from vllm_ascend.attention.mixed_decode_graph import eligible, fixed_inputs
++from vllm_ascend.core.compact_gdn import amortize, remap, state_rows
++
++
++@pytest.mark.parametrize("count", [8, 16, 24, 32])
++def test_compact_budget(count, monkeypatch):
++    config = NS(
++        cache_config=NS(enable_prefix_caching=False, kv_cache_memory_bytes=36 << 30),
++        scheduler_config=NS(max_num_seqs=count, async_scheduling=False),
++        parallel_config=NS(tensor_parallel_size=1),
++        speculative_config=None,
++    )
++    monkeypatch.delenv("MIXKV_COMPACT_GDN", raising=False)
++    assert state_rows(config) is None
++    monkeypatch.setenv("MIXKV_COMPACT_GDN", "1")
++    fixed = state_rows(config) * 8 * 640 * 4096
++    stride = 8 * 640 * 2080 + 16
++    blocks = (36 << 30) // amortize(36 << 30, fixed, stride)
++    assert fixed + blocks * stride <= 36 << 30
++    assert blocks > count * 52 * 2
++    config.cache_config.enable_prefix_caching = True
++    with pytest.raises(ValueError):
++        state_rows(config)
++
++
++def test_remap_reorders_without_aliasing_or_clearing_live_rows():
++    caches = torch.ones((10, 4))
++    layers = {str(i): NS(kv_cache=[caches]) for i in [0, 2, 3]}
++    groups = [NS(layer_names=[str(i)]) for i in range(4)]
++    runner = NS(
++        _packed_kv_attention_group_id=1,
++        max_num_reqs=3,
++        compilation_config=NS(static_forward_context=layers),
++        kv_cache_config=NS(kv_cache_groups=groups),
++    )
++    original = [torch.zeros((2, 1), dtype=torch.int32) for _ in range(4)]
++    batch = NS(
++        idx_mapping_np=np.array([2, 0]),
++        idx_mapping=torch.tensor([2, 0]),
++        num_reqs=2,
++        num_reqs_after_padding=2,
++        num_computed_tokens_np=np.array([0, 1]),
++    )
++    result = remap(runner, batch, original)
++    assert result[1] is original[1]
++    assert [x.flatten().tolist() for x in result] == [[3, 1], [0, 0], [6, 4], [9, 7]]
++    assert caches[[3, 6, 9]].sum() == 0
++    assert caches.sum() == 28
++    batch.idx_mapping_np[0] = 3
++    with pytest.raises(ValueError):
++        remap(runner, batch, original)
++
++
++@pytest.mark.parametrize("count", [8, 16, 24, 32])
++def test_fixed_paged_buckets(monkeypatch, count):
++    monkeypatch.setenv("MIXKV_EXPERIMENT_ND", "1")
++    monkeypatch.delenv("MIXKV_VERIFY_ND", raising=False)
++    ids = tuple(range(count))
++    step = NS(
++        request_ids=ids,
++        decode_request_ids=ids,
++        formats={i: ("int8" if i % 4 else "bf16", False) for i in ids},
++        packed=NS(conversions=None, addresses=torch.zeros((5, 2))),
++        executed_formats=None,
++    )
++    meta = {
++        "attn": NS(
++            causal=True,
++            num_actual_tokens=count,
++            num_prefills=0,
++            seq_lens_list=[32768] * count,
++            actual_seq_lengths_q=list(range(1, count + 1)),
++        )
++    }
++    for i in range(3):
++        meta[i] = NS(
++            non_spec_state_indices_tensor=torch.arange(count),
++            num_prefills=0,
++            num_spec_decodes=0,
++            num_decodes=count,
++            num_decode_tokens=count,
++            num_actual_tokens=count,
++            non_spec_decode_metadata=NS(),
++            checkpoint=None,
++        )
++    assert eligible(step, meta, paged=True, batch=count)
++    assert not eligible(step, meta, paged=True, batch=count + 1)
++    assert fixed_inputs(
++        {
++            "positions": torch.zeros((3, count), dtype=torch.long),
++            "inputs_embeds": torch.zeros((count, 2560), dtype=torch.bfloat16),
++            "input_ids": None,
++            "intermediate_tensors": None,
++        },
++        count,
++    )
+diff --git a/vllm_ascend/core/compact_gdn.py b/vllm_ascend/core/compact_gdn.py
+new file mode 100644
+index 0000000..e23b260
+--- /dev/null
++++ b/vllm_ascend/core/compact_gdn.py
+@@ -0,0 +1,53 @@
++# SPDX-License-Identifier: Apache-2.0
++"""Offline packed GDN storage for TP1, no prefix caching, no speculative state."""
++
++import os
++
++
++def state_rows(config):
++    if os.getenv("MIXKV_COMPACT_GDN") != "1":
++        return None
++    cache = config.cache_config
++    if (
++        cache.enable_prefix_caching
++        or not cache.kv_cache_memory_bytes
++        or config.speculative_config is not None
++        or config.scheduler_config.async_scheduling
++        or config.parallel_config.tensor_parallel_size != 1
++    ):
++        raise ValueError("Compact GDN needs a fixed budget and synchronous TP1 without prefix sharing or speculation")
++    # Independent slots for the three groups sharing recurrent backing. Slot 0 is reserved.
++    return 1 + 3 * config.scheduler_config.max_num_seqs
++
++
++def amortize(budget, fixed, stride):
++    blocks = (budget - fixed) // stride
++    if blocks < 2:
++        raise ValueError("Insufficient space after reserving GDN states")
++    return (budget + blocks - 1) // blocks
++
++
++def remap(runner, batch, tables):
++
++    recurrent = [i for i in range(len(tables)) if i != runner._packed_kv_attention_group_id]
++    if len(recurrent) != 3 or batch.num_reqs_after_padding != batch.num_reqs:
++        raise ValueError("Expected three GDN groups and no padding")
++    out = list(tables)
++    n = batch.num_reqs
++    ids = batch.idx_mapping_np[:n]
++    if any(i < 0 or i >= runner.max_num_reqs for i in ids):
++        raise ValueError("Invalid request state index")
++    fresh = ids[batch.num_computed_tokens_np[:n] == 0]
++    for j, gid in enumerate(recurrent):
++        base = 1 + j * runner.max_num_reqs
++        src = tables[gid]
++        if src.shape[1] != 1:
++            raise ValueError("Expected one state per request and GDN group")
++        out[gid] = (batch.idx_mapping[:n].to(src.dtype) + base).view(n, 1)
++        if len(fresh):
++            layers = runner.compilation_config.static_forward_context
++            for name in runner.kv_cache_config.kv_cache_groups[gid].layer_names:
++                for cache in layers[name].kv_cache:
++                    for i in fresh:
++                        cache[base + int(i)].zero_()
++    return tuple(out)
+diff --git a/vllm_ascend/core/kv_cache_config_builder.py b/vllm_ascend/core/kv_cache_config_builder.py
+index 3222760..137807f 100644
+--- a/vllm_ascend/core/kv_cache_config_builder.py
++++ b/vllm_ascend/core/kv_cache_config_builder.py
+@@ -238,3 +238,8 @@ def _packed_kv_config(vllm_config, groups, num_blocks: int) -> KVCacheConfig:
+     recurrent = [group for i, group in enumerate(groups) if i != attention_id]
+-    native = _upstream_get_kv_cache_config_from_groups(vllm_config, recurrent, num_blocks)
++    from .compact_gdn import state_rows
++
++    slots = state_rows(vllm_config)
++    if slots and len(recurrent) != 3:
++        raise ValueError("Compact GDN supports exactly three groups")
++    native = _upstream_get_kv_cache_config_from_groups(vllm_config, recurrent, slots or num_blocks)
+     bf16_units = packed_bf16_units(vllm_config)
+@@ -245,2 +250,4 @@ def _packed_kv_config(vllm_config, groups, num_blocks: int) -> KVCacheConfig:
+     total_bytes = attention_bytes + (native.kv_cache_tensors[0].size if native.kv_cache_tensors else 0)
++    if slots and total_bytes + num_blocks * 8 * bf16_units > vllm_config.cache_config.kv_cache_memory_bytes:
++        raise ValueError("Packed backing exceeds KV budget")
+     tensors = []
+@@ -418,2 +425,10 @@ class AscendKVCacheConfigBuilder(DefaultKVCacheConfigBuilder):
+             address_bytes = 8 * bf16_units
++            from .compact_gdn import amortize, state_rows
++
++            slots = state_rows(vllm_config)
++            if slots:
++                stride = address_bytes + sum(
++                    packed_page_bytes(spec, bf16_units) for spec in attention.kv_cache_specs.values()
++                )
++                return amortize(vllm_config.cache_config.kv_cache_memory_bytes, slots * recurrent_bytes, stride)
+             return (
+diff --git a/vllm_ascend/worker/v2/attn_utils.py b/vllm_ascend/worker/v2/attn_utils.py
+index cffbf3b..9f2c29d 100644
+--- a/vllm_ascend/worker/v2/attn_utils.py
++++ b/vllm_ascend/worker/v2/attn_utils.py
+@@ -1725,3 +1725,5 @@ def _allocate_packed_kv_cache(kv_cache_config, device, bf16_units=2) -> dict[str
+                 recurrent_offset = min(recurrent_offset, start)
+-                num_blocks = kv_cache_config.num_blocks
++                from vllm_ascend.core.compact_gdn import state_rows
++
++                num_blocks = state_rows(get_current_vllm_config()) or kv_cache_config.num_blocks
+                 span = (num_blocks - 1) * descriptor.block_stride + spec.page_size_bytes
+diff --git a/vllm_ascend/worker/v2/model_runner.py b/vllm_ascend/worker/v2/model_runner.py
+index d2d1d9a..2fe2146 100644
+--- a/vllm_ascend/worker/v2/model_runner.py
++++ b/vllm_ascend/worker/v2/model_runner.py
+@@ -1443,2 +1443,11 @@ class NPUModelRunner(GPUModelRunner):
+
++    def prepare_attn(self, input_batch):
++        tables, mappings = super().prepare_attn(input_batch)
++        if self._packed_kv_addresses is not None:
++            from vllm_ascend.core.compact_gdn import remap, state_rows
++
++            if state_rows(self.vllm_config):
++                tables = remap(self, input_batch, tables)
++        return tables, mappings
++
+     def prepare_inputs(

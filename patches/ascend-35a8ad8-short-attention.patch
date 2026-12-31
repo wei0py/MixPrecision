@@ -1,0 +1,287 @@
+diff --git a/benchmarks/nd_short_compare.py b/benchmarks/nd_short_compare.py
+new file mode 100644
+index 0000000..1c02f10
+--- /dev/null
++++ b/benchmarks/nd_short_compare.py
+@@ -0,0 +1,69 @@
++# SPDX-License-Identifier: Apache-2.0
++"""Compare one-pass attention to fused preparation followed by TND FIA."""
++import json
++import statistics
++import time
++from itertools import accumulate
++
++import torch
++import torch_npu as npu
++
++from vllm_ascend.ops.triton.nd_short_rows import prepare_short_rows
++from vllm_ascend.ops.triton.nd_short_attention import attention_short
++
++
++def run(lengths):
++    torch.manual_seed(47)
++    n = len(lengths)
++    ends = list(accumulate(lengths))
++    full = [torch.randn(n * 640, 1024, dtype=torch.bfloat16, device="npu") for _ in range(2)]
++    low = [torch.randint(-64, 64, p.shape, dtype=torch.int8, device=p.device) for p in full]
++    scales = [torch.full((1024,), s, device="npu", dtype=torch.bfloat16) for s in (0.03125, 0.0625)]
++    inv = [s.reciprocal() for s in scales]
++    current = [torch.randn(n, 8, 256, device="npu", dtype=torch.bfloat16)[:, :4] for _ in range(2)]
++    q = torch.randn(n, 16, 256, dtype=torch.bfloat16, device="npu")
++    rows = []
++    for row, length in enumerate(lengths):
++        quant = int(row % 4 != 0)
++        first = row * 640 + (0 if quant else 320)
++        second = row * 640 - (0 if quant else 320)
++        dst = (first if length <= 320 else second) + length - 1
++        rows.append([quant, dst, first, second, ends[row]])
++    desc = torch.tensor(rows, dtype=torch.long, device="npu")
++
++    def fused():
++        return attention_short(q, *current, full, low, inv, scales, desc)
++
++    def two():
++        history = prepare_short_rows(*current, full, low, inv, scales, desc, ends[-1], (max(lengths) + 7) // 8, 40)
++        return npu.npu_fused_infer_attention_score(
++            q, *history, input_layout="TND", num_heads=16, num_key_value_heads=4, scale=1 / 16,
++            actual_seq_lengths=list(range(1, n + 1)), actual_seq_lengths_kv=ends, sparse_mode=0)[0].reshape_as(q)
++
++    actual = fused().cpu()
++    written = [x.cpu() for x in full + low]
++    ref = two().cpu()
++    for x, y in zip(written, full + low):
++        torch.testing.assert_close(x, y.cpu(), atol=0, rtol=0)
++    err = (actual.float() - ref.float()).norm() / ref.float().norm()
++    print("L2",err.item(),flush=True)
++    torch.testing.assert_close(actual, ref, atol=0.03, rtol=0.04)
++    assert err < 0.02
++    times = {"one": [], "two": []}
++    for i in range(5):
++        for name, fn in ([("one", fused), ("two", two)] if i % 2 else [("two", two), ("one", fused)]):
++            torch.npu.synchronize()
++            t = time.perf_counter()
++            for _ in range(20):
++                fn()
++            torch.npu.synchronize()
++            if i:
++                times[name].append((time.perf_counter() - t) * 1e6 / 20)
++    print("BENCH", json.dumps(dict(lengths=lengths, error=err.item(),
++                                   us={k: statistics.median(v) for k, v in times.items()})), flush=True)
++
++
++if __name__ == "__main__":
++    torch.npu.set_device(0)
++    run([1, 7, 8, 319, 320, 321, 639, 640])
++    run([320] * 16)
+diff --git a/tests/e2e/nightly/single_node/ops/singlecard_ops/triton/test_nd_short_attention.py b/tests/e2e/nightly/single_node/ops/singlecard_ops/triton/test_nd_short_attention.py
+new file mode 100644
+index 0000000..0f02850
+--- /dev/null
++++ b/tests/e2e/nightly/single_node/ops/singlecard_ops/triton/test_nd_short_attention.py
+@@ -0,0 +1,48 @@
++# SPDX-License-Identifier: Apache-2.0
++"""One-pass attention against a CPU reference with per-channel quantization."""
++
++import torch
++import torch_npu  # noqa: F401
++
++from vllm_ascend.ops.triton.nd_short_attention import attention_short
++
++
++def test_mixed_short_attention():
++    torch.manual_seed(52)
++    lengths = [1, 15, 16, 17, 319, 320, 321, 640]
++    n = len(lengths)
++    q = torch.randn(n, 16, 256).bfloat16()
++    current = [torch.randn(n, 8, 256).bfloat16()[:, :4] for _ in range(2)]
++    scales = [(torch.rand(1, 4, 256) * 0.04 + 0.01).bfloat16() for _ in range(2)]
++    inv = [x.reciprocal() for x in scales]
++    full = [torch.randn(n * 640, 1024).bfloat16() for _ in range(2)]
++    low = [torch.randint(-127, 128, x.shape, dtype=torch.int8) for x in full]
++    full_dev = [x.npu() for x in full]
++    low_dev = [x.npu() for x in low]
++    rows, expected = [], []
++    end = 0
++    for row, length in enumerate(lengths):
++        quant = row % 2 == 1
++        first = row * 640 + (0 if quant else 320)
++        second = row * 640 - (0 if quant else 320)
++        pos = torch.arange(length)
++        indices = torch.where(pos < 320, first, second) + pos
++        end += length
++        rows.append([int(quant), int(indices[-1]), first, second, end])
++        kv = []
++        for cache, data, scale, inverse in zip(low if quant else full, current, scales, inv):
++            last = data[row]
++            if quant:
++                last = (last * inverse).round().clamp(-128, 127).to(torch.int8)
++            cache[indices[-1]] = last.flatten()
++            values = cache[indices].view(length, 4, 256)
++            if quant:
++                values = values.bfloat16() * scale
++            kv.append(values.float().repeat_interleave(4, dim=1).transpose(0, 1))
++        logits = torch.bmm(q[row].float().unsqueeze(1), kv[0].transpose(1, 2)) / 16
++        expected.append(torch.bmm(logits.softmax(-1), kv[1]).squeeze(1))
++    actual = attention_short(q.npu(), *(x.npu() for x in current), full_dev, low_dev,
++                             [x.npu() for x in inv], [x.npu() for x in scales], torch.tensor(rows).npu())
++    torch.testing.assert_close(actual.cpu().float(), torch.stack(expected), atol=0.025, rtol=0.02)
++    for before, after in zip(full + low, full_dev + low_dev):
++        torch.testing.assert_close(before, after.cpu(), atol=0, rtol=0)
+diff --git a/vllm_ascend/attention/experimental_nd.py b/vllm_ascend/attention/experimental_nd.py
+index 7da4e40..73bd0f1 100644
+--- a/vllm_ascend/attention/experimental_nd.py
++++ b/vllm_ascend/attention/experimental_nd.py
+@@ -137,4 +137,13 @@ def short_forward(impl, step, query, key, value, metadata, output, planes, pitch
+     count = len(ends)
+     full, low = planes(False), planes(True)
++    from vllm_ascend.ops.triton.nd_short_attention import attention_short
++
++    if impl.scale != 0.0625:
++        raise ValueError("Single-launch attention expects unscaled 256-wide heads")
++    fused = attention_short(query[:count], key[:count], value[:count], full, low, inv, scales, desc)
++    if os.getenv("MIXKV_VERIFY_ND") != "1":
++        output[:count].copy_(fused)
++        _record_attention(step, {step.formats[r][0] for r in step.request_ids}, 0)
++        return output
+     history = prepare_short_rows(key, value, full, low, inv, scales, desc, ends[-1], tiles, get_vectorcore_num())
+     if os.getenv("MIXKV_VERIFY_ND") == "1":
+@@ -157,5 +166,6 @@ def short_forward(impl, step, query, key, value, metadata, output, planes, pitch
+                     torch.testing.assert_close(data[ends[row] - end + begin:ends[row]], ref[begin:end], atol=0, rtol=0)
+     result = _attention(impl, query[:count], *history, list(range(1, count + 1)), ends, None)
+-    output[:count].copy_(result)
++    torch.testing.assert_close(fused, result, atol=0.05, rtol=0.05)
++    output[:count].copy_(fused)
+     _record_attention(step, {step.formats[r][0] for r in step.request_ids}, 1)
+     return output
+diff --git a/vllm_ascend/ops/triton/docs/nd_short_attention.md b/vllm_ascend/ops/triton/docs/nd_short_attention.md
+new file mode 100644
+index 0000000..d6b301b
+--- /dev/null
++++ b/vllm_ascend/ops/triton/docs/nd_short_attention.md
+@@ -0,0 +1,31 @@
++# attention_short
++
++## Description
++
++One eager Ascend 910B1 launch appends each request's latest key and value, then computes a single causal query per request. Each program reads only previous slots and uses the new token directly. The first query head sharing each KV head writes its new slot. This avoids waiting for another program to update the page. The running maximum, softmax denominator and weighted value sum use FP32. Scores use a scale of 1/16.
++
++## Parameters
++
++| Parameter | Input/Output/Attribute | Description | Data type | Data format |
++| --- | --- | --- | --- | --- |
++| query | Input | Converted to contiguous rows | BF16 | [B,16,256] |
++| key, value | Input | Matching strides, channels contiguous | BF16 | [B,4,256] |
++| full, low | Input/output | Corresponding K and V planes, latest slots overwritten | BF16, INT8 | Each plane [rows,1024] |
++| inv, scales | Input | Inverse scales and scales for K and V | BF16 | Two pairs of 1024 contiguous elements |
++| desc | Input | Quantization flag, latest slot, first and second row bases, cumulative end | int64 | Contiguous [B,5] |
++| result | Output | Attention output | BF16 | [B,16,256] |
++
++## Constraints
++
++The caller checks 1 to 64 requests with 1 to 640 live tokens per request and disjoint live pages. Position p reads row first+p below 320 and second+p otherwise. The latest row comes from the inputs even when quantization is enabled. Input strides specialize the kernel. It uses 16-token tiles and dynamic loop bounds. Eager only. No shared prefix, sliding window, extra bias or online conversion.
++
++## Origin and Differences
++
++The experimental implementation reuses the mixed page descriptors and C8 rounding of prepare_short_rows. Its online softmax eliminates the temporary expanded history and separate FIA call for eligible steps. The reference path is available for verification and benchmarking.
++
++## Test Cases
++
++```bash
++python -m pytest --noconftest -q tests/e2e/nightly/single_node/ops/singlecard_ops/triton/test_nd_short_attention.py
++PYTHONPATH="$PWD:$PYTHONPATH" python benchmarks/nd_short_compare.py
++```
+diff --git a/vllm_ascend/ops/triton/docs/nd_short_rows.md b/vllm_ascend/ops/triton/docs/nd_short_rows.md
+index f9dddfa..ce7e3ff 100644
+--- a/vllm_ascend/ops/triton/docs/nd_short_rows.md
++++ b/vllm_ascend/ops/triton/docs/nd_short_rows.md
+@@ -3,5 +3,5 @@
+ ## Description
+
+-This experimental eager operator appends one token per request and gathers both KV planes for a single TND attention call. On each INT8 row it writes clamp(round(BF16(x * inverse)), -128, 127) and restores BF16(code * scale). BF16 rows keep their values. The two launches run in stream order so reads include the latest token. Only Ascend 910B1 was tested.
++This experimental eager operator appends one token per request and gathers both KV planes for a single TND attention call. On each INT8 row it writes clamp(round(BF16(x * inverse)), -128, 127) and restores BF16(code * scale). BF16 rows keep their values. One launch reads previous rows and inserts the current token directly in the tile containing the latest position. Only Ascend 910B1 was tested.
+
+ ## Parameters
+diff --git a/vllm_ascend/ops/triton/nd_short_attention.py b/vllm_ascend/ops/triton/nd_short_attention.py
+new file mode 100644
+index 0000000..6be7bfb
+--- /dev/null
++++ b/vllm_ascend/ops/triton/nd_short_attention.py
+@@ -0,0 +1,78 @@
++# SPDX-License-Identifier: Apache-2.0
++"""Single-launch short mixed attention probe, one query per request."""
++import triton
++import triton.language as tl
++
++from .nd_short_rows import _codes
++
++
++@triton.jit
++def _read_row(x, full, low, scale, inv, row, head, slot, quant, src, pos, length,
++              last_tile, STEP: tl.constexpr, HEAD: tl.constexpr):
++    cols = (head // 4) * 256 + tl.arange(0, 256)
++    addr = src[:, None] * 1024 + cols[None, :]
++    old = pos < length - 1
++    if quant != 0:
++        data = tl.load(low + addr, old[:, None], other=0).to(tl.float32)
++        if last_tile:
++            vals = tl.load(x + row * STEP + (head // 4) * HEAD + tl.arange(0, 256))
++            codes = _codes(vals, tl.load(inv + cols))
++            if head % 4 == 0:
++                tl.store(low + slot * 1024 + cols, codes)
++            data = tl.where(old[:, None], data, codes[None, :].to(tl.float32))
++        result = (data * tl.load(scale + cols)[None, :].to(tl.float32)).to(tl.bfloat16)
++    else:
++        result = tl.load(full + addr, old[:, None], other=0)
++        if last_tile:
++            vals = tl.load(x + row * STEP + (head // 4) * HEAD + tl.arange(0, 256))
++            if head % 4 == 0:
++                tl.store(full + slot * 1024 + cols, vals)
++            result = tl.where(old[:, None], result, vals[None, :])
++    return result.to(tl.float32)
++
++
++@triton.jit
++def _attention(q, k, v, fk, fv, lk, lv, ik, iv, sk, sv, desc, out,
++               STEP: tl.constexpr, HEAD: tl.constexpr, TILE: tl.constexpr):
++    task = tl.program_id(0)
++    row = task // 16
++    head = task % 16
++    base = row * 5
++    quant = tl.load(desc + base)
++    slot = tl.load(desc + base + 1)
++    first = tl.load(desc + base + 2)
++    second = tl.load(desc + base + 3)
++    end = tl.load(desc + base + 4)
++    length = (end - tl.load(desc + base - 1, base > 0, other=0)).to(tl.int32)
++    index = task * 256 + tl.arange(0, 256)
++    query = tl.load(q + index).to(tl.float32)
++    acc = tl.full([256], 0, tl.float32)
++    high = -float("inf")
++    total = 0.0
++    for start in range(0, length, TILE):
++        pos = start + tl.arange(0, TILE)
++        src = tl.where(pos < 320, first, second) + pos
++        last = start + TILE >= length
++        keys = _read_row(k, fk, lk, sk, ik, row, head, slot, quant, src, pos, length, last, STEP, HEAD)
++        score = tl.sum(keys * query[None, :], axis=1) * 0.0625
++        score = tl.where(pos < length, score, -float("inf"))
++        top = tl.maximum(high, tl.max(score, axis=0))
++        prior = tl.exp(high - top)
++        weights = tl.exp(score - top)
++        vals = _read_row(v, fv, lv, sv, iv, row, head, slot, quant, src, pos, length, last, STEP, HEAD)
++        acc = acc * prior + tl.sum(vals * weights[:, None], axis=0)
++        total = total * prior + tl.sum(weights, axis=0)
++        high = top
++    tl.store(out + index, (acc / total).to(tl.bfloat16))
++
++
++def attention_short(query, key, value, full, low, inv, scales, desc):
++    """Append in place. Query has 16 heads, KV has 4, all with 256 channels."""
++    count = desc.shape[0]
++    if (query.shape != (count, 16, 256) or key.shape != (count, 4, 256)
++            or key.shape != value.shape or key.stride() != value.stride() or key.stride(-1) != 1):
++        raise ValueError("Unexpected shape or KV stride")
++    query = query.contiguous()
++    out = query.new_empty(query.shape)
++    _attention[(count * 16,)](query, key, value, *full, *low, *inv, *scales, desc, out, *key.stride()[:2], 16)
++    return out

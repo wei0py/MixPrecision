@@ -1,0 +1,146 @@
+diff --git a/docs/source/user_guide/configuration/additional_config.md b/docs/source/user_guide/configuration/additional_config.md
+index 76415c1..c79e6b7 100644
+--- a/docs/source/user_guide/configuration/additional_config.md
++++ b/docs/source/user_guide/configuration/additional_config.md
+@@ -95,4 +95,5 @@ transfer or offload. Recurrent GDN state uses the original cache layout.
+ | `enabled` | `false` | Enable per-request attention KV formats. |
+ | `packed_pages` | `false` | Use a shared variable-width KV pool for one full-attention group in a dense or GDN hybrid model. |
++| `reserve_generation` | `false` | Reserve packed KV units through the last input token of each admitted generation. Requires enabled packed pages. Can reduce recomputation for fixed output lengths and overestimate memory for early stops. |
+ | `packed_int4` | `false` | Split the packed pool into smaller units so BF16, INT8 and INT4 pages use four, two and one unit respectively. Requires `packed_pages`. |
+ | `optimize_decode` | `false` | In a decode-only batch, read quantized data and scales together and merge formats into one FIA call per layer. Applies to fixed and packed pages. |
+diff --git a/tests/ut/attention/test_packed_mixed_kv.py b/tests/ut/attention/test_packed_mixed_kv.py
+index f2059a9..4b9dfa5 100644
+--- a/tests/ut/attention/test_packed_mixed_kv.py
++++ b/tests/ut/attention/test_packed_mixed_kv.py
+@@ -260,2 +260,42 @@ def test_gdn_blocks_use_only_logical_capacity(attention_first, full_sequence_mus
+     assert manager.block_pool.get_num_free_blocks() == 8
+     assert manager.arena.used_units == 0
++
++
++def test_generation_reservation_uses_physical_units_and_releases_on_free():
++    from vllm import SamplingParams
++    from vllm.v1.core.single_type_kv_cache_manager import FullAttentionManager
++    from vllm.v1.kv_cache_interface import AttentionSpec, KVCacheConfig, KVCacheGroup
++    from vllm.v1.request import Request
++
++    from vllm_ascend.core.mixed_kv_scheduler import PackedKVCacheManager
++
++    spec = AttentionSpec(block_size=4, num_kv_heads=1, head_size=8, dtype=torch.bfloat16)
++    group = KVCacheGroup.from_layers({"layer": FullAttentionManager.layer_config(spec)})
++    config = KVCacheConfig(num_blocks=7, kv_cache_tensors=[], kv_cache_groups=[group])
++    manager = PackedKVCacheManager(
++        config, max_model_len=8, scheduler_block_size=4, hash_block_size=4, enable_caching=False, reserve_generation=True
++    )
++
++    def request(name, precision, length=4):
++        params = SamplingParams(max_tokens=length, extra_args={"kv_cache_precision": precision})
++        return Request(request_id=name, prompt_token_ids=[1] * 4, sampling_params=params, pooling_params=None)
++
++    first = request("first", "auto")
++    second = request("second", "bf16")
++    last = request("last", "bf16", 1)
++    assert manager.allocate_slots(first, 2) is not None
++    assert manager.reserved_units == 4 and manager.arena.used_units == 2
++    first.num_computed_tokens = 2
++    assert manager.allocate_slots(first, 2) is not None
++    assert manager.allocate_slots(second, 4) is None
++    assert manager.reserved_units == 4
++    first.num_computed_tokens = 4
++    manager.downshift(first)
++    assert manager.reserved_units == 2
++    assert manager.allocate_slots(second, 4) is not None
++    assert manager.reserved_units == 6
++    manager.free(first)
++    assert manager.allocate_slots(last, 4) is not None
++    manager.free(last)
++    manager.free(second)
++    assert not manager.reservations and manager.reserved_units == 0
+diff --git a/vllm_ascend/ascend_config.py b/vllm_ascend/ascend_config.py
+index 076f706..acb8190 100644
+--- a/vllm_ascend/ascend_config.py
++++ b/vllm_ascend/ascend_config.py
+@@ -676,7 +676,10 @@ class MixedKVCacheConfig:
+     min_downshift_tokens: int = Field(default=1024, ge=1)
+     trace: bool = False
++    reserve_generation: bool = False
+
+     @model_validator(mode="after")
+     def _validate_decode_paths(self):
++        if self.reserve_generation and not (self.enabled and self.packed_pages):
++            raise ValueError("reserve_generation requires enabled packed KV pages.")
+         if self.fuse_decode_kv and (not self.enabled or not self.optimize_decode or self.packed_pages):
+             raise ValueError("fuse_decode_kv requires enabled, optimize_decode and fixed KV pages.")
+diff --git a/vllm_ascend/core/mixed_kv_scheduler.py b/vllm_ascend/core/mixed_kv_scheduler.py
+index 070da9b..3d8e8a8 100644
+--- a/vllm_ascend/core/mixed_kv_scheduler.py
++++ b/vllm_ascend/core/mixed_kv_scheduler.py
+@@ -10,5 +10,5 @@ from vllm.v1.core.sched.output import KVCachePackedMetadata
+ from vllm.v1.core.sched.scheduler import Scheduler
+
+-from vllm_ascend.core.mixed_kv_arena import STORAGE_PRECISIONS, MixedKVArena, packed_attention_group_id
++from vllm_ascend.core.mixed_kv_arena import STORAGE_PRECISIONS, MixedKVArena, packed_attention_group_id, units_for_precision
+
+ REQUEST_KEY = "kv_cache_precision"
+@@ -27,6 +27,9 @@ class PackedKVCacheManager(KVCacheManager):
+     """Charge each allocation based on the request's effective format."""
+
+-    def __init__(self, kv_cache_config, *args, bf16_units=2, **kwargs):
++    def __init__(self, kv_cache_config, *args, bf16_units=2, reserve_generation=False, **kwargs):
+         super().__init__(kv_cache_config, *args, **kwargs)
++        self.reserve_generation = reserve_generation
++        self.reservations: dict[str, int] = {}
++        self.reserved_units = 0
+         self.arena = MixedKVArena(kv_cache_config.num_blocks - 1, bf16_units)
+         self.attention_group_id = packed_attention_group_id(kv_cache_config.kv_cache_groups)
+@@ -47,5 +50,19 @@ class PackedKVCacheManager(KVCacheManager):
+         return requested
+
++    def _reservation(self, request) -> int:
++        # The final sampled token is returned without being fed back to the model.
++        end = min(self.max_model_len, request.num_prompt_tokens + request.max_tokens - 1)
++        return cdiv(end, self.page_size) * units_for_precision(self.precision(request), self.arena.bf16_units)
++
++    def _set_reservation(self, request) -> None:
++        amount = self._reservation(request)
++        self.reserved_units += amount - self.reservations.get(request.request_id, 0)
++        self.reservations[request.request_id] = amount
++
+     def has_storage_for_request(self, request, num_tokens: int) -> bool:
++        if self.reserve_generation:
++            available = self.arena.num_units - self.reserved_units + self.reservations.get(request.request_id, 0)
++            if self._reservation(request) > available:
++                return False
+         existing = len(self.attention_manager.req_to_blocks.get(request.request_id, ()))
+         needed = cdiv(num_tokens, self.page_size) - existing
+@@ -56,4 +73,6 @@ class PackedKVCacheManager(KVCacheManager):
+         if blocks is not None:
+             self.arena.allocate(blocks.get_block_ids()[self.attention_group_id], self.precision(request))
++            if self.reserve_generation:
++                self._set_reservation(request)
+         return blocks
+
+@@ -62,4 +81,6 @@ class PackedKVCacheManager(KVCacheManager):
+         self.arena.free(block_ids)
+         super().free(request)
++        if self.reserve_generation:
++            self.reserved_units -= self.reservations.pop(request.request_id, 0)
+
+     def downshift(self, request) -> None:
+@@ -67,4 +88,6 @@ class PackedKVCacheManager(KVCacheManager):
+         self.arena.downshift(block_ids, request.num_computed_tokens, self.page_size)
+         self.downshifted_requests.add(request.request_id)
++        if self.reserve_generation:
++            self._set_reservation(request)
+
+
+@@ -77,5 +100,9 @@ class MixedKVScheduler(Scheduler):
+         self.mixed_kv = MixedKVCacheConfig(**vllm_config.additional_config["mixed_kv_cache_config"])
+         if self.mixed_kv.packed_pages:
+-            self.kv_cache_manager_cls = partial(PackedKVCacheManager, bf16_units=4 if self.mixed_kv.packed_int4 else 2)
++            self.kv_cache_manager_cls = partial(
++                PackedKVCacheManager,
++                bf16_units=4 if self.mixed_kv.packed_int4 else 2,
++                reserve_generation=self.mixed_kv.reserve_generation,
++            )
+         super().__init__(vllm_config, *args, **kwargs)
+         self.downshifted_requests: set[str] = set()

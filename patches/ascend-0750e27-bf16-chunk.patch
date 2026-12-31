@@ -1,0 +1,119 @@
+diff --git a/tests/ut/attention/test_experimental_nd.py b/tests/ut/attention/test_experimental_nd.py
+index 8bc3033..46c96e7 100644
+--- a/tests/ut/attention/test_experimental_nd.py
++++ b/tests/ut/attention/test_experimental_nd.py
+@@ -91 +91,27 @@ def test_short_plan():
+     assert desc.tolist() == [[1, 5136, 5120, 5120, 17], [0, 1600, 1280, 1280, 338]]
++
++
++def test_chunk_history_stays_per_request():
++    from vllm_ascend.attention.experimental_nd import chunk_kv, chunk_ranges
++
++    # Two history rows, one fresh request, then a single-token remainder.
++    ranges = list(chunk_ranges([2, 5, 6], [4, 7, 9]))
++    assert ranges == [(0, 2, 0, 2), (4, 4, 2, 5), (7, 8, 5, 6)]
++    flat = torch.arange(5, dtype=torch.int8)[:, None].expand(5, 1024)
++    # Invalid positions for current rows must never be read.
++    src = torch.tensor([4, 1, 999, 999, 999, 999, 999, 2, 999])
++    current = (torch.arange(6, dtype=torch.bfloat16) + 0.25)[:, None, None].expand(6, 4, 256)
++    scale = torch.full((1, 4, 256), 2, dtype=torch.bfloat16)
++    result = chunk_kv(flat, src, current, scale, ranges)
++    assert result[:, 0, 0].tolist() == [8, 2, 0.25, 1.25, 2.25, 3.25, 4.25, 4, 5.25]
++    assert chunk_kv(flat, None, current, scale, [(0, 0, 0, 6)]) is current
++
++
++def test_bad_chunk_boundaries():
++    import pytest
++
++    from vllm_ascend.attention.experimental_nd import chunk_ranges
++
++    for q, k in [([2], [1]), ([1, 1], [2, 3]), ([1, 2], [2]), ([2, 4], [4, 5])]:
++        with pytest.raises(ValueError):
++            list(chunk_ranges(q, k))
+diff --git a/vllm_ascend/attention/experimental_nd.py b/vllm_ascend/attention/experimental_nd.py
+index 2a9cb39..bb7092b 100644
+--- a/vllm_ascend/attention/experimental_nd.py
++++ b/vllm_ascend/attention/experimental_nd.py
+@@ -180,2 +180,25 @@ def short_forward(impl, step, query, key, value, metadata, output, planes, pitch
+
++def chunk_ranges(query_ends, kv_ends):
++    """TND packs each request as [history, current], with independent offsets."""
++    q0 = k0 = 0
++    for q1, k1 in zip(query_ends, kv_ends, strict=True):
++        cut = k1 - (q1 - q0)
++        if q1 <= q0 or cut < k0:
++            raise ValueError("Invalid chunk boundaries")
++        yield k0, cut, q0, q1
++        q0, k0 = q1, k1
++
++
++def chunk_kv(flat, src, current, scale, ranges):
++    if src is None:
++        return current
++    parts = []
++    for start, cut, q0, q1 in ranges:
++        if start < cut:
++            old = flat.index_select(0, src[start:cut]).view(-1, 4, 256)
++            parts.append(old.bfloat16() * scale)
++        parts.append(current[q0:q1])
++    return torch.cat(parts) if len(parts) > 1 else parts[0]
++
++
+ def forward_nd(impl, step, query, key, value, caches, metadata, output):
+@@ -214,3 +237,4 @@ def forward_nd(impl, step, query, key, value, caches, metadata, output):
+         step._nd_plans = {}
+-    if (block == 640 and len(step.request_ids) <= 64 and max(metadata.seq_lens_list) <= 640
++    counts = getattr(step, "_chunk_counts", None)
++    if (counts is None and block == 640 and len(step.request_ids) <= 64 and max(metadata.seq_lens_list) <= 640
+             and key.stride() == value.stride() and key.stride(-1) == 1
+@@ -223,2 +247,4 @@ def forward_nd(impl, step, query, key, value, caches, metadata, output):
+         singles = single_tokens(metadata.actual_seq_lengths_q)
++        if counts is not None:
++            singles = {i: pos for i, pos in singles.items() if step.request_ids[i] in step.decode_request_ids}
+         prefill = [] if len(singles) == len(step.request_ids) else _make_plan(
+@@ -252,5 +278,12 @@ def forward_nd(impl, step, query, key, value, caches, metadata, output):
+             rows = plan.query_rows
++            use_current = counts is not None and low
++            if use_current:
++                ranges = list(chunk_ranges(plan.query_ends, plan.kv_ends))
++                if step.attention_layers == 0:
++                    counts["chunk_tokens"] = counts.get("chunk_tokens", 0) + plan.query_ends[-1]
++                    counts["history_tokens"] = counts.get("history_tokens", 0) + plan.kv_ends[-1] - plan.query_ends[-1]
+             history = []
+             for flat, x, s, i in zip(planes(low), (key, value), scales, inv):
+-                data = x.index_select(0, rows)
++                current = x.index_select(0, rows)
++                data = current
+                 if low:
+@@ -258,2 +291,5 @@ def forward_nd(impl, step, query, key, value, caches, metadata, output):
+                 npu.npu_scatter_nd_update_(flat, dst[:, None], data.reshape(-1, 1024))
++                if use_current:
++                    history.append(chunk_kv(flat, src, current, s, ranges))
++                    continue
+                 # Fresh prompts have no prefix. Use exactly the rounded codes
+diff --git a/vllm_ascend/attention/mixed_decode_graph.py b/vllm_ascend/attention/mixed_decode_graph.py
+index 41244d2..0da87a5 100644
+--- a/vllm_ascend/attention/mixed_decode_graph.py
++++ b/vllm_ascend/attention/mixed_decode_graph.py
+@@ -216,3 +216,15 @@ def fingerprint(layers, desc, metadata):
+ class MixedDecodeGraph:
+-    def __init__(self, model, enabled, audit, all_bf16=False, paged=False, batch=16, split_fia=False, fused_map=False):
++    def __init__(
++        self,
++        model,
++        enabled,
++        audit,
++        all_bf16=False,
++        paged=False,
++        batch=16,
++        split_fia=False,
++        fused_map=False,
++        bf16_chunk=False,
++    ):
++        self.bf16_chunk = bf16_chunk
+         self.split_fia = split_fia
+@@ -259,2 +271,4 @@ class MixedDecodeGraph:
+         metadata = get_forward_context().attn_metadata
++        if self.bf16_chunk and step is not None and step.decode_request_ids != step.request_ids:
++            step._chunk_counts = self.counts
+         if self.tail_enabled and step is not None and self.warm >= 2:

@@ -1,0 +1,90 @@
+diff --git a/vllm_ascend/ops/triton/nd_short_rows.py b/vllm_ascend/ops/triton/nd_short_rows.py
+index 99d28d4..1a6235c 100644
+--- a/vllm_ascend/ops/triton/nd_short_rows.py
++++ b/vllm_ascend/ops/triton/nd_short_rows.py
+@@ -14,56 +14,51 @@ def _codes(data, inv):
+
+ @triton.jit
+-def _save_one(x, full, low, inv, row, dst, quant, STEP: tl.constexpr, HEAD: tl.constexpr):
+-    cols = tl.arange(0, 1024)
+-    vals = tl.load(x + row * STEP + (cols // 256) * HEAD + cols % 256)
+-    if quant != 0:
+-        tl.store(low + dst * 1024 + cols, _codes(vals, tl.load(inv + cols)))
+-    else:
+-        tl.store(full + dst * 1024 + cols, vals)
+-
+-
+-@triton.jit
+-def _save_short(k, v, fk, fv, lk, lv, ik, iv, desc, STEP: tl.constexpr, HEAD: tl.constexpr):
+-    row = tl.program_id(0)
+-    quant = tl.load(desc + row * 5)
+-    dst = tl.load(desc + row * 5 + 1).to(tl.int64)
+-    _save_one(k, fk, lk, ik, row, dst, quant, STEP, HEAD)
+-    _save_one(v, fv, lv, iv, row, dst, quant, STEP, HEAD)
+-
+-
+-@triton.jit
+-def _load_short(full, low, scale, out, quant, src, dst, valid):
++def _move(x, full, low, scale, inverse, out, row, quant, src, dst, end, slot, dst_first,
++          STEP: tl.constexpr, HEAD: tl.constexpr):
+     cols = tl.arange(0, 1024)
+     addr = src[:, None] * 1024 + cols[None, :]
++    old = dst < end - 1
+     if quant != 0:
+-        codes = tl.load(low + addr, valid[:, None], other=0).to(tl.float32)
+-        vals = (codes * tl.load(scale + cols)[None, :].to(tl.float32)).to(tl.bfloat16)
++        codes = tl.load(low + addr, old[:, None], other=0).to(tl.float32)
++        if dst_first <= end - 1 and end - 1 < dst_first + 8:
++            vals = tl.load(x + row * STEP + (cols // 256) * HEAD + cols % 256)
++            last = _codes(vals, tl.load(inverse + cols))
++            tl.store(low + slot * 1024 + cols, last)
++            codes = tl.where(old[:, None], codes, last[None, :].to(tl.float32))
++        result = (codes * tl.load(scale + cols)[None, :].to(tl.float32)).to(tl.bfloat16)
+     else:
+-        vals = tl.load(full + addr, valid[:, None], other=0)
+-    tl.store(out + dst[:, None] * 1024 + cols[None, :], vals, valid[:, None])
++        result = tl.load(full + addr, old[:, None], other=0)
++        if dst_first <= end - 1 and end - 1 < dst_first + 8:
++            vals = tl.load(x + row * STEP + (cols // 256) * HEAD + cols % 256)
++            tl.store(full + slot * 1024 + cols, vals)
++            result = tl.where(old[:, None], result, vals[None, :])
++    tl.store(out + dst[:, None] * 1024 + cols[None, :], result, (dst < end)[:, None])
+
+
+ @triton.jit(do_not_specialize=["tiles", "tasks"])
+-def _read_short(fk, fv, lk, lv, sk, sv, desc, ok, ov, tiles, tasks, TILE: tl.constexpr):
++def _append_gather(key, value, fk, fv, lk, lv, sk, sv, ik, iv, desc, ok, ov, tiles, tasks,
++                   STEP: tl.constexpr, HEAD: tl.constexpr):
+     for job in range(tl.program_id(0), tasks, tl.num_programs(0)):
+-        base = (job // tiles) * 5
++        row = job // tiles
++        base = row * 5
+         quant = tl.load(desc + base)
++        slot = tl.load(desc + base + 1)
+         first = tl.load(desc + base + 2)
+         second = tl.load(desc + base + 3)
+         end = tl.load(desc + base + 4)
+         start = tl.load(desc + base - 1, base > 0, other=0)
+-        pos = (job % tiles) * TILE + tl.arange(0, TILE)
++        offset = (job % tiles) * 8
++        pos = offset + tl.arange(0, 8)
+         dst = start + pos
+         src = tl.where(pos < 320, first, second) + pos
+-        _load_short(fk, lk, sk, ok, quant, src, dst, dst < end)
+-        _load_short(fv, lv, sv, ov, quant, src, dst, dst < end)
++        _move(key, fk, lk, sk, ik, ok, row, quant, src, dst, end, slot, start + offset, STEP, HEAD)
++        _move(value, fv, lv, sv, iv, ov, row, quant, src, dst, end, slot, start + offset, STEP, HEAD)
+
+
+ def prepare_short_rows(key, value, full, low, inv, scales, desc, total, tiles, cores):
+-    """Append KV in place and gather the current batch in request order."""
+-    count = desc.shape[0]
+-    _save_short[(count,)](key, value, *full, *low, *inv, desc, *key.stride()[:2])
++    """Only the tile owning the latest row writes it. Other tiles read old positions."""
++    tasks = desc.shape[0] * tiles
+     history = key.new_empty((2, total, 4, 256)).unbind(0)
+-    tasks = count * tiles
+-    _read_short[(min(cores, tasks),)](*full, *low, *scales, desc, *history, tiles, tasks, 8)
++    _append_gather[(min(cores, tasks),)](key, value, *full, *low, *scales, *inv, desc, *history,
++                                         tiles, tasks, *key.stride()[:2])
+     return history
