@@ -107,7 +107,7 @@ I2 的 INT8 专属写入分解（8 层 × 63 decode 步 = 504 层步；每层步
 
 ## 5. 原始数据
 
-- [A 汇总](raw/2026-12-31_pr57-abc/A-summary.json)、[A B0](raw/2026-12-31_pr57-abc/A-B0-S3.json)、[P0](raw/2026-12-31_pr57-abc/A-P0-S3.json)、[R0](raw/2026-12-31_pr57-abc/A-R0-S3.json)、[B2](raw/2026-12-31_pr57-abc/A-B2-S3.json)、[I2](raw/2026-12-31_pr57-abc/A-I2-S3.json)、[B2A](raw/2026-12-31_pr57-abc/A-B2A-S3.json)、[I2A](raw/2026-12-31_pr57-abc/A-I2A-S3.json)、[压力](raw/2026-12-31_pr57-abc/A-stress-B2A.json)、[一致性/取消](raw/2026-12-31_pr57-abc/A-parity.json)
+- [A 汇总](raw/2026-12-31_pr57-abc/A-summary.json)、[A B0](raw/2026-12-31_pr57-abc/A-B0-S3.json)、[P0](raw/2026-12-31_pr57-abc/A-P0-S3.json)、[R0](raw/2026-12-31_pr57-abc/A-R0-S3.json)、[B2](raw/2026-12-31_pr57-abc/A-B2-S3.json)、[I2](raw/2026-12-31_pr57-abc/A-I2-S3.json)、[B2A](raw/2026-12-31_pr57-abc/A-B2A-S3.json)、[I2A](raw/2026-12-31_pr57-abc/A-I2A-S3.json)、[压力](raw/2026-12-31_pr57-abc/A-stress-B2A.json)、[TP2 异步](raw/2026-12-31_pr57-abc/A-tp2-async-hccl.json)（一致性与取消见第 1 节，未附独立 A-parity.json）
 - [B profile 汇总](raw/2026-12-31_pr57-abc/B-profile-summary.json)
-- [C 汇总](raw/2026-12-31_pr57-abc/C-summary.json)、[缺目标形状注入结果](raw/2026-12-31_pr57-abc/C-missing-target.json)、[通信失败注入结果](raw/2026-12-31_pr57-abc/C-sync-fail-once.json)、[HCCL 顺序](raw/2026-12-31_pr57-abc/C-hccl-summary.json)、[TP2 S3](raw/2026-12-31_pr57-abc/C-I2-S3.json)
+- [C 汇总](raw/2026-12-31_pr57-abc/C-summary.json)、[缺目标形状注入结果](raw/2026-12-31_pr57-abc/C-missing-target.json)、[双侧注入恢复](raw/2026-12-31_pr57-abc/C-sync-recover.json)、[早期通信失败注入结果](raw/2026-12-31_pr57-abc/C-sync-fail-once.json)、[HCCL 顺序](raw/2026-12-31_pr57-abc/C-hccl-summary.json)、[TP2 S3](raw/2026-12-31_pr57-abc/C-I2-S3.json)
 - 57-Q 独立报告：[2026-12-31_mixkv-pr57-q-agent-quality.md](2026-12-31_mixkv-pr57-q-agent-quality.md)（PR #58）

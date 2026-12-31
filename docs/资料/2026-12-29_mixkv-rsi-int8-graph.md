@@ -2,7 +2,7 @@
 
 更新于 2026-12-31 · [项目进度](../进度.md) · [性能对照](../性能对照.md) · [#35 的 910B 记录](2026-12-29_mixkv-rsi-pr32-910B.md)
 
-**当前仅执行[12 月 31 日任务单](2026-12-29_mixkv-rsi-int8-graph.md#L179)。** [#57 复验](2026-12-30_mixkv-pr44-fixed-int8-4b.md)已合入 main，固定精度未放行。任务 5 图回放原型已完成，以下早期路线与回归结论供追溯。
+**当前仅执行[最后一轮 60-A/C/B/Q](2026-12-31_mixkv-final-int8.md)。** **本轮联合开发基线** [vllm-ascend `goal/pr57-a-scheduler`](https://github.com/wei0py/vllm-ascend/tree/goal/pr57-a-scheduler) @ [`469cd87`](https://github.com/wei0py/vllm-ascend/commit/469cd87d5cc094ce155311ae8ea1ea7a869a6115)（[Ascend #11](https://github.com/wei0py/vllm-ascend/pull/11)），配套 [vLLM `08bdd90`](https://github.com/wei0py/vllm/commit/08bdd9040dae60bc38b6ff925f0237a8b7ba62f3)。 以下 57 系列已结束，保留历史方案与场景参数。
 
 ## #43 确立了 BF16 图回放基线
 
@@ -176,9 +176,9 @@ B（INT4）保留容量候选与长上下文质量复核。CPU 描述符补丁�
 
 保留[原始摘要](raw/2026-12-30_pr41-a1-a2-mixed50-cross-blocks.json)。下一轮只在新组合上做增量验证。若真实任务中混批退图占主导，优先实现有等待上限的同精度组批，统计排队、超时回退与短请求 P95。
 
-## 本轮执行单｜2026-12-31
+## 已结束的 57 系列执行单｜2026-12-31
 
-**状态：已发布，待认领。** [#57](https://github.com/wei0py/MixPrecision/pull/57) 已合入 main [`dd84dd7`](https://github.com/wei0py/MixPrecision/commit/dd84dd72439f3b3ef9ecd11999120ab5b25ca8b7)。参见[报告](2026-12-30_mixkv-pr44-fixed-int8-4b.md)和[原始数据](raw/2026-12-30_pr44-fixed-int8-4b/)。[Ascend #10](https://github.com/wei0py/vllm-ascend/pull/10) 仍是独立候选。
+**状态：已归档，勿重复执行。** [#57](https://github.com/wei0py/MixPrecision/pull/57) 已合入 main [`dd84dd7`](https://github.com/wei0py/MixPrecision/commit/dd84dd72439f3b3ef9ecd11999120ab5b25ca8b7)。参见[报告](2026-12-30_mixkv-pr44-fixed-int8-4b.md)和[原始数据](raw/2026-12-30_pr44-fixed-int8-4b/)。[Ascend #10](https://github.com/wei0py/vllm-ascend/pull/10) 仍是独立候选。
 
 保留图回放实现，默认关闭 I2，继续默认 BF16。固定精度尚未放行。停止对旧候选反复计时，集中处理 S3 的解码差距。暂不启动混精、全长度扫描、D1/D2、INT4、8B 或 27B。沿用 4 张 910B4，vLLM `08bdd90`，Ascend 从 `261b319` 独立开分支，尽量只改插件。
 
