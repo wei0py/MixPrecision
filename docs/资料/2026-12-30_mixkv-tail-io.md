@@ -59,7 +59,7 @@
 
 ## 版本与复现
 
-MixPrecision main `24dd56e` 的[增量补丁](../../patches/ascend-9bec33b-tail-io.patch)基于 Ascend `codex/compact69@9bec33b`，最终对应 `codex/io71@e87a7be`。尾批单项对应 `codex/tail70@9e4e79b`，读写单项对应 `codex/io71@fa4144d`。在此基础上叠加 MixPrecision main `22a1914` 的[共享池补丁](../../patches/ascend-e87a7be-tail-pool.patch)，得到 Ascend `codex/pool74@ced84c7`。本轮修改均未推送。vLLM 为 `mixkv/v0.35.0-int4@08bdd90`。使用[计时入口](../../dataset/mixkv-perf/run_budget.py)和[回放核对](../../dataset/mixkv-perf/check_decode_graph.py)，沿用上轮环境。M 为模型，GRAPH 为应用补丁后的源码，BASE 为默认 BF16 对照的 Ascend `b40eb12`。
+MixPrecision main `b539a25` 的[增量补丁](../../patches/ascend-9bec33b-tail-io.patch)基于 Ascend `codex/compact69@9bec33b`，最终对应 `codex/io71@e87a7be`。尾批单项对应 `codex/tail70@9e4e79b`，读写单项对应 `codex/io71@fa4144d`。在此基础上叠加 MixPrecision main `f0f9484` 的[共享池补丁](../../patches/ascend-e87a7be-tail-pool.patch)，得到 Ascend `codex/pool74@ced84c7`。本轮修改均未推送。vLLM 为 `mixkv/v0.35.0-int4@08bdd90`。使用[计时入口](../../dataset/mixkv-perf/run_budget.py)和[回放核对](../../dataset/mixkv-perf/check_decode_graph.py)，沿用上轮环境。M 为模型，GRAPH 为应用补丁后的源码，BASE 为默认 BF16 对照的 Ascend `b40eb12`。
 
 ```bash
 export MIXKV_EXPERIMENT_ND=1 MIXKV_ROW_IO=1

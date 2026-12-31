@@ -2,7 +2,7 @@
 
 2026-12-30。暂按达到 BF16 的 1.40×（16K、32K）和 1.25×（短序列）比较。整模未达标。若按净提升 140% 和 125% 理解，目标为 2.40× 和 2.25×，同样未达标。[计时和容量数据](2026-12-30_mixkv-native-nd-910B1.jsonl) 中的 capacity、short、nd 分属三项独立实验，不能将收益相乘。
 
-沿用[八卡部署与补丁](2026-12-29_mixkv-8x910B1.md)，CANN 9.1.1，Ray 分配单卡实例，未启用 `VLLM_BATCH_INVARIANT`。整模使用 Qwen3.5-4B、vLLM `mixkv/v0.35.0-int4@08bdd90`、Ascend `mixkv/v0.35.0rc1-verified-fused-gather@e02037f` 和 MixPrecision main `0e3a903` 两个补丁。此次[脚本](../../dataset/mixkv-perf/run_context_bench.py)和[单层补丁](../../patches/ascend-339544b-mixed-nd.patch)在 main `8fb8ab7`（未推送）。没有更新服务默认配置。
+沿用[八卡部署与补丁](2026-12-29_mixkv-8x910B1.md)，CANN 9.1.1，Ray 分配单卡实例，未启用 `VLLM_BATCH_INVARIANT`。整模使用 Qwen3.5-4B、vLLM `mixkv/v0.35.0-int4@08bdd90`、Ascend `mixkv/v0.35.0rc1-verified-fused-gather@e02037f` 和 MixPrecision main `2f09bbd` 两个补丁。此次[脚本](../../dataset/mixkv-perf/run_context_bench.py)和[单层补丁](../../patches/ascend-339544b-mixed-nd.patch)在 main `379eb9c`（未推送）。没有更新服务默认配置。
 
 ## packed 准入通过
 

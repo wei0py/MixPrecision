@@ -72,7 +72,7 @@ Ray 在八卡上分配单卡作业。每行在同进程、同卡、相同 13 GiB
 
 ## 复现与回退
 
-MixPrecision `main@a281b16`，vLLM `mixkv/v0.35.0-int4@08bdd90`，vllm-ascend 在上轮 `codex/hot125@d8239a8` 上应用[增量补丁](../../patches/ascend-d8239a8-wide-nd-pages.patch)，包含 `codex/page130@7fb1833` 和 `codex/gdn131@a1ac18c`。本轮改动未推送。独立工作树，不覆盖原安装。默认关闭，去掉 `--nd-tile` 与 `--unpad-gdn` 可回到上轮布局。选定的后端单测 68 项及本仓库 72 项通过。
+MixPrecision `main@5828b11`，vLLM `mixkv/v0.35.0-int4@08bdd90`，vllm-ascend 在上轮 `codex/hot125@d8239a8` 上应用[增量补丁](../../patches/ascend-d8239a8-wide-nd-pages.patch)，包含 `codex/page130@7fb1833` 和 `codex/gdn131@a1ac18c`。本轮改动未推送。独立工作树，不覆盖原安装。默认关闭，去掉 `--nd-tile` 与 `--unpad-gdn` 可回到上轮布局。选定的后端单测 68 项及本仓库 72 项通过。
 
 设置 MODEL、输入长度 N、并发 B、输出长度 T、INT8 子页宽度 P、图上限 G 和捕获等待步数 S。各次测量使用独立日志。原始日志含生成 ID，仅本地核对。128 行和 512 行对照使用相同的 1024 行逻辑页。数据中 2048 输出、512 行子页的 exact_vs_reference 对照同负载 12/5 的 128 行子页。
 

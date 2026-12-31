@@ -112,7 +112,7 @@ Ray 分配 8 张卡，作业各自独占一张卡，TP1。每对路径在同进�
 
 ## 代码、数据与复现
 
-MixPrecision `main@3a082a1`、`main@7f20a0a`。vLLM `mixkv/v0.35.0-int4@08bdd90`。vllm-ascend 从 `codex/resident109@8285e61` 依次应用以下增量补丁。各项优化默认关闭，沿用原策略时不用传新开关。本轮改动未推送，使用独立工作树，没有覆盖原有安装。
+MixPrecision `main@c8a9e89`、`main@a8407e7`。vLLM `mixkv/v0.35.0-int4@08bdd90`。vllm-ascend 从 `codex/resident109@8285e61` 依次应用以下增量补丁。各项优化默认关闭，沿用原策略时不用传新开关。本轮改动未推送，使用独立工作树，没有覆盖原有安装。
 
 1. [预留生成空间](../../patches/ascend-8285e61-reserve-generation.patch)，`codex/reserve118@7ee9665`。
 2. [紧凑静态 ND](../../patches/ascend-7ee9665-compact-static-nd.patch)，`codex/compact121@e9c47c2`。

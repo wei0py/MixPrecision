@@ -53,7 +53,7 @@ Ray 在 8 张卡上调度独立的单卡同步 TP1 进程。每批 25% 请求使
 
 ## 复现
 
-MixPrecision `main@b5f7cfc`，vLLM `mixkv/v0.35.0-int4@08bdd90`。在 vllm-ascend `codex/piece84@45a3343` 应用[增量补丁](../../patches/ascend-45a3343-prefill-prepare.patch)，对应 `codex/prefill88@266ed96`。已核对应用后文件树。本轮本地提交均未推送。
+MixPrecision `main@6a3e034`，vLLM `mixkv/v0.35.0-int4@08bdd90`。在 vllm-ascend `codex/piece84@45a3343` 应用[增量补丁](../../patches/ascend-45a3343-prefill-prepare.patch)，对应 `codex/prefill88@266ed96`。已核对应用后文件树。本轮本地提交均未推送。
 
 在加载上述后端的环境中设置模型目录 M、输入长度 n、并发 b。每组使用独立日志目录。
 

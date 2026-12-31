@@ -30,7 +30,7 @@ HBM 取整卡约每两秒采样一次的最大值。窗口按引擎退出时刻�
 
 沿用[分离实验](2026-12-30_mixkv-split.md)环境及补丁顺序至 Ascend `codex/nd-short-op@5a3bd7f`。CANN 9.1.1，TP=PP=DP=1，BF16 权重和激活，未开启 `VLLM_BATCH_INVARIANT`。同步 eager，无前缀缓存，分块预填充，调度上限 8192 token。前四分之一请求使用 BF16 KV，其余使用 INT8 KV 压缩页，参照组全部为 BF16。4K 输出 32 token，其他输出 64 token。不同输入使用独立候选，未测试补丁叠加后的整模性能。
 
-组 52、53 用 Ray 分发 [run_budget.py](../../dataset/mixkv-perf/run_budget.py)，由 [ray_budget.py](../../dataset/mixkv-perf/ray_budget.py) 的 `steady_summary` 汇总。MixPrecision main `89be9ef`（未推送）提供以下等价参数。M 指向模型，SETUP 为设置 CANN 与基线环境的脚本，SHORT、PAGE、ONE 分别为 Ascend `5a3bd7f`、`30b8ca1`、`9b5bfba` 的源码目录。
+组 52、53 用 Ray 分发 [run_budget.py](../../dataset/mixkv-perf/run_budget.py)，由 [ray_budget.py](../../dataset/mixkv-perf/ray_budget.py) 的 `steady_summary` 汇总。MixPrecision main `7fc168f`（未推送）提供以下等价参数。M 指向模型，SETUP 为设置 CANN 与基线环境的脚本，SHORT、PAGE、ONE 分别为 Ascend `5a3bd7f`、`30b8ca1`、`9b5bfba` 的源码目录。
 
 ```bash
 bench=(python dataset/mixkv-perf/ray_budget.py --model "$M" --env-file "$SETUP")
@@ -45,7 +45,7 @@ done
 
 ## 长序列路径
 
-在 vLLM `mixkv/v0.35.0-int4@08bdd90` 和 Ascend `codex/nd-short-op@5a3bd7f` 上，新增 Ascend `codex/page46@30b8ca1`。[增量补丁](../../patches/ascend-5a3bd7f-paged-prefill.patch)及 [Ray 批次与预算参数](../../dataset/mixkv-perf/ray_budget.py)保存在 MixPrecision main `6899d01`，均未推送。
+在 vLLM `mixkv/v0.35.0-int4@08bdd90` 和 Ascend `codex/nd-short-op@5a3bd7f` 上，新增 Ascend `codex/page46@30b8ca1`。[增量补丁](../../patches/ascend-5a3bd7f-paged-prefill.patch)及 [Ray 批次与预算参数](../../dataset/mixkv-perf/ray_budget.py)保存在 MixPrecision main `951c038`，均未推送。
 
 - BF16 多 token 请求按页写入，直接调用因果 TND FIA，固定页用 128-token 子页，压缩页用 320-token 子页。单 token 请求保留原生分页解码。INT8 首块复用当步量化结果，有单条续块时只从页中取回旧前缀，多条带历史的请求保留完整还原。
 - 实机 INT8 探针中，256-token 查询的 TND 布局被 CANN 拒绝，BNSD 报告反量化时查询长度上限为 16。改用 16-token 分块后，压缩因果掩码探针在独立进程中段错误退出，另一种显式掩码形状被拒绝。两者均未启用。没有声称完成长序列 INT8 直接分页预填充。
@@ -53,7 +53,7 @@ done
 
 ## 短序列算子
 
-从 `5a3bd7f` 单独分支，未叠加分页预填充改动。MixPrecision main `99c7f09` 保存下列补丁。Ascend `codex/fuse46` 的两次提交和本轮 MixPrecision 改动均未推送。
+从 `5a3bd7f` 单独分支，未叠加分页预填充改动。MixPrecision main `98064ab` 保存下列补丁。Ascend `codex/fuse46` 的两次提交和本轮 MixPrecision 改动均未推送。
 
 1. [合并读写](../../patches/ascend-5a3bd7f-append-gather.patch)对应 `35a8ad8`。最后一个 tile 负责写入新位置，其余工作只读取旧位置，当前 token 直接填入还原结果。保留全批 BF16 临时缓冲以及一次 TND FIA。
 2. [完整融合](../../patches/ascend-35a8ad8-short-attention.patch)叠加在上一步，对应 `9b5bfba`。一个程序处理一个查询头，同一 KV 头只由一个程序写回。FP32 在线 softmax 按 16 token 分块累积。适用条件沿用单页限制，16 个查询头、4 个 KV 头、头维 256，缩放系数 1/16。关闭校验时不再分配整段还原缓冲，320 token × 16 或 64 个请求的理论临时量分别少 20 或 80 MiB，未将其当作整卡节省。

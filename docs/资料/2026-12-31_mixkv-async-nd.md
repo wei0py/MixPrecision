@@ -62,7 +62,7 @@ Ray 八卡独立 TP1 作业，每个倍数的两条路径在同卡同进程轮�
 
 ## 复现
 
-MixPrecision main 的 ae749de、2d5e37f，vLLM mixkv/v0.35.0-int4@08bdd90，vllm-ascend 在 codex/map162@8dcc3f9 应用增量补丁，对应 codex/async172@a53717b。实验改动未推送。隔离工作树，未覆盖本地安装。本仓库 75 项、后端选定测试 69 项通过。异步选项默认关闭，只接受固定请求精度。切回同步时去掉 --async-nd。
+MixPrecision main 的 014d02c、f7e3d20，vLLM mixkv/v0.35.0-int4@08bdd90，vllm-ascend 在 codex/map162@8dcc3f9 应用增量补丁，对应 codex/async172@a53717b。实验改动未推送。隔离工作树，未覆盖本地安装。本仓库 75 项、后端选定测试 69 项通过。异步选项默认关闭，只接受固定请求精度。切回同步时去掉 --async-nd。
 
 按表设置模型 MODEL、输入 N、并发 B、输出 T、图参数 G 和 S。TRACE 使用新的空目录。采集用 12/5，仅限上表三组满批，前缀检查用 32/1。首次 4096 前缀作业误带 --settle，被参数校验拒绝，以下为独立重跑的命令。原始输出与跟踪只在本地核对。
 

@@ -128,7 +128,7 @@
 
 ## 复现
 
-MixPrecision main@4b51440，vLLM mixkv/v0.35.0-int4@08bdd90。按[上版说明](2026-12-31_mixkv-tool-routing.md)准备 vllm-ascend codex/direct198@2766d48，再应用[增量补丁](../../patches/ascend-2766d48-prefill-span-tile.patch)得到 codex/tile245@96247ef。实验分支未推送，独立工作树加载，未覆盖原安装。仓库 79 项、后端选定 76 项、NPU 3 项测试通过。设备测试覆盖历史偏移、非连续页和未写入区域，验证 INT8 码和还原 BF16 值。早期探针的 INT8 index_fill_ 重置不受支持，改为复制初始张量后重测，失败轮未计入。
+MixPrecision main@fa606b5，vLLM mixkv/v0.35.0-int4@08bdd90。按[上版说明](2026-12-31_mixkv-tool-routing.md)准备 vllm-ascend codex/direct198@2766d48，再应用[增量补丁](../../patches/ascend-2766d48-prefill-span-tile.patch)得到 codex/tile245@96247ef。实验分支未推送，独立工作树加载，未覆盖原安装。仓库 79 项、后端选定 76 项、NPU 3 项测试通过。设备测试覆盖历史偏移、非连续页和未写入区域，验证 INT8 码和还原 BF16 值。早期探针的 INT8 index_fill_ 重置不受支持，改为复制初始张量后重测，失败轮未计入。
 
 Ray 八卡各自运行 TP1。设置 MODEL、N、B、T 为模型、输入 token 数、并发和输出预算。未启用 VLLM_BATCH_INVARIANT。逻辑页 1024，物理分块 512，预填充预算 N/2。下列命令按对应表格选择，使用独立日志。固定队列 32K 并发 32 双方同序重排，评分前恢复。96 输出对照逐步打开两个预填充开关。任务计时不传 order，原题去掉 holdout，单独工具保护去掉 --protect-order，第二种子设为 910。
 

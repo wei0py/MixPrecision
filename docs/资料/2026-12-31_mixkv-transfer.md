@@ -83,7 +83,7 @@ A、B 的规则在新题运行前确定。A、B 状态题双方 0/6，C 仍为 0
 
 ## 复现
 
-MixPrecision main@3f0495d（A/B）、fcff952（队列）、f736ada（C）、bd228d3（D）、bb56577（E）。长输出和固定队列质量沿用 main@2516fea 的计时功能。vLLM mixkv/v0.35.0-int4@08bdd90，vllm-ascend codex/fresh281@d71744b。实验提交未推送，原安装未覆盖。仓库测试 80 项通过，相关脚本 Ruff 检查通过。新开关默认关闭。
+MixPrecision main@b62f2b0（A/B）、7cd1d45（队列）、c68e356（C）、9d01770（D）、d6b2fb6（E）。长输出和固定队列质量沿用 main@3b7e416 的计时功能。vLLM mixkv/v0.35.0-int4@08bdd90，vllm-ascend codex/fresh281@d71744b。实验提交未推送，原安装未覆盖。仓库测试 80 项通过，相关脚本 Ruff 检查通过。新开关默认关闭。
 
 按[预填充复现说明](2026-12-31_mixkv-prefill-span.md)设置环境、MODEL、N、B、T 和 args、opt、order、run_capacity。使用[当前块补丁](2026-12-31_mixkv-fresh-kv.md)。16K/24、32K/16、32K/32 对应 G=32、S=1，其他配置 G=12、S=5。固定队列设 T=4096，32K/24 调度实验 T=2048，LIMIT 和 WIDTH 取第一张表。32K/32 固定队列质量分别使用默认和 --quality-holdout。下例任务命令为 E，D 去掉 --protect-order，C 再去掉 --single-gate，B 再去掉 --short-events，A 再去掉 --allow-readonly-int8。
 

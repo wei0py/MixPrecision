@@ -71,7 +71,7 @@
 
 ## 代码与复现
 
-MixPrecision `main@4ce75b1`，vLLM `mixkv/v0.35.0-int4@08bdd90`，vllm-ascend `codex/resident109@8285e61`，本轮改动未推送。用[增量补丁](../../patches/ascend-358f120-resident-graphs.patch)在 [358f120 基础](2026-12-30_mixkv-int8-width.md)上复现。仓库 69 项、后端 45 项测试通过。使用独立工作树，无需覆盖已有安装。
+MixPrecision `main@2338852`，vLLM `mixkv/v0.35.0-int4@08bdd90`，vllm-ascend `codex/resident109@8285e61`，本轮改动未推送。用[增量补丁](../../patches/ascend-358f120-resident-graphs.patch)在 [358f120 基础](2026-12-30_mixkv-int8-width.md)上复现。仓库 69 项、后端 45 项测试通过。使用独立工作树，无需覆盖已有安装。
 
 按表格设置 B、N 和 MODEL。主测使用下列参数。分块扫描去掉 `--settle` 并指定 `--chunk`，交错初筛改用 `--interleave`，宽裕预算改为 `--mib 36864`。对照原路径时将 `--resident` 设为 0。每个作业使用独立日志。检查脚本可用 `--reference` 指定同一负载的旧图日志来逐轮核对生成 ID。
 

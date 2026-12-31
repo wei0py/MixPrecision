@@ -4,7 +4,7 @@
 
 ## 版本与复现
 
-vLLM `mixkv/v0.35.0-int4@08bdd90`，Ascend `mixkv/v0.35.0rc1-verified-fused-gather@e02037f`。先应用[原生整模补丁](../../patches/ascend-e02037f-native-nd-model.patch)，得到 `codex/packed-rows@0a54dea`。以下候选均可用独立工作树和全新进程切换。MixPrecision main `152f6ab` 保存增量补丁与 [Ray 驱动](../../dataset/mixkv-perf/ray_budget.py)。本轮提交均未推送。
+vLLM `mixkv/v0.35.0-int4@08bdd90`，Ascend `mixkv/v0.35.0rc1-verified-fused-gather@e02037f`。先应用[原生整模补丁](../../patches/ascend-e02037f-native-nd-model.patch)，得到 `codex/packed-rows@0a54dea`。以下候选均可用独立工作树和全新进程切换。MixPrecision main `ed7614e` 保存增量补丁与 [Ray 驱动](../../dataset/mixkv-perf/ray_budget.py)。本轮提交均未推送。
 
 1. [分离补丁](../../patches/ascend-0a54dea-split-decode.patch)对应 Ascend `codex/split-nd@6932cd6`。按每条请求的实际 query 长度分流。仅多 token 请求进入原有历史 KV 还原路径，单 token 请求按格式使用分页 FIA。页表按请求行选取，Q/K/V 与输出按 token 偏移选取，同层计划跨层复用。
 2. [短序列补丁](../../patches/ascend-6932cd6-short-rows.patch)叠加在分离补丁上。整模计时使用 `codex/short-nd@b4a62b1`。最终 `codex/nd-short-op@5a3bd7f` 将 Triton 代码独立封装。每个请求只查一个 token、长度均不超过 640、批次不超过 64 且满足布局条件时，两次 Triton 调用先写入再按原请求顺序读回，最后只调用一次 TND FIA。临时 BF16 历史每个 token 4096 字节，16 × 320 时为 20 MiB，64 × 640 时为 160 MiB。超过首个逻辑页继续直接分页读取。

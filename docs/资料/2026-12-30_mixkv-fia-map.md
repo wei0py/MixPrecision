@@ -50,7 +50,7 @@
 - 融合通过 13 步活动 K/V、卷积和递归状态核对，其中 11 步回放。7 次直接更新均与原逻辑算出的完整页表、写入位置和分组长度一致，其他回放为首次捕获。
 - **拆分未通过状态核对**。前两步一致，随后 11 个回放步的 K/V、卷积、递归状态摘要均不同。单层测试表明分组可能引起数值差异，尚无法据此排除图实现问题。该开关仅用于复现实验。
 
-MixPrecision main `a3a94c8`，vLLM `mixkv/v0.35.0-int4@08bdd90`。在 Ascend `codex/pool74@ced84c7` 上应用[补丁](../../patches/ascend-ced84c7-fia-map.patch)，对应 `codex/map77@0750e27`。FIA 拆分单项在中间提交 `codex/map76@2ce5051` 实测。均未推送。仓库 59 项、后端 38 项测试通过。
+MixPrecision main `476f9f1`，vLLM `mixkv/v0.35.0-int4@08bdd90`。在 Ascend `codex/pool74@ced84c7` 上应用[补丁](../../patches/ascend-ced84c7-fia-map.patch)，对应 `codex/map77@0750e27`。FIA 拆分单项在中间提交 `codex/map76@2ce5051` 实测。均未推送。仓库 59 项、后端 38 项测试通过。
 
 复现沿用[上轮脚本](2026-12-30_mixkv-tail-io.md)的环境和参数，所有并发都设置 `MIXKV_TAIL_POOL=1`。对[计时工具](../../dataset/mixkv-perf/run_budget.py)的混合图命令分别不加参数、加 `--split-fia`、加 `--fused-map`，同路径 BF16 使用 `--packed-bf16 --fused-map`。[核对工具](../../dataset/mixkv-perf/check_decode_graph.py)要求启用的实验在各稳态轮次有实际调用。默认两个开关都关闭。
 

@@ -101,7 +101,7 @@
 
 ## 版本与复现
 
-MixPrecision `main@94d9821` 提供[轮换计时](../../dataset/mixkv-perf/run_budget.py)、[计数和输出检查](../../dataset/mixkv-perf/check_crossover.py)，`main@3c290c3` 提供分页实验，`main@b103437` 增加解码长度与页宽对照。vLLM 为 `mixkv/v0.35.0-int4@08bdd90`，vllm-ascend 为 `codex/prefill88@266ed96`。本次提交未推送。仓库 65 项测试通过。
+MixPrecision `main@a0d1c88` 提供[轮换计时](../../dataset/mixkv-perf/run_budget.py)、[计数和输出检查](../../dataset/mixkv-perf/check_crossover.py)，`main@3546b36` 提供分页实验，`main@c9b042d` 增加解码长度与页宽对照。vLLM 为 `mixkv/v0.35.0-int4@08bdd90`，vllm-ascend 为 `codex/prefill88@266ed96`。本次提交未推送。仓库 65 项测试通过。
 
 加载对应环境后，M 为模型目录，n 和 b 分别为输入长度和并发。每次运行使用单独的日志。8 和 16 并发使用 sweep 96，24 和 32 并发先用 sweep 96，再用 sweep 512。两次运行分别传入各自的输出长度列表。
 

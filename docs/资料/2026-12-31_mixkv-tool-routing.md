@@ -101,7 +101,7 @@ Ray 八卡各自运行独立 TP1 作业。每个倍数的两侧在同卡同进�
 
 ## 复现
 
-MixPrecision main@b1ff1a6、d11d661。vLLM mixkv/v0.35.0-int4@08bdd90。以 vllm-ascend codex/async172@a53717b 为基底，应用[直接写补丁](../../patches/ascend-a53717b-direct-fia.patch)得到 codex/direct198@2766d48。分块与校准是两个独立工作树，分别再应用[分块补丁](../../patches/ascend-2766d48-align-prefill.patch)得到 codex/align220@bafb598，或[校准补丁](../../patches/ascend-2766d48-calibration-peak.patch)得到 codex/range234@50295cc。均未推送，未覆盖原安装。仓库测试 78 项通过，三个后端分支分别 73、74、74 项选定测试通过。
+MixPrecision main@a188002、1a86374。vLLM mixkv/v0.35.0-int4@08bdd90。以 vllm-ascend codex/async172@a53717b 为基底，应用[直接写补丁](../../patches/ascend-a53717b-direct-fia.patch)得到 codex/direct198@2766d48。分块与校准是两个独立工作树，分别再应用[分块补丁](../../patches/ascend-2766d48-align-prefill.patch)得到 codex/align220@bafb598，或[校准补丁](../../patches/ascend-2766d48-calibration-peak.patch)得到 codex/range234@50295cc。均未推送，未覆盖原安装。仓库测试 78 项通过，三个后端分支分别 73、74、74 项选定测试通过。
 
 设置 MODEL、N、B、T、G、S 为模型、输入、并发、输出、图驻留上限和连续步数。设备跟踪使用新空目录。下列命令分别运行，各实验按对应版本与表中配置选择。原路径去掉 --direct-fia。预填充实验在双方均追加 --chunk "$((N/2+32))"，只在对齐组加 --align-prefill。校准扫描单独设置 MIXKV_ND_CALIBRATION_PEAK=96 或 120，重启引擎。工具保护任务耗时用原顺序，无固定比例队列重排。
 
