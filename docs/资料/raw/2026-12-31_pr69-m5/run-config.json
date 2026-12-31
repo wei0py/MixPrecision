@@ -1,0 +1,21 @@
+{
+  "milestone": "PR #69 M5 fixed-page split layout with direct paged BF16 subset reads",
+  "backend_branch": "goal/pr69-m5-paged-mixed",
+  "backend_head": "9a86ffe43f7178e3292b05ea9bb385e9102ae102",
+  "backend_parent": "df2e83b58148260344f4cdd4c8441326e6dbde85",
+  "backend_pr": "https://github.com/wei0py/vllm-ascend/pull/15",
+  "vllm_head": "08bdd9040dae60bc38b6ff925f0237a8b7ba62f3",
+  "hardware": "910B4 32GiB, TP1; short/correct/preempt on one NPU, state compare on 3 NPUs in parallel",
+  "model": "Qwen3.5-4B",
+  "calibration_sha256": "bb40fad78001dd68db90e0bd5f724b6fbaa31d169de2097dc6ba8c609d919650",
+  "switches": {
+    "enabled": true,
+    "split_mixed_layout": true,
+    "paged_mixed_decode": true,
+    "native_int8_decode": true,
+    "native_int8_graph": true,
+    "packed_pages": false
+  },
+  "protocol": "Qwen3.5-4B TP1; short 16384/64 c8 count8 seed910 warmup1; correctness 512-token prompts 4+4/7+1/1+7/8-to-3 plus cancel/reuse; preempt 4x16384/16 with 1.9GB KV pressure",
+  "card_time_note": "short server ~3 min per arm; correctness ~4 min; state compare 3 servers parallel ~3.5 min; preempt ~3 min. No full S3 run (mixed short still below B0 engineering threshold)."
+}
