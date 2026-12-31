@@ -1,0 +1,14 @@
+{
+  "dev": {
+    "path": "long-context-16k-dev.jsonl",
+    "seed": 2026123101,
+    "count": 24,
+    "sha256": "7a3bc18fcc38d2abf5f37a6733e366ca70a5772e6735a86f59aeffe1e267f14b"
+  },
+  "holdout": {
+    "path": "long-context-16k-holdout.jsonl",
+    "seed": 2026123102,
+    "count": 24,
+    "sha256": "1a68cbf85bcd57647bea294032e5813341ea109a57a8e0b7e04638759f944783"
+  }
+}

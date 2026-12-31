@@ -1,0 +1,14 @@
+{
+  "mode": "first_fail",
+  "batches": {
+    "first": [
+      {
+        "rid": "c60-fail-0",
+        "ok": false,
+        "status": 500,
+        "error": "{\"error\":{\"message\":\"The server had an error while processing your request.\",\"type\":\"InternalServerError\",\"param\":null,\"code\":500}}",
+        "seconds": 8.031
+      }
+    ]
+  }
+}

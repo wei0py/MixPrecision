@@ -1,0 +1,10 @@
+{
+  "runtime_dir_label": "pr60/vllm-ascend-joint",
+  "git_head": "df2e83b58148260344f4cdd4c8441326e6dbde85",
+  "git_branch": "goal/pr60-joint",
+  "git_status_porcelain": [],
+  "dirty_summary": "clean",
+  "vllm_head_expected": "08bdd9040dae60bc38b6ff925f0237a8b7ba62f3",
+  "calibration_sha256": "bb40fad78001dd68db90e0bd5f724b6fbaa31d169de2097dc6ba8c609d919650",
+  "hardware_profile": "910B4-32GiB"
+}

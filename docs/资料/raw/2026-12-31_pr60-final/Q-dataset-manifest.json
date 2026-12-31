@@ -1,0 +1,33 @@
+{
+  "dev": {
+    "path": "long-context-16k-dev.jsonl",
+    "seed": 2026123101,
+    "count": 24,
+    "sha256": "7a3bc18fcc38d2abf5f37a6733e366ca70a5772e6735a86f59aeffe1e267f14b"
+  },
+  "holdout": {
+    "path": "long-context-16k-holdout.jsonl",
+    "seed": 2026123102,
+    "count": 24,
+    "sha256": "1a68cbf85bcd57647bea294032e5813341ea109a57a8e0b7e04638759f944783"
+  },
+  "dataset_files": [
+    "dataset/long-context-16k-dev.jsonl",
+    "dataset/long-context-16k-holdout.jsonl"
+  ],
+  "generator": "dataset/generate_long_context_eval.py",
+  "scoring": "#58 runner unchanged: NFKC strip exact match; tool task requires expected code in read_file result; max 2 rounds for tool tasks; retry rule unchanged",
+  "dev_iteration": {
+    "v1_issue": "tool_refill multi-target expected joined by comma was not a contiguous substring of tool result; B0 dev 12/24 (retrieval 12/12, tool 0/12) despite exact answer text; fixed generator before locking candidate to single-target tool expected in fixture",
+    "v1_dev_file": "Q-q60-dev-v1-B0.json",
+    "v1_shas": {
+      "dev": "7a3bc18fcc38d2abf5f37a6733e366ca70a5772e6735a86f59aeffe1e267f14b",
+      "holdout": "1a68cbf85bcd57647bea294032e5813341ea109a57a8e0b7e04638759f944783"
+    },
+    "frozen_shas": {
+      "dev": "7a3bc18fcc38d2abf5f37a6733e366ca70a5772e6735a86f59aeffe1e267f14b",
+      "holdout": "1a68cbf85bcd57647bea294032e5813341ea109a57a8e0b7e04638759f944783"
+    },
+    "candidate_locked_after_dev": "df2e83b58148260344f4cdd4c8441326e6dbde85"
+  }
+}
