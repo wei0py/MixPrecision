@@ -1,0 +1,191 @@
+{
+  "arm": "B0",
+  "mode": "pure",
+  "serial": {
+    "pr62-holdout-failure_retry-018": {
+      "rid": "pr62-holdout-failure_retry-018",
+      "prec": null,
+      "ok": true,
+      "content": "失败",
+      "token_ids": [
+        101757,
+        248046
+      ],
+      "logprobs": null,
+      "finish_reason": "stop",
+      "seconds": 0.284
+    },
+    "pr62-holdout-failure_retry-026": {
+      "rid": "pr62-holdout-failure_retry-026",
+      "prec": null,
+      "ok": true,
+      "content": "成功",
+      "token_ids": [
+        97378,
+        248046
+      ],
+      "logprobs": null,
+      "finish_reason": "stop",
+      "seconds": 0.121
+    },
+    "pr62-holdout-failure_retry-027": {
+      "rid": "pr62-holdout-failure_retry-027",
+      "prec": null,
+      "ok": true,
+      "content": "成功",
+      "token_ids": [
+        97378,
+        248046
+      ],
+      "logprobs": null,
+      "finish_reason": "stop",
+      "seconds": 0.123
+    },
+    "pr62-holdout-failure_retry-006": {
+      "rid": "pr62-holdout-failure_retry-006",
+      "prec": null,
+      "ok": true,
+      "content": "成功",
+      "token_ids": [
+        97378,
+        248046
+      ],
+      "logprobs": null,
+      "finish_reason": "stop",
+      "seconds": 0.122
+    },
+    "pr62-holdout-failure_retry-008": {
+      "rid": "pr62-holdout-failure_retry-008",
+      "prec": null,
+      "ok": true,
+      "content": "成功",
+      "token_ids": [
+        97378,
+        248046
+      ],
+      "logprobs": null,
+      "finish_reason": "stop",
+      "seconds": 0.122
+    },
+    "pr62-holdout-failure_retry-016": {
+      "rid": "pr62-holdout-failure_retry-016",
+      "prec": null,
+      "ok": true,
+      "content": "成功",
+      "token_ids": [
+        97378,
+        248046
+      ],
+      "logprobs": null,
+      "finish_reason": "stop",
+      "seconds": 0.121
+    },
+    "pr62-holdout-failure_retry-028": {
+      "rid": "pr62-holdout-failure_retry-028",
+      "prec": null,
+      "ok": true,
+      "content": "成功",
+      "token_ids": [
+        97378,
+        248046
+      ],
+      "logprobs": null,
+      "finish_reason": "stop",
+      "seconds": 0.123
+    }
+  },
+  "c8": {
+    "pr62-holdout-failure_retry-018": {
+      "rid": "pr62-holdout-failure_retry-018",
+      "prec": null,
+      "ok": true,
+      "content": "失败",
+      "token_ids": [
+        101757,
+        248046
+      ],
+      "logprobs": null,
+      "finish_reason": "stop",
+      "seconds": 0.252
+    },
+    "pr62-holdout-failure_retry-026": {
+      "rid": "pr62-holdout-failure_retry-026",
+      "prec": null,
+      "ok": true,
+      "content": "成功",
+      "token_ids": [
+        97378,
+        248046
+      ],
+      "logprobs": null,
+      "finish_reason": "stop",
+      "seconds": 0.266
+    },
+    "pr62-holdout-failure_retry-027": {
+      "rid": "pr62-holdout-failure_retry-027",
+      "prec": null,
+      "ok": true,
+      "content": "成功",
+      "token_ids": [
+        97378,
+        248046
+      ],
+      "logprobs": null,
+      "finish_reason": "stop",
+      "seconds": 0.265
+    },
+    "pr62-holdout-failure_retry-006": {
+      "rid": "pr62-holdout-failure_retry-006",
+      "prec": null,
+      "ok": true,
+      "content": "失败",
+      "token_ids": [
+        101757,
+        248046
+      ],
+      "logprobs": null,
+      "finish_reason": "stop",
+      "seconds": 0.264
+    },
+    "pr62-holdout-failure_retry-008": {
+      "rid": "pr62-holdout-failure_retry-008",
+      "prec": null,
+      "ok": true,
+      "content": "成功",
+      "token_ids": [
+        97378,
+        248046
+      ],
+      "logprobs": null,
+      "finish_reason": "stop",
+      "seconds": 0.264
+    },
+    "pr62-holdout-failure_retry-016": {
+      "rid": "pr62-holdout-failure_retry-016",
+      "prec": null,
+      "ok": true,
+      "content": "成功",
+      "token_ids": [
+        97378,
+        248046
+      ],
+      "logprobs": null,
+      "finish_reason": "stop",
+      "seconds": 0.263
+    },
+    "pr62-holdout-failure_retry-028": {
+      "rid": "pr62-holdout-failure_retry-028",
+      "prec": null,
+      "ok": true,
+      "content": "成功",
+      "token_ids": [
+        97378,
+        248046
+      ],
+      "logprobs": null,
+      "finish_reason": "stop",
+      "seconds": 0.263
+    }
+  },
+  "decoys": {}
+}

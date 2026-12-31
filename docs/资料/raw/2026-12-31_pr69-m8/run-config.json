@@ -1,0 +1,19 @@
+{
+  "milestone": "PR #69 M8 statistical audit and three-task BF16 regression attribution",
+  "backend_branch": "goal/pr69-m5-paged-mixed",
+  "backend_head": "9a86ffe43f7178e3292b05ea9bb385e9102ae102",
+  "backend_dir_label": "pr69/vllm-ascend",
+  "vllm_head": "08bdd9040dae60bc38b6ff925f0237a8b7ba62f3",
+  "hardware": "910B4 32GiB x1 per arm; B0=NPU1, P0=NPU3, B2A=NPU3, mixed=NPU2",
+  "model": "Qwen3.5-4B",
+  "calibration_sha256": "bb40fad78001dd68db90e0bd5f724b6fbaa31d169de2097dc6ba8c609d919650",
+  "arms": {
+    "B0": "native BF16 deployment defaults (async on, prefix on, FULL_DECODE_ONLY)",
+    "P0": "native BF16, prefix off (async on)",
+    "B2A": "explicit BF16 fixed-page, prefix off, async on, split_mixed_layout=false, paged_mixed_decode=false",
+    "mixed": "arm I2A explicit precision, split_mixed_layout=false, paged_mixed_decode=false, trace on; targets sent bf16 concurrently c8 with 2 int8 decoys (4096-token prompt, 64 output tokens)"
+  },
+  "protocol": "same prompts/template (system+user from run_local_agent_baseline.py), temperature 0, max_tokens 128, enable_thinking false, return_token_ids true; per arm serial then c8 with fixed arrival order; 7 holdout failure_retry medium tasks (3 M4-flipped targets + 4 same-type non-flipped controls)",
+  "diag_tasks_sha256": "29612085c83b6964738929427c1e62e2c77ee9c8c3e2b2e3eea240c6a392a524",
+  "card_time_note": "diag server starts ~3.3 min each; B0/P0 parallel then B2A/mixed; active request duration <1 min per arm. M4 raw audit uses existing #65 raw; no new 160-task rerun."
+}

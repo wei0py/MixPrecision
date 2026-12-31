@@ -1,0 +1,10 @@
+{
+  "command": "python3 -m unittest tests.test_mixkv_eval -q",
+  "result": "Ran 10 tests ... OK",
+  "new_test": "test_pr69_regression_bound_and_independent_ids",
+  "bounds": {
+    "160,3": -4.7744666996,
+    "160,0": -1.8549134078
+  },
+  "repeat_ids_lower95": null
+}
