@@ -1,0 +1,31 @@
+{
+  "milestone": "PR #69 M7 TP2 rank metadata consensus and native INT8 sidecar HBM budget",
+  "backend_branch": "goal/pr69-m7-tp2-budget",
+  "backend_head": "1ac89da",
+  "backend_parent": "1b7740c3d1c518b10019f29bade4361e9c7019e4",
+  "backend_pr": "https://github.com/wei0py/vllm-ascend/pull/17",
+  "vllm_head": "08bdd9040dae60bc38b6ff925f0237a8b7ba62f3",
+  "hardware": "910B4 32GiB x2, TP2 (NPU2,3)",
+  "model": "Qwen3.5-4B",
+  "calibration_sha256": "bb40fad78001dd68db90e0bd5f724b6fbaa31d169de2097dc6ba8c609d919650",
+  "switches": {
+    "enabled": true,
+    "split_mixed_layout": true,
+    "paged_mixed_decode": true,
+    "mixed_graph_decode": true,
+    "native_int8_decode": true,
+    "native_int8_graph": true,
+    "packed_pages": false,
+    "native_int8_hbm_reserve_bytes": 2147483648
+  },
+  "protocol": "4B TP2 I2A+trace, 4+4/7+1/1+7/8-to-3 correctness, cancel/reuse; default gpu_memory_utilization 0.75 (not manual KV limit)",
+  "budget": {
+    "attention_kv_budget_gib": 10.42,
+    "sidecar_reserve_gib": 5.21,
+    "sidecar_required_bytes_rank0": 5594152960,
+    "free_bytes_rank0": 14905516032,
+    "reserve_bytes": 2147483648,
+    "decision": "ok"
+  },
+  "card_time_note": "TP2 server start ~3.5 min incl 38 s compile; correctness client ~40 s"
+}
