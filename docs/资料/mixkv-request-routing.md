@@ -2,7 +2,7 @@
 
 **开发基线** [Ascend #13 `goal/pr60-joint` @ `df2e83b`](https://github.com/wei0py/vllm-ascend/commit/df2e83b58148260344f4cdd4c8441326e6dbde85) + [vLLM `08bdd90`](https://github.com/wei0py/vllm/commit/08bdd9040dae60bc38b6ff925f0237a8b7ba62f3)。[Ascend #14 `8fb803c`](https://github.com/wei0py/vllm-ascend/pull/14) 仅作复现对照，等待设 0。
 
-**当前决策**　保留原生 BF16 默认，停止 M2 增大等待与 M4 原策略调参。优先修复同一步里不同请求精度导致的执行路径退化。A3 按 [#63](https://github.com/wei0py/MixPrecision/pull/63) 独立验证，不把换卡当作修复。以下均待认领。[进度](../进度.md)
+**当前决策**　保留原生 BF16 默认，停止 M2 增大等待与 M4 原策略调参。优先修复同一步里不同请求精度导致的执行路径退化。A3 按 [#63](https://github.com/wei0py/MixPrecision/pull/63) 独立验证，不把换卡当作修复。以下保留原始分工。M5–M7 已有阶段结果，M8 见 #70。认领以[本轮任务](mixkv-pr69-next.md)和[进度](../进度.md)为准。
 
 - [ ] **M5 · NPU 0，固定布局分组直读**　按请求拆分 attention 行，BF16 和 INT8 各读原生分页 KV，按原顺序写回。消除因邻居精度不同产生的历史迁移与展开。
 - [ ] **M6 · NPU 1，混批图回放**　先开发 4+4 形状的图描述符与缓冲区，M5 正确后接入。用同布局 eager 对照，保留安全退图。
