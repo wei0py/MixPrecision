@@ -222,3 +222,59 @@ class SuiteSelectTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         cases = json.loads(result.stdout)["cases"]
         self.assertEqual([(c["input"], c["output"]) for c in cases], [(256, 128)])
+
+
+class PrecisionPolicyTest(unittest.TestCase):
+    def test_mixed75_and_mixed_assignment_contract(self):
+        self.assertEqual([bench.precision_for_id("mixed75", i) for i in range(8)],
+                         ["bf16", "int8", "int8", "int8", "bf16", "int8", "int8", "int8"])
+        self.assertEqual([bench.precision_for_id("mixed", i) for i in range(8)],
+                         ["bf16", "int8"] * 4)
+        self.assertEqual(bench.precision_counts("mixed75", 16), {"bf16": 4, "int8": 12})
+        self.assertEqual(bench.precision_counts("mixed75", 10), {"bf16": 3, "int8": 7})
+        # Out-of-order IDs resolve by ID, not arrival order.
+        self.assertEqual([bench.precision_for_id("mixed75", i) for i in [7, 4, 1, 0]],
+                         ["int8", "bf16", "int8", "bf16"])
+        self.assertEqual(bench.precision_for_id("native", 4), "native")
+        self.assertEqual(bench.precision_for_id("bf16", 4), "bf16")
+        self.assertEqual(bench.precision_for_id("int8", 4), "int8")
+        self.assertEqual(bench.precision_digest("mixed75", range(8)),
+                         bench.precision_digest("mixed75", list(range(8))))
+        self.assertNotEqual(bench.precision_digest("mixed75", range(8)),
+                            bench.precision_digest("mixed", range(8)))
+        self.assertNotEqual(bench.precision_digest("mixed75", range(8)),
+                            bench.precision_digest("mixed75", [0, 1, 2, 3, 4, 5, 6, 8]))
+
+    def test_mixed75_send_payload_and_native_omits_field(self):
+        seen = []
+
+        def fake_chat(base_url, model, row, *, send_precision, timeout):
+            seen.append((row["id"], row.get("kv_cache_precision"), send_precision))
+            return dict(ok=True, ttft_seconds=.1, tpot_seconds=.05, seconds=.2, completion_tokens=2)
+
+        with patch.object(bench, "chat", side_effect=fake_chat), \
+                patch.object(bench.time, "perf_counter", return_value=1.0):
+            for policy, rid in [("mixed75", 0), ("mixed75", 1), ("mixed75", 4), ("native", 0), ("mixed", 1)]:
+                args = SimpleNamespace(policy=policy, model="m", base_url="u", timeout=1, ttft=2, tpot=.1)
+                bench.send(args, {"id": rid, "arrival_s": None}, 0)
+        self.assertEqual(seen, [
+            (0, "bf16", True), (1, "int8", True), (4, "bf16", True),
+            (0, "native", False), (1, "int8", True),
+        ])
+
+    def test_mixed75_dry_run_preview_matches_workload_shape(self):
+        cmd = [sys.executable, str(EVAL / "run_kv_eval.py"), "--model", "m", "--snapshot", "s",
+               "--hardware", "h", "--build", "b", "--config", "c", "--tp", "1", "--tag", "M75",
+               "--policy", "mixed75", "--output", "unused.json", "--dry-run", "--concurrency", "8",
+               "--count", "8", "--contexts", "16384", "--output-tokens", "1024", "--max-model-len", "17408"]
+        result = subprocess.run(cmd, capture_output=True, text=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        data = json.loads(result.stdout)
+        self.assertEqual(data["meta"]["policy"], "mixed75")
+        self.assertEqual(data["precision_preview"][0]["precision_counts"], {"bf16": 2, "int8": 6})
+        base_cmd = list(cmd)
+        base_cmd[base_cmd.index("mixed75")] = "native"
+        baseline = subprocess.run(base_cmd, capture_output=True, text=True)
+        self.assertEqual(baseline.returncode, 0, baseline.stderr)
+        base_data = json.loads(baseline.stdout)
+        self.assertEqual(data["cases"], base_data["cases"])
