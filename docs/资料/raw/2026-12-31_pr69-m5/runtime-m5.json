@@ -1,0 +1,7 @@
+{
+  "git_head": "9a86ffe43f7178e3292b05ea9bb385e9102ae102",
+  "git_branch": "goal/pr69-m5-paged-mixed",
+  "vllm_head": "08bdd9040dae60bc38b6ff925f0237a8b7ba62f3",
+  "hardware_profile": "910B4-32GiB",
+  "cann": "9.3.0.P253"
+}

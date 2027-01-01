@@ -1,0 +1,74 @@
+{
+ "layers": 8,
+ "native": {
+  "rows": 32,
+  "exact_rows": 16,
+  "prompt": {
+   "numel": 7208960,
+   "neq": 1860716,
+   "maxabs": 149
+  },
+  "full": {
+   "numel": 7946240,
+   "neq": 2184347,
+   "maxabs": 209
+  },
+  "per_request": {
+   "i0": {
+    "rows": 16,
+    "exact_rows": 16,
+    "prompt_numel": 3276800,
+    "prompt_neq": 0,
+    "prompt_maxabs": 0,
+    "full_numel": 3637248,
+    "full_neq": 0,
+    "full_maxabs": 0
+   },
+   "i1": {
+    "rows": 16,
+    "exact_rows": 0,
+    "prompt_numel": 3932160,
+    "prompt_neq": 1860716,
+    "prompt_maxabs": 149,
+    "full_numel": 4308992,
+    "full_neq": 2184347,
+    "full_maxabs": 209
+   }
+  }
+ },
+ "scales": {
+  "total": 48,
+  "exact": 48
+ },
+ "fixed": {
+  "total": 8,
+  "exact": 8
+ },
+ "bf16": {
+  "rows": 32,
+  "exact_rows": 32,
+  "numel": 7274496,
+  "neq": 0,
+  "maxabs": 0.0
+ },
+ "requests": {
+  "mixed": {
+   "cmpl-m5s-mixed-i1-0-bdffd440": 263,
+   "cmpl-m5s-mixed-b1-0-af2d15f3": 242,
+   "cmpl-m5s-mixed-b0-0-8feff38b": 202,
+   "cmpl-m5s-mixed-i0-0-9135060c": 222
+  },
+  "pure_i8": {
+   "cmpl-m5s-purei8-b1-0-90e1123b": 246,
+   "cmpl-m5s-purei8-i1-0-bc47b0e3": 265,
+   "cmpl-m5s-purei8-i0-0-b5d66663": 225,
+   "cmpl-m5s-purei8-b0-0-89c7696c": 205
+  },
+  "pure_bf16": {
+   "cmpl-m5s-purebf16-i1-0-8fb6bef0": 266,
+   "cmpl-m5s-purebf16-b1-0-8c0b7e50": 245,
+   "cmpl-m5s-purebf16-i0-0-a26bb9c7": 225,
+   "cmpl-m5s-purebf16-b0-0-9cba3603": 205
+  }
+ }
+}
