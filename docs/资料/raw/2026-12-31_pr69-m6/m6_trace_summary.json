@@ -1,0 +1,69 @@
+{
+ "forward_entries": 203,
+ "prefill_or_warmup_entries": 77,
+ "decode_entries": 126,
+ "mixed_decode_entries": 55,
+ "mixed_decode_4_4_eligible": 6,
+ "mixed_decode_4_4_replayed": 6,
+ "pure_bf16_replay": 63,
+ "pure_int8_replay": 8,
+ "fallback_reasons": {
+  "none": 77,
+  "mixed_graph_shape_unsupported": 49
+ },
+ "mixed_decode_shapes": {
+  "4+4": {
+   "steps": 6,
+   "replayed": 6,
+   "fallback_reasons": {}
+  },
+  "4+3": {
+   "steps": 9,
+   "replayed": 0,
+   "fallback_reasons": {
+    "mixed_graph_shape_unsupported": 9
+   }
+  },
+  "3+3": {
+   "steps": 8,
+   "replayed": 0,
+   "fallback_reasons": {
+    "mixed_graph_shape_unsupported": 8
+   }
+  },
+  "2+3": {
+   "steps": 8,
+   "replayed": 0,
+   "fallback_reasons": {
+    "mixed_graph_shape_unsupported": 8
+   }
+  },
+  "2+2": {
+   "steps": 8,
+   "replayed": 0,
+   "fallback_reasons": {
+    "mixed_graph_shape_unsupported": 8
+   }
+  },
+  "1+2": {
+   "steps": 8,
+   "replayed": 0,
+   "fallback_reasons": {
+    "mixed_graph_shape_unsupported": 8
+   }
+  },
+  "1+1": {
+   "steps": 8,
+   "replayed": 0,
+   "fallback_reasons": {
+    "mixed_graph_shape_unsupported": 8
+   }
+  }
+ },
+ "paged_mixed_decode_layers": 440,
+ "paged_mixed_decode_fia_calls": 440,
+ "paged_mixed_decode_bf16_tokens": 1056,
+ "native_c8_migration_bytes": 0,
+ "native_c8_history_gathers": 0,
+ "total_fia_calls": 1448
+}
