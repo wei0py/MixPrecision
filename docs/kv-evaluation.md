@@ -17,7 +17,9 @@
 | B3 | 固定 INT8，eager 与图分开记录，INT4 另列 | int8 或 int4 | 同模式比较精度，同精度比较图收益 |
 | B4 | 保持相同资源预算，按已验证策略选择精度 | auto 或真实 Harness | 对 B0 和最佳质量达标的固定精度分别比较 |
 
-`mixed` 是交替 BF16/INT8 的合成混批。`auto` 只请求后端策略。两者都不能代表 Harness 难度策略。客户端不会修改服务端配置。B0、B1 不发精度扩展字段。保留服务启动参数与源码 SHA，核对实际模型、权重、预算、图捕获、各 rank 执行格式和回退原因。单独取 trace，计时关闭 trace、profiler 和额外校验。
+`mixed` 是交替 BF16/INT8 的合成混批。`mixed75` 按计时请求 ID 分配，0 起每 4 条的首条用 BF16，其余用 INT8。预热单独从 0 计。`--dry-run` 的 `precision_preview` 按计时总数统计，每个实际批次的组成要看服务端 trace。配对时要求 `workload_sha256` 相同，另以 `precision_assignment_sha256` 记录请求选档。
+
+`auto` 只请求后端策略。这些合成策略都不能代表 Harness 难度策略。客户端不会修改服务端配置。B0、B1 不发精度扩展字段。保留服务启动参数与源码 SHA，核对实际模型、权重、预算、图捕获、各 rank 执行格式和回退原因。单独取 trace，计时关闭 trace、profiler 和额外校验。
 
 ## 使用方式
 
